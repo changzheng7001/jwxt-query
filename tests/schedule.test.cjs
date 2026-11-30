@@ -69,6 +69,20 @@ test('grid course names wrap in groups of four while retaining the full accessib
   const {ctx}=context();const pane=ctx.buildSchedulePane({courses:[{name:'刑事诉讼法学',weekday:1,period:'0102'}]},8,false,false);
   assert.ok(pane.includes('<div class="cn"><span>刑事诉讼</span><span>法学</span></div>'));assert.ok(pane.includes('aria-label="刑事诉讼法学 第1-2节"'));
 });
+test('whole-semester cache wins over a stale per-week entry',()=>{
+  const {ctx,elements,cache}=context();ctx.S.queryType='teacher';
+  const all={courses:[{name:'第一周课',weekday:1,period:'0102',week:'1-6周'},{name:'第十二周课',weekday:2,period:'0304',week:'10-15周'}]};
+  cache.set('teacher_all',{data:all,t:1});
+  cache.set('teacher_w5',{data:{courses:[{name:'旧按周缓存',weekday:3,period:'0102'}]},t:2});
+  const hit=ctx.scheduleCache(5);
+  // 必须拿整学期那份，不能退回老的按周缓存
+  assert.equal(hit.data.courses.length,2);
+  assert.equal(hit.data.week,5);
+  assert.ok(!hit.data.courses.some(c=>c.name==='旧按周缓存'));
+  elements.queryWeek.value='5';
+  ctx.switchScheduleWeek(12);
+  assert.equal(ctx.rendered.data.courses.length,2);
+});
 test('front-end, packaged HTML and all bundled assets stay identical',()=>{
   const root=path.join(__dirname,'..');assert.equal(rawHtml,fs.readFileSync(path.join(root,'apk-source/assets/index.html'),'utf8'));
   for(const name of fs.readdirSync(path.join(root,'jwxt-webapp/schedule-assets')))assert.deepEqual(fs.readFileSync(path.join(root,'jwxt-webapp/schedule-assets',name)),fs.readFileSync(path.join(root,'apk-source/assets/schedule-assets',name)));

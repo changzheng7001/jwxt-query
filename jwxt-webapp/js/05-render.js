@@ -142,6 +142,8 @@ function autoRefreshStale(type, params, ck, cached) {
 async function runQuery(forceRefresh) {
   document.getElementById('cacheNotice').textContent='离线缓存 · 刷新可获取最新数据';
   var type = S.queryType;
+  /* 课表类（本人/教师/班级/教室/课程）的数据源都是整学期，缓存也只存一份 _all：
+     同一份数据不再按周拆成 20 份存，既省空间也不会互相打架。 */
   var params = {};
   if (NEEDS_NAME.indexOf(type) >= 0) params.name = document.getElementById('queryName').value.trim();
   if (NEEDS_WEEK.indexOf(type) >= 0) {
@@ -151,17 +153,18 @@ async function runQuery(forceRefresh) {
     params.week = wk;
     params.weekday = document.getElementById('queryWeekday').value;
   }
-  if (NEEDS_SEM.indexOf(type) >= 0 || type === 'self' || type === 'empty') params.semester = selectedSemester();
+  /* 课表类必须带学期：整学期缓存按学期分开存，缺了学期会读到别的学期的表 */
+  if (NEEDS_SEM.indexOf(type) >= 0 || type === 'self' || type === 'empty' || FULL_SEM_TYPES.indexOf(type) >= 0) params.semester = selectedSemester();
 
   // 记住本次查询条件，供「前往官网」把同样的条件带过去
   S.lastParams = params;
   S.lastPerformedType = type;
 
   var ck = cacheKey(type, params);
-  /* 本人课表的数据源就是整学期理论课表：只存一份整学期缓存，
-     不再同时写“按周缓存”（同一份数据存两遍，体积白白翻倍，还会互相打架）。 */
-  if (type === 'self') ck = cacheKey('self', {semester: params.semester}) + '_all';
+  if (FULL_SEM_TYPES.indexOf(type) >= 0) ck = cacheKey(type, { name: params.name, semester: params.semester }) + '_all';
   var cached = getCache(ck);
+  /* 兼容老版本留下的按周缓存：整学期还没拉过时，至少先把上次那一周画出来，不跳空白页 */
+  if (!cached && FULL_SEM_TYPES.indexOf(type) >= 0) cached = getCache(cacheKey(type, params));
 
   var debug = '';
 

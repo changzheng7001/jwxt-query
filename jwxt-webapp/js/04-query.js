@@ -94,6 +94,12 @@ function completeTruncatedTeachers(res, html, sem) {
 }
 
 // ============ 查询执行 ============
+/* 课表类结果统一打标记：数据覆盖整学期，渲染时按 c.week 自行过滤周次。
+   week 只用来让结果页记住“用户当时看的是第几周”。 */
+function markFullSemester(res, sem, week) {
+  if (res && !res.error) { res.semester = sem; res.allWeeks = true; if (week) res.week = week; }
+  return res;
+}
 async function doQuery(type, params) {
   const sem = params.semester || selectedSemester();
   // 解析课表前确保全校教师名单已就绪，教师名拆分才有精确依据
@@ -118,16 +124,19 @@ async function doQuery(type, params) {
       res.week = params.week || currentWeek();
       return res;
     }
+    /* 所有课表类查询一律按整学期（第1-20周）拉取：
+       以前 zc1=zc2=所选周，等于只买一周的数据，看第 6 周还得再发一次请求；
+       现在一次拿全学期，切周只在本地按 c.week 过滤，不再逐周下载。 */
     case 'teacher': {
-      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&jszc=&skjsid=&skjs='+encodeURIComponent(params.name||'')+'&zc1='+(params.week||'1')+'&zc2='+(params.week||'20')+'&jc1=&jc2=';
-      return parseSchedule(httpPost('/jsxsd/kbcx/kbxx_teacher_ifr', body), 'teacher');
+      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&jszc=&skjsid=&skjs='+encodeURIComponent(params.name||'')+'&zc1=1&zc2=20&jc1=&jc2=';
+      return markFullSemester(parseSchedule(httpPost('/jsxsd/kbcx/kbxx_teacher_ifr', body), 'teacher'), sem, params.week);
     }
     case 'classroom': {
-      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&xqid=1&jzwid=&jxlvalue=&skjsid=&skjs='+encodeURIComponent(params.name||'')+'&jsid=&zc1='+(params.week||'1')+'&zc2='+(params.week||'20')+'&jc1=&jc2=';
-      return parseSchedule(httpPost('/jsxsd/kbcx/kbxx_classroom_ifr', body), 'classroom');
+      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&xqid=1&jzwid=&jxlvalue=&skjsid=&skjs='+encodeURIComponent(params.name||'')+'&jsid=&zc1=1&zc2=20&jc1=&jc2=';
+      return markFullSemester(parseSchedule(httpPost('/jsxsd/kbcx/kbxx_classroom_ifr', body), 'classroom'), sem, params.week);
     }
     case 'class': {
-      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&sknj=&skzy=&skbjid=&skbj='+encodeURIComponent(params.name||'')+'&zc1='+(params.week||'1')+'&zc2='+(params.week||'20')+'&jc1=&jc2=';
+      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&sknj=&skzy=&skbjid=&skbj='+encodeURIComponent(params.name||'')+'&zc1=1&zc2=20&jc1=&jc2=';
       const res = parseSchedule(httpPost('/jsxsd/kbcx/kbxx_xzb_ifr', body), 'class');
       /* skbj 是前缀匹配：输入「2026级」会返回多个班，同格会叠几十门课。
          这里按所选班级名再精筛一次，命中才替换，避免把真实数据过滤没 */
@@ -137,15 +146,15 @@ async function doQuery(type, params) {
         const hit = (res.courses || []).filter(function (c) { return String(c.classes || '').indexOf(q) >= 0; });
         if (hit.length && hit.length < before) { res.courses = hit; res.count = hit.length; res.filteredFrom = before; }
       }
-      return res;
+      return markFullSemester(res, sem, params.week);
     }
     case 'courselist': {
       const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&zzdKcSX=&kcid=&kcmc='+encodeURIComponent(params.name||'')+'&zc1=1&zc2=20&jc1=&jc2=';
       return parseSchedule(httpPost('/jsxsd/kbcx/kbxx_kc_ifr', body), 'course');
     }
     case 'course': {
-      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&zzdKcSX=&kcid=&kcmc='+encodeURIComponent(params.name||'')+'&zc1='+(params.week||'1')+'&zc2='+(params.week||'20')+'&jc1=&jc2=';
-      return parseSchedule(httpPost('/jsxsd/kbcx/kbxx_kc_ifr', body), 'course');
+      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&zzdKcSX=&kcid=&kcmc='+encodeURIComponent(params.name||'')+'&zc1=1&zc2=20&jc1=&jc2=';
+      return markFullSemester(parseSchedule(httpPost('/jsxsd/kbcx/kbxx_kc_ifr', body), 'course'), sem, params.week);
     }
     case 'score': {
       const body = 'kksj='+(params.semester||'')+'&kcxz=&kcsx=&kcmc='+encodeURIComponent(params.name||'')+'&xsfs=max&zylx=0&pageIndex=1';
@@ -266,7 +275,7 @@ async function doQuery(type, params) {
     case 'electives': {
       // 选课结果 - 带学期参数（对齐 Python 脚本）
       var semVal = params.semester || '';
-      var postData = 'pageIndex=1&pageSize=50';
+      var postData = 'pageIndex=1&pageSize=500';
       if (semVal) postData += '&xnxqid=' + encodeURIComponent(semVal);
       var html = httpPost('/jsxsd/xkgl/loadXsxkjgList', postData);
       var doc = parseHTML(html);
@@ -449,8 +458,56 @@ function getCache(k) {
 function semesterForDate(date){var y=date.getMonth()>=7?date.getFullYear():date.getFullYear()-1;return y+'-'+(y+1)+'-'+(date.getMonth()>=7?'1':'2');}
 function setCache(k, v) {
   if(v==null||v.error)return false;
-  try {localStorage.setItem(CK+k,JSON.stringify({data:v,t:Date.now()}));return true;}
-  catch(e){scheduleTip('查询成功，但离线缓存保存失败。请检查存储空间或清理不需要的缓存。');return false;}
+  var payload=JSON.stringify({data:v,t:Date.now()});
+  try {localStorage.setItem(CK+k,payload);return true;}
+  catch(e){
+    /* 整学期课表一份就是几百 KB，写满时不能只是弹个提示就丢数据。
+       先按时间从旧到新逐出与本条无关的缓存，腾出位置再写一次。 */
+    try {
+      if (evictOldCaches(CK + k)) {
+        localStorage.setItem(CK+k,payload);
+        return true;
+      }
+    } catch(e2) {}
+    scheduleTip('查询成功，但离线缓存保存失败。请检查存储空间或清理不需要的缓存。');
+    return false;
+  }
+}
+/* 逐出最旧的缓存，直到写入成功或没有可逐出的条目；返回是否腾出了空间 */
+function evictOldCaches(keepKey) {
+  var items = [];
+  for (var i = 0; i < localStorage.length; i++) {
+    var key = localStorage.key(i);
+    if (!key || key.indexOf(CK) !== 0 || key === keepKey) continue;
+    var t = 0;
+    try { t = JSON.parse(localStorage.getItem(key) || '{}').t || 0; } catch (e) {}
+    items.push({ k: key, t: t });
+  }
+  if (!items.length) return false;
+  items.sort(function (a, b) { return a.t - b.t; });
+  var removed = 0;
+  for (var j = 0; j < items.length && removed < 20; j++) { localStorage.removeItem(items[j].k); removed++; }
+  return removed > 0;
+}
+/* 开机清一次：新版课表只存整学期一份，老的按周缓存全部作废。
+   - 本人课表：老缓存带学期，只有同名 _all 已存在时才删（保证还有可用数据）
+   - 教师/班级/教室/课程：老的按周键连学期都没带，切学期会串表，一律删掉 */
+function pruneLegacyWeekCaches() {
+  var dropped = 0;
+  try {
+    var re = /^(self|teacher|classroom|class|course)(_.*)?_w\d+$/;
+    var list = [];
+    for (var i = 0; i < localStorage.length; i++) {
+      var key = localStorage.key(i);
+      if (!key || key.indexOf(CK) !== 0) continue;
+      var tail = key.slice(CK.length);
+      var m = tail.match(re);
+      if (!m) continue;
+      if (m[1] !== 'self' || localStorage.getItem(CK + tail.replace(/_w\d+$/, '') + '_all')) list.push(key);
+    }
+    for (var j = 0; j < list.length; j++) { localStorage.removeItem(list[j]); dropped++; }
+  } catch (e) {}
+  return dropped;
 }
 
 // ============ 页面切换 ============
@@ -663,6 +720,8 @@ function init() {
 
   // 今日课程：延后到空闲时段算，别和首屏抢时间
   var _deferBoot = function(){
+    /* 先回收重复的老缓存，再算今日课程：否则算到一半还会读到即将被删掉的那批 */
+    try { pruneLegacyWeekCaches(); } catch (e) {}
     try { renderTodayCourses(); refreshOngoing(); } catch (e) {}
   };
   if (window.requestIdleCallback) requestIdleCallback(_deferBoot, {timeout: 900});

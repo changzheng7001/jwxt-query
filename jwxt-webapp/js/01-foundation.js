@@ -26,6 +26,8 @@ const TYPES = [
 const NEEDS_NAME = ['teacher','classroom','class','course','courselist'];
 const NEEDS_WEEK = ['teacher','classroom','self','class','course','empty'];
 const NEEDS_SEM = ['score','electives','exam'];
+/* 数据覆盖整学期的查询类型：一次拉全学期，缓存只存一份 _all，切周/切天本地过滤 */
+const FULL_SEM_TYPES = ['self','teacher','classroom','class','course'];
 const WEEKDAYS = ['周一','周二','周三','周四','周五','周六','周日'];
 const PERIODS = [
   {n:'0102', l:'第1-2节'}, {n:'0304', l:'第3-4节'}, {n:'0506', l:'第5-6节'},

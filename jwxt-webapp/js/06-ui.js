@@ -364,9 +364,8 @@ function scheduleCache(w) {
   const params = {week:String(w), weekday:document.getElementById('queryWeekday').value};
   if (NEEDS_NAME.indexOf(S.queryType) >= 0) params.name = document.getElementById('queryName').value.trim();
   if (NEEDS_SEM.indexOf(S.queryType) >= 0) params.semester = document.getElementById('querySemester').value;
-  /* 本人课表也必须显式带学期：cacheKey 缺省时会回落到 currentSemester()，
-     在过去学期切周就会读到本学期的缓存（切哪个周都显示本学期课表）。 */
-  if (S.queryType === 'self') params.semester = (typeof selectedSemester === 'function' ? selectedSemester() : (typeof currentSemester === 'function' ? currentSemester() : ''));
+  /* 课表类一律带学期：整学期缓存按「对象+学期」分开存，切学期不能串表 */
+  if (['self','teacher','classroom','class','course'].indexOf(S.queryType) >= 0 || NEEDS_SEM.indexOf(S.queryType) >= 0) params.semester = (typeof selectedSemester === 'function' ? selectedSemester() : (typeof currentSemester === 'function' ? currentSemester() : ''));
   var selfSem = (typeof selectedSemester === 'function' ? selectedSemester() : (typeof currentSemester === 'function' ? currentSemester() : ''));
   if (S.queryType === 'self') {
     /* 本人课表：整学期缓存是唯一数据源，切周只在本地按周过滤 */
@@ -378,13 +377,12 @@ function scheduleCache(w) {
     return getCache(cacheKey('self', params)); /* 兼容旧的按周缓存 */
   }
   var key = cacheKey(S.queryType, params);
-  var hit = getCache(key);
-  if (hit) return hit;
+  /* 先找整学期那份（一份管所有周），找不到才退回老的按周缓存 */
   var all = getCache(key.replace(/_w\d+$/, '') + '_all');
   if (all && all.data && Array.isArray(all.data.courses)) {
     return {t: all.t, data: Object.assign({}, all.data, {week: w, allWeeks: true})};
   }
-  return null;
+  return getCache(key);
 }
 function switchScheduleWeek(w) {
   if (!Number.isInteger(w) || w < 1) return false;

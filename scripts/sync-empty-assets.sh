@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 把 jwxt-empty/（空教室独立版网页源）同步到 apk-empty-source/assets。
-# 空教室版只带 assets/ 里的入场字标，不带 schedule-assets（它锁定纯色皮肤，不需要背景图）。
+# 把 jwxt-empty/（空教室极简版网页源）同步到 apk-empty-source/assets。
+# 空教室版是独立手写实现，不与主版共享代码：只有 index.html + ui/app.css + js/app.js。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,24 +9,13 @@ T="$ROOT/apk-empty-source/assets"
 
 need() { [ -e "$1" ] || { echo "缺少源文件：$1" >&2; exit 1; }; }
 need "$SRC/index.html"
-need "$SRC/jwxt-mobile.html"
-need "$SRC/js"
-need "$SRC/ui"
+need "$SRC/ui/app.css"
+need "$SRC/js/app.js"
 
-mkdir -p "$T/js" "$T/ui" "$T/assets"
-
+rm -rf "$T"
+mkdir -p "$T/js" "$T/ui"
 cp "$SRC/index.html" "$T/index.html"
-cp "$SRC/jwxt-mobile.html" "$T/jwxt-mobile.html"
+cp "$SRC/ui/app.css" "$T/ui/app.css"
+cp "$SRC/js/app.js" "$T/js/app.js"
 
-rm -f "$T"/js/*.js
-cp "$SRC"/js/*.js "$T/js/"
-
-rm -f "$T"/ui/*.js "$T"/ui/*.css
-cp "$SRC"/ui/*.js "$SRC"/ui/*.css "$T/ui/"
-
-# 只带入场动画那两张字标，主版的 schedule-assets（背景图）不进空教室包
-rm -f "$T"/assets/*
-if [ -d "$SRC/assets" ]; then cp "$SRC"/assets/* "$T/assets/"; fi
-rm -rf "$T/schedule-assets"
-
-echo "已同步 → ${T#$ROOT/}（空教室版，无图片素材）"
+echo "已同步 → ${T#$ROOT/}（极简空教室版：$(du -sh "$T" | cut -f1)）"

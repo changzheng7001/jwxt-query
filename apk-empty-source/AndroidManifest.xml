@@ -8,10 +8,5 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <activity android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
-                  android:exported="false"
-                  android:importantForAutofill="noExcludeDescendants"
-                  android:name="com.cicp.empty.WebActivity"
-                  android:theme="@android:style/Theme.NoTitleBar"/>
     </application>
 </manifest>

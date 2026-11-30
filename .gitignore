@@ -45,9 +45,4 @@ cicp-jwxt-android/app/src/main/assets/
 apk-empty-source/build/
 apk-source/original/
 
-# 空教室版：除差异层外全部由 scripts/build-empty-web.sh 从 jwxt-webapp 生成
-jwxt-empty/index.html
-jwxt-empty/jwxt-mobile.html
-jwxt-empty/js/
-jwxt-empty/ui/
-jwxt-empty/assets/
+# 空教室版是独立实现，不再由脚本生成，源码全部入库

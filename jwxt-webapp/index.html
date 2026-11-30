@@ -713,10 +713,19 @@ body.empty-result #resultContent{ will-change:transform; }
   color:var(--ink-light); font-size:12px; text-decoration:underline; text-underline-offset:3px;
 }
 /* 未登录空态：只留「设置」和「官网」两个磁贴，其余点了也只会让人去登录，先收起来 */
-body.no-login #todaySection,
-body.no-login #browseNav,
-body.no-login #querySection,
-body.no-login #cacheInfoSection{ display:none !important; }
+/* 未登录也要能看到右侧的四个磁贴：它们本身就是入口，
+   藏起来反而让“未登录”像半个坏页面 */
+.no-login-bar{
+  display:flex; align-items:center; gap:10px; justify-content:space-between;
+  margin:0 0 8px; padding:9px 12px; border-radius:10px;
+  background:color-mix(in srgb, var(--accent) 12%, transparent);
+  border:1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  font-size:12px; color:var(--ink);
+}
+.no-login-bar button{
+  flex-shrink:0; border:0; border-radius:8px; padding:6px 14px; min-height:auto;
+  background:var(--accent); color:#fff; font-size:12px; font-weight:600;
+}
 
 /* ===== 入场动画（品牌层） =====
    目的：替代“第一次打开、没有缓存”时那片空白米色页。
@@ -844,17 +853,17 @@ window.__JSLOG = [];
   <section id="todaySection">
     <div class="card card-green">
       <div class="card-header">
-        <span class="mono">今日课程</span>
+        <span class="mono">今日</span>
         <div style="display:flex;align-items:center;gap:8px;"><span class="mono" id="todayCount" style="font-size:9px; color:var(--ink-light);"></span></div>
       </div>
       <div id="todayCourses"></div>
     </div>
-    <div class="fd-tab" onclick="if(this.parentElement._justDragged)return;toggleFloat('todaySection')">今日课程</div>
+    <div class="fd-tab" onclick="if(this.parentElement._justDragged)return;toggleFloat('todaySection')">今日</div>
   </section>
 
   <section id="querySection">
     <div class="card card-pink">
-      <div class="card-header"><span class="mono">查询参数</span></div>
+      <div class="card-header"><span class="mono">更多</span></div>
       <div class="type-grid" id="typeGrid"></div>
       <div id="nameRow" class="hidden" style="margin-top:12px;">
         <div style="display:flex; gap:6px;">
@@ -878,13 +887,13 @@ window.__JSLOG = [];
         <button class="js-refresh" style="flex:1;" onclick="runQuery(true)">刷新</button>
       </div>
     </div>
-    <div class="fd-tab" onclick="if(this.parentElement._justDragged)return;toggleResultFloat('querySection')">查询参数</div>
+    <div class="fd-tab" onclick="if(this.parentElement._justDragged)return;toggleResultFloat('querySection')">更多</div>
   </section>
 
   <!-- 浏览入口 -->
   <section id="browseNav">
     <div class="card card-green">
-      <div class="card-header"><span class="mono">全校列表</span></div>
+      <div class="card-header"><span class="mono">全校</span></div>
       <div class="btn-group" style="display:grid; grid-template-columns:repeat(4,1fr); gap:6px;">
         <button class="btn-chip" onclick="openBrowse('teacher')">全校教师</button>
         <button class="btn-chip" onclick="openBrowse('class')">全校班级</button>
@@ -892,21 +901,21 @@ window.__JSLOG = [];
         <button class="btn-chip" onclick="openBrowse('course')">全校课程</button>
       </div>
     </div>
-    <div class="fd-tab" onclick="if(this.parentElement._justDragged)return;toggleResultFloat('browseNav')">全校列表</div>
+    <div class="fd-tab" onclick="if(this.parentElement._justDragged)return;toggleResultFloat('browseNav')">全校</div>
   </section>
 
   <!-- 缓存信息（结果页浮窗） -->
   <section id="cacheInfoSection">
     <div class="card card-green">
       <div class="card-header" onclick="toggleCacheInfo()" style="cursor:pointer; user-select:none;">
-        <span class="mono">缓存信息</span>
+        <span class="mono">缓存</span>
         <div style="display:flex;align-items:center;gap:8px;"><span class="caret" id="cacheCaret" style="color:var(--green);"></span></div>
       </div>
       <div id="cacheBody" style="display:none; font-size:11px; color:var(--ink-light); line-height:1.8;">
         <div id="cacheList" style="font-size:11px; color:var(--green-deep); padding:4px 0;"></div>
       </div>
     </div>
-    <div class="fd-tab" onclick="if(this.parentElement._justDragged)return;toggleFloat('cacheInfoSection')">缓存信息</div>
+    <div class="fd-tab" onclick="if(this.parentElement._justDragged)return;toggleFloat('cacheInfoSection')">缓存</div>
   </section>
 
   <!-- 官网跳转磁贴 -->
@@ -978,7 +987,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V282</span>
+    <span class="settings-version" id="appVNum">V283</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1047,7 +1056,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.0 · V282</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.1 · V283</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

@@ -878,181 +878,24 @@
 .end method
 
 .method public setStatusTheme(Z)V
-    .registers 4
+    .registers 2
     .annotation runtime Landroid/webkit/JavascriptInterface;
     .end annotation
 
-    iget-object v0, p0, Lcom/cicp/empty/MainActivity$WebAppInterface;->this$0:Lcom/cicp/empty/MainActivity;
-
-    new-instance v1, Lcom/cicp/empty/StatusRunnable;
-
-    invoke-direct {v1, v0, p1}, Lcom/cicp/empty/StatusRunnable;-><init>(Landroid/app/Activity;Z)V
-
-    invoke-virtual {v0, v1}, Landroid/app/Activity;->runOnUiThread(Ljava/lang/Runnable;)V
-
+    # 状态栏跟随主题由页面 CSS 处理，原生侧不再挂轮询
     return-void
 .end method
 
 .method public showNotification(Ljava/lang/String;Ljava/lang/String;Z)Z
-    .registers 15
+    .registers 5
+
     .annotation runtime Landroid/webkit/JavascriptInterface;
     .end annotation
 
-    iget-object v0, p0, Lcom/cicp/empty/MainActivity$WebAppInterface;->this$0:Lcom/cicp/empty/MainActivity;
-
-    :try_start_2
-    sget v8, Landroid/os/Build$VERSION;->SDK_INT:I
-
-    const/16 v9, 0x21
-
-    if-lt v8, v9, :cond_1f
-
-    const-string v8, "android.permission.POST_NOTIFICATIONS"
-
-    invoke-virtual {v0, v8}, Landroid/content/Context;->checkSelfPermission(Ljava/lang/String;)I
-
-    move-result v8
-
-    if-eqz v8, :cond_1f
-
-    const/4 v8, 0x1
-
-    new-array v8, v8, [Ljava/lang/String;
-
-    const/4 v9, 0x0
-
-    const-string v10, "android.permission.POST_NOTIFICATIONS"
-
-    aput-object v10, v8, v9
-
-    const/16 v9, 0x7d1
-
-    invoke-virtual {v0, v8, v9}, Landroid/app/Activity;->requestPermissions([Ljava/lang/String;I)V
-
+    # 这个包不做通知：方法保留为空实现，返回 false。
     const/4 v0, 0x0
 
     return v0
-    :try_end_1f
-    .catch Ljava/lang/Exception; {:try_start_2 .. :try_end_1f} :catch_20
-
-    :cond_1f
-    goto :goto_21
-
-    :catch_20
-    move-exception v8
-
-    :goto_21
-    :try_start_21
-    const-string v1, "notification"
-
-    invoke-virtual {v0, v1}, Landroid/app/Activity;->getSystemService(Ljava/lang/String;)Ljava/lang/Object;
-
-    move-result-object v1
-
-    check-cast v1, Landroid/app/NotificationManager;
-
-    sget v2, Landroid/os/Build$VERSION;->SDK_INT:I
-
-    const/16 v3, 0x1a
-
-    if-lt v2, v3, :cond_3c
-
-    const-string v2, "jwxt_high"
-
-    const-string v3, "CICP\u6559\u52a1\u63d0\u9192"
-
-    const/4 v4, 0x4
-
-    new-instance v5, Landroid/app/NotificationChannel;
-
-    invoke-direct {v5, v2, v3, v4}, Landroid/app/NotificationChannel;-><init>(Ljava/lang/String;Ljava/lang/CharSequence;I)V
-
-    invoke-virtual {v1, v5}, Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V
-
-    :cond_3c
-    const-class v2, Lcom/cicp/empty/MainActivity;
-
-    new-instance v3, Landroid/content/Intent;
-
-    invoke-direct {v3, v0, v2}, Landroid/content/Intent;-><init>(Landroid/content/Context;Ljava/lang/Class;)V
-
-    const-string v2, "goto"
-
-    const-string v4, "schedule"
-
-    invoke-virtual {v3, v2, v4}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
-
-    const/high16 v4, 0x4000000
-
-    invoke-static {v0, v4, v3, v4}, Landroid/app/PendingIntent;->getActivity(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;
-
-    move-result-object v2
-
-    sget v3, Landroid/os/Build$VERSION;->SDK_INT:I
-
-    const/16 v4, 0x1a
-
-    if-lt v3, v4, :cond_5e
-
-    const-string v3, "jwxt_high"
-
-    new-instance v5, Landroid/app/Notification$Builder;
-
-    invoke-direct {v5, v0, v3}, Landroid/app/Notification$Builder;-><init>(Landroid/content/Context;Ljava/lang/String;)V
-
-    goto :goto_63
-
-    :cond_5e
-    new-instance v5, Landroid/app/Notification$Builder;
-
-    invoke-direct {v5, v0}, Landroid/app/Notification$Builder;-><init>(Landroid/content/Context;)V
-
-    :goto_63
-    sget v3, Landroid/R$drawable;->ic_menu_agenda:I
-
-    invoke-virtual {v5, v3}, Landroid/app/Notification$Builder;->setSmallIcon(I)Landroid/app/Notification$Builder;
-
-    invoke-virtual {v5, p1}, Landroid/app/Notification$Builder;->setContentTitle(Ljava/lang/CharSequence;)Landroid/app/Notification$Builder;
-
-    invoke-virtual {v5, p2}, Landroid/app/Notification$Builder;->setContentText(Ljava/lang/CharSequence;)Landroid/app/Notification$Builder;
-
-    invoke-virtual {v5, v2}, Landroid/app/Notification$Builder;->setContentIntent(Landroid/app/PendingIntent;)Landroid/app/Notification$Builder;
-
-    invoke-virtual {v5, p3}, Landroid/app/Notification$Builder;->setOngoing(Z)Landroid/app/Notification$Builder;
-
-    new-instance v2, Landroid/app/Notification$BigTextStyle;
-
-    invoke-direct {v2}, Landroid/app/Notification$BigTextStyle;-><init>()V
-
-    invoke-virtual {v2, p2}, Landroid/app/Notification$BigTextStyle;->bigText(Ljava/lang/CharSequence;)Landroid/app/Notification$BigTextStyle;
-
-    invoke-virtual {v5, v2}, Landroid/app/Notification$Builder;->setStyle(Landroid/app/Notification$Style;)Landroid/app/Notification$Builder;
-
-    invoke-virtual {v5}, Landroid/app/Notification$Builder;->build()Landroid/app/Notification;
-
-    move-result-object v3
-
-    const/4 v4, 0x1
-
-    invoke-virtual {v1, v4, v3}, Landroid/app/NotificationManager;->notify(ILandroid/app/Notification;)V
-
-    const/4 v0, 0x1
-
-    return v0
-    :try_end_89
-    .catch Ljava/lang/Exception; {:try_start_21 .. :try_end_89} :catch_8a
-
-    goto :goto_8d
-
-    :catch_8a
-    move-exception v2
-
-    const/4 v0, 0x0
-
-    return v0
-
-    :goto_8d
-    return-void
 .end method
 
 .method public showNativeLogin()V
@@ -1073,9 +916,7 @@
     .annotation runtime Landroid/webkit/JavascriptInterface;
     .end annotation
 
-    iget-object v0, p0, Lcom/cicp/empty/MainActivity$WebAppInterface;->this$0:Lcom/cicp/empty/MainActivity;
-
-    invoke-static {v0, p1}, Lcom/cicp/empty/InAppOpen;->open(Landroid/app/Activity;Ljava/lang/String;)V
-
+    # 应用内打开官网已移除：这个包只走系统浏览器（openBrowser）。
+    # 方法名保留为空实现，防止旧页面残留调用时崩在缺类上。
     return-void
 .end method

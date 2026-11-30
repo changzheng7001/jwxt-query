@@ -21,7 +21,7 @@ const TYPES = [
   {v:'gpa', l:'绩点计算'}, {v:'progress', l:'学习进度'},
   {v:'exam', l:'考试安排'},
   {v:'electives', l:'选课结果'},
-  {v:'empty', l:'空教室'},
+  {v:'empty', l:'空闲'},
 ];
 const NEEDS_NAME = ['teacher','classroom','class','course','courselist'];
 const NEEDS_WEEK = ['teacher','classroom','self','class','course','empty'];
@@ -153,7 +153,7 @@ function isOneShotTile(id) {
 }
 // ==== 首页查询磁贴（设置里逐项开关，点一下直接查） ====
 var QUERY_TILE_DEFS = [
-  { v: 'empty',     l: '空教室',   tab: '空教室',   needName: false },
+  { v: 'empty',     l: '空闲',   tab: '空闲',   needName: false },
   { v: 'self',      l: '我的课表', tab: '我的课表', needName: false },
   { v: 'exam',      l: '考试安排', tab: '考试',     needName: false },
   { v: 'score',     l: '成绩查询', tab: '成绩',     needName: false },

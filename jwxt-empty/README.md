@@ -1,37 +1,31 @@
 # 空教室独立版（jwxt-empty）
 
-只做一件事：查空教室。包名 `com.cicp.empty`，与主版并存安装。
+只做一件事：查这一周哪间教室空着。包名 `com.cicp.empty`，可以和主版并存安装。
 
-## 目录结构：共享内核 + 差异层
+## 与主版的关系：没有关系
+
+这个目录是独立手写的，不复制主版任何代码，也不跟主版同步。主版改什么都与本包无关。
+自己在维护多个「单功能小程序」时，这是最省心的形态：一个包 40KB 左右，坏了也不牵连主版。
 
 ```
 jwxt-empty/
-├── emptydiff/            # 唯一入库的源码
-│   ├── js/07-empty.js    # 裁剪逻辑、启动落点、官网链接改写
-│   └── ui/empty.css      # 只影响空教室版的样式
-├── index.html            # 生成物，勿手改
-├── js/ ui/ assets/       # 生成物，勿手改
+├── index.html      界面（顶栏 + 网格 + 三个弹层）
+├── ui/app.css      样式（宣纸米一套，深色跟随系统）
+└── js/app.js       全部逻辑：登录、请求、解析、缓存、渲染、手势、设置
 ```
 
-除 `emptydiff/` 之外的一切都由 `scripts/build-empty-web.sh` 从 `../jwxt-webapp` 复制并注入生成。
-所以**主版怎么改，空教室版下次跑脚本就全量继承**，不存在两份代码各自漂移的问题。
+## 刻意不做的事
 
-## 怎么选择性吸收主版的新功能
-
-主版新增的入口默认在空教室版是看不见的——`07-empty.js` 顶部有一份隐藏清单：
-
-```js
-var HIDE = ['querySection', 'todaySection', 'cacheInfoSection', ...];
-```
-
-- 想让某个新功能出现在空教室版：把它从 `HIDE` 里删掉；
-- 想继续屏蔽：什么都不用做。
+- 课表、成绩、考试、学籍：都在主版
+- 全校教师 / 班级 / 教室名单预拉：空教室矩阵本身就带全教室名，不需要额外请求
+- 通知：`showNotification` 在原生侧是空实现，返回 false
+- 应用内打开官网：`openInApp` 是空实现，只保留系统浏览器 `openBrowser`
+- `jwxt-mobile.html`：已删除，官网一律走外部浏览器
 
 ## 构建
 
 ```bash
-bash scripts/build-empty-web.sh      # 生成网页源
-bash scripts/sync-empty-assets.sh    # 同步到 apk-empty-source/assets
+bash scripts/sync-empty-assets.sh      # 同步到 apk-empty-source/assets
+java -jar .buildtools/apktool.jar b apk-empty-source -o /tmp/empty.apk
+# 再 zipalign + apksigner（只签 v2/v3，v1 会多占十几 KB）
 ```
-
-再走 apktool 打包 + 签名，命令与主版一致（见仓库根 README）。

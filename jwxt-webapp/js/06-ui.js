@@ -536,11 +536,13 @@ function renderScheduleResult(type, data) {
 
 try { init(); } finally { /* 原来固定等 400ms 才揭开遮罩，等于每次启动硬加 400ms；改成下一帧就揭 */
   requestAnimationFrame(function(){ requestAnimationFrame(function(){ document.body.classList.remove('booting'); }); });
-  setTimeout(function(){ document.body.classList.remove('booting'); }, 400); /* 兜底：首帧异常时也能揭开 */ }
+  setTimeout(function(){ document.body.classList.remove('booting'); }, 400); /* 兜底：首帧异常时也能揭开 */
+  /* 首屏已经排好版，撤掉入场动画；淡出后直接就是「我的课表」 */
+  try { if (window.dismissSplash) window.dismissSplash(); } catch (e) {} }
 /* 首帧之后才挂底部那张 1.75MB / 80 帧的动图，避免和首屏渲染抢 CPU */
 setTimeout(function(){ document.body.classList.add('deco-ready'); }, 300);
 onTypeChange();
-document.getElementById('loginBtn').innerHTML=ICO_LOGIN;document.getElementById('logoutBtn').innerHTML=ICO_LOGOUT;
+try { refreshAccountUI(); } catch (e) {}
 initExperience();
 (function () {
   var tile = document.getElementById('settingsTile');

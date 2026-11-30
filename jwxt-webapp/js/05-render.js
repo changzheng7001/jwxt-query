@@ -140,6 +140,18 @@ function autoRefreshStale(type, params, ck, cached) {
     }
   }, 80);
 }
+/* 未登录空态：这是启动后没缓存时真正被看到的那一屏，不能是空白纸 */
+function renderNoLoginState(type) {
+  var label = (type === 'self') ? '你的课表' : '这一项数据';
+  return '<div class="no-login-state">' +
+      '<div class="nls-mark">jwxt</div>' +
+      '<div class="nls-title">还没有登录</div>' +
+      '<div class="nls-desc">登录后可以拉取' + label + '。已经查过的数据不需要登录也能离线查看。</div>' +
+      '<button type="button" class="nls-btn" onclick="accountAction()">去登录</button>' +
+      '<button type="button" class="nls-link" onclick="openSettingsTile()">打开设置</button>' +
+    '</div>';
+}
+
 async function runQuery(forceRefresh) {
   document.getElementById('cacheNotice').textContent='离线缓存 · 刷新可获取最新数据';
   var type = S.queryType;
@@ -189,17 +201,25 @@ async function runQuery(forceRefresh) {
     return;
   }
 
-  // 未登录：有缓存才进结果页展示缓存，没缓存就留在原地弹登录，不跳空页面
+  // 未登录：有缓存就画缓存，没缓存就画一张“未登录”空态卡。
+  // 不再自动弹系统登录框——登录入口只在 设置 → 账号，打开 App 不该被登录打断。
   if (!S.loggedIn) {
     if (cached) {
       showView('result', true);
       renderResult(type, cached.data);
-      scheduleTip('请先登录后刷新，当前显示离线缓存');
+      scheduleTip('未登录 · 显示离线缓存');
     } else {
-      /* 未登录且没有缓存：弹登录，并记住这次查询，登录成功后自动补上结果 */
       S.retryAfterLogin = { type: type, params: params, force: true };
-      showLogin();
-      scheduleTip('登录后即可查询' + (type === 'self' ? '你的课表' : '这一项'));
+      showView('result', true);
+      /* 空态也要套上课表页的框架（顶栏周次/学期、结果区定位），否则顶栏退回首页样式 */
+      document.body.classList.add('schedule-result', 'no-login');
+      var _t = document.getElementById('tbResultTitle'); if (_t) _t.textContent = '我的课表';
+      var _w = document.getElementById('tbWeekText'); if (_w) _w.textContent = '第 ' + currentWeek() + ' 周';
+      try { updateSemesterText(); } catch (e) {}
+      var _b = document.getElementById('backCurrentWeek'); if (_b) _b.hidden = true;
+      document.getElementById('resultContent').innerHTML = renderNoLoginState(type);
+      try { document.getElementById('cacheNotice').classList.add('hidden'); } catch (e) {}
+      scheduleTip('未登录：到「设置 → 账号」登录后即可查询');
     }
     return;
   }
@@ -290,11 +310,11 @@ function renderResult(type, data) {
   S.lastType = type;
   try { localStorage.setItem('jwxt_queryType', type); } catch (e) {} S.lastData = data;
   document.body.classList.add('in-result');
+  document.body.classList.remove('no-login');
   const isSchedule = ['self','teacher','classroom','class','course'].indexOf(type) >= 0;
   document.body.classList.toggle('schedule-result', isSchedule);
   document.body.classList.toggle('empty-result', type === 'empty');
   document.body.classList.toggle('sched-list', isSchedule && S.scheduleForm === 'list');
-  document.getElementById('resultLogoutBtn').style.display = '';
   document.getElementById('backCurrentWeek').hidden = !isSchedule;
   ['tbToggleForm','tbRefreshResult'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = isSchedule ? '' : 'none'; });
   collapseFloats();
@@ -969,4 +989,99 @@ function showCourseByIndex(idx, scope) {
   document.getElementById('detailOverlay').style.display = 'block';
   document.getElementById('detailSection').classList.remove('hidden');
   document.getElementById('detailSection').style.display = 'flex';
+}
+
+/* ==== 空教室结果页手势：左右切教学楼，上下切周次 ====
+   只接管「空教室」结果页（body.empty-result）。纵向手势有个前提：
+   内容本身没超出屏幕才切周，超出一屏时让给正常滚动，否则会抢掉滚动。 */
+function _emptyBuildings() { return (S.lastData && S.lastData.buildings) || []; }
+
+function switchEmptyBuilding(dir) {
+  var bs = _emptyBuildings();
+  if (bs.length < 2) return false;
+  var i = 0;
+  for (var k = 0; k < bs.length; k++) { if (bs[k].building === S.emptyBuilding) { i = k; break; } }
+  var j = Math.min(bs.length - 1, Math.max(0, i + dir));
+  if (j === i) return false;
+  S.emptyBuilding = bs[j].building;
+  renderResult('empty', S.lastData);
+  return true;
+}
+
+function switchEmptyWeek(dir) {
+  var cur = parseInt((S.lastData && S.lastData.week) || S.emptyWeek || currentWeek(), 10) || currentWeek();
+  var next = cur + dir;
+  if (next < 1 || next > semesterWeekCount()) return false;
+  S.emptyWeek = next;
+  var qw = document.getElementById('queryWeek'); if (qw) qw.value = String(next);
+  var sem = selectedSemester();
+  var ck = cacheKey('empty', { semester: sem, week: String(next) });
+  var cached = getCache(ck);
+  if (cached && cached.data && cached.data.buildings) {
+    /* 这一周查过：直接换页，不发网络请求 */
+    S.lastData = cached.data;
+    renderResult('empty', cached.data);
+  } else {
+    runQuery(false);
+  }
+  scheduleTip('第 ' + next + ' 周');
+  return true;
+}
+
+function initEmptySwipe() {
+  var el = document.getElementById('resultContent');
+  if (!el || el._emptySwipe) return;
+  el._emptySwipe = true;
+  var sx = 0, sy = 0, axis = null, active = false;
+  var H_DIST = 52, V_DIST = 46;
+
+  function scrollsV() { return (el.scrollHeight - el.clientHeight) > 6; }
+  function axisLock(dx, dy) {
+    if (axis) return axis;
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return null;
+    axis = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
+    if (axis === 'v' && scrollsV()) { active = false; return null; }
+    return axis;
+  }
+  function pulse() {
+    el.style.animation = 'none';
+    /* 强制回流，让同一个动画能连续触发 */
+    void el.offsetWidth;
+    el.style.animation = 'emptyPaneIn .2s cubic-bezier(.22,.8,.3,1)';
+  }
+
+  el.addEventListener('touchstart', function (e) {
+    if (!document.body.classList.contains('empty-result')) return;
+    if (e.touches.length !== 1) return;
+    var t = e.touches[0];
+    sx = t.clientX; sy = t.clientY; axis = null; active = true;
+  }, { passive: true });
+
+  el.addEventListener('touchmove', function (e) {
+    if (!active) return;
+    var t = e.touches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    var a = axisLock(dx, dy);
+    if (!a) return;
+    if (a === 'h') {
+      el.style.transition = 'none';
+      el.style.transform = 'translateX(' + dx * 0.34 + 'px)';
+      if (e.cancelable) e.preventDefault();
+    } else if (a === 'v') {
+      if (e.cancelable) e.preventDefault();
+    }
+  }, { passive: false });
+
+  el.addEventListener('touchend', function (e) {
+    if (!active) return;
+    active = false;
+    var t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    el.style.transition = 'transform .24s cubic-bezier(.22,.8,.3,1)';
+    el.style.transform = '';
+    if (axis === 'h' && Math.abs(dx) > H_DIST) {
+      if (switchEmptyBuilding(dx < 0 ? 1 : -1)) pulse();
+    } else if (axis === 'v' && Math.abs(dy) > V_DIST) {
+      if (switchEmptyWeek(dy < 0 ? 1 : -1)) pulse();
+    }
+    axis = null;
+  }, { passive: true });
 }

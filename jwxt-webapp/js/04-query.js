@@ -614,26 +614,14 @@ function init() {
       document.documentElement.style.setProperty('--sab', sab + 'px');
     }
   } catch (e) {}
-  try {
-    const c = JSON.parse(localStorage.getItem('jwxt_creds') || '{}');
-    // 只回填账号；密码从不落盘，需重新登录时手动输入
-    if (c.account) document.getElementById('account').value = c.account;
-  } catch {}
+  /* 账号只记在本地用于区分缓存目录，页面上没有输入框可回填 */
 
   // 启动时不再做网络校验：只读本地会话标记，首屏不等任何 HTTPS 往返
   // （原来的 silentSessionCheck() 走原生同步请求，会把首帧卡住数秒；会话失效由查询路径兜底提示）
   try { if (localStorage.getItem('jwxt_login') === '1') S.loggedIn = true; } catch (e) {}
 
-  // 根据登录状态设置结果页按钮
-  var initRlb = document.getElementById('resultLogoutBtn');
-  var initSdr = document.getElementById('statusDotResult');
-  if (S.loggedIn) {
-    if (initRlb) { initRlb.innerHTML = ICO_LOGOUT; initRlb.onclick = doLogout; initRlb.title='退出'; }
-    if (initSdr) initSdr.style.background = 'var(--green)';
-  } else {
-    if (initRlb) { initRlb.innerHTML = ICO_LOGIN; initRlb.onclick = showLogin; initRlb.title='登录'; }
-    if (initSdr) initSdr.style.background = '#b5544f';
-  }
+  /* 登录状态统一同步到「设置 → 账号」，顶栏与结果页不再有登录按钮 */
+  try { refreshAccountUI(); } catch (e) {}
 
   restoreTheme();
 
@@ -745,21 +733,14 @@ function init() {
   else setTimeout(_deferBoot, 200);
   initFloatDrag();
   initWeekSwipe();
+  try { initEmptySwipe(); } catch (e) {}
   try {
-    /* 启动落点只有两种，不再依赖“8 秒冷启动”判定：
-       - 已登录（Cookie 仍有效）→ 直接进课表
-       - 未登录 → 页面常驻登录卡（不再是空白纸）
-       原来的 _cold 判定一旦不成立就没人开登录卡，首屏就是一张空纸。 */
-    if (S.loggedIn) {
-      /* 从官网返回：恢复到离开前的页面与周次；冷启动才落本周课表 */
-      var _st = takeReturnState();
-      if (!(_st && restoreReturnState(_st)) && window.__gotoSchedule) window.__gotoSchedule();
-    } else {
-      showLoginCard();
-      /* 登录统一走系统弹窗：冷启动未登录时直接拉起原生登录框，
-         页面只留一张状态卡兜底（不再出现网页账号密码面板）。 */
-      if (hasNativeLogin()) { try { Android.showNativeLogin(); } catch (e) {} }
-    }
+    /* 启动落点固定是「我的课表」，不管登录没登录：
+       - 已登录 → 有网就拉最新，没网用缓存
+       - 未登录 → 直接看已缓存的那份；没缓存就是一张“未登录”空态卡，
+         登录入口在 设置 → 账号（顶部不再有登录按钮，也不再弹网页登录框） */
+    var _st = takeReturnState();
+    if (!(_st && restoreReturnState(_st)) && window.__gotoSchedule) window.__gotoSchedule();
   } catch (e) {}
   document.body.classList.remove('booting');
 }
@@ -922,7 +903,7 @@ function restoreReturnState(st){
 }
 
 window.__gotoSchedule = function(opt) {
-  if (!S.loggedIn) { showLoginCard(); return; }
+  /* 未登录也允许进课表：有缓存就显示缓存，没有就显示未登录空态 */
   try {
     var wantWeek = (opt && opt.week) ? opt.week : 0;
     let best = null, bestT = -1, bestWeek = 0;

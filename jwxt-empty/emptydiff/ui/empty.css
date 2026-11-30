@@ -1,0 +1,34 @@
+/* 空教室独立版 · 差异样式
+   只放主版没有、也不需要有的规则。主版样式永远由 ui/app.css 提供。 */
+
+/* 空教室版只保留两个竖条：教务官网 + 设置。
+   这里必须用 !important —— 那几个 section 同时是悬浮磁贴的载体，
+   脚本会周期性重写它们的 inline style（高度、top），普通优先级压不住。 */
+body.empty-only #querySection,
+body.empty-only #todaySection,
+body.empty-only #browseNav,
+body.empty-only #cacheInfoSection,
+body.empty-only #bottomNav,
+body.empty-only #homeTileGroup,
+body.empty-only #floatPanelGroup,
+body.empty-only #skinGroup { display: none !important; }
+
+/* 空教室版没有首页，正文区不要再给右侧磁贴留白 */
+body.empty-only #main { padding-right: 0 !important; }
+
+/* 顶部按钮团保持与原版同一基线 */
+body.empty-only .tb-col-right { gap: 8px; }
+
+/* 空教室矩阵在纯色皮肤下每格加一层极淡的底色，6×5 的格子才分得开 */
+body.empty-only.empty-result #resultContent [onclick^="showEmptyDetail"] {
+  border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+
+/* 结果页顶部那句说明（第N周 · 周一至周五）是空教室版唯一的功能提示，给足留白 */
+body.empty-only.empty-result #resultContent > div:first-child {
+  padding-top: 10px !important;
+  padding-bottom: 10px !important;
+}
+
+/* 设置页：空教室版没有“皮肤 / 磁贴 / 浮条”，分组之间的节奏收紧一点 */
+body.empty-only #settingsSection .settings-group { margin-bottom: 12px; }

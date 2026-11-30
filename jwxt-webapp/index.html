@@ -665,7 +665,15 @@ html[data-skin="plain"] body.schedule-result #mainTopbar{
   border-bottom:1px solid var(--line);
 }
 html[data-skin="plain"] .tb-col-center{ background:none !important; width:auto; }
-html[data-skin="plain"] body.schedule-result .tb-col-center{ left:auto; right:96px; }
+/* 纯色皮肤没有顶栏贴纸占位，中栏回到整幅居中：早先为了不让“空教室”三字换行
+   而写成 right:96px，结果标题整体右移半个按钮团的距离，被右上按钮压住。
+   现在改成铺满整幅 + 文字不换行，标题才是屏幕正中（按钮在右侧 80px 内，
+   标题 63px 宽居中不会压到它）。 */
+html[data-skin="plain"] body.schedule-result .tb-col-center{
+  left:0; right:0; width:auto; padding-top:26px;
+}
+html[data-skin="plain"] body.schedule-result .tb-r-title,
+html[data-skin="plain"] body.schedule-result .tb-r-range{ white-space:nowrap; }
 html[data-skin="plain"] .demo-head{
   background-image:none !important;
   background-color:var(--bg-base);
@@ -680,6 +688,75 @@ html[data-skin="plain"] #mainTopbar{ -webkit-mask-image:none; }
 @media (prefers-reduced-motion: reduce){
   html[data-skin="plain"] *{ animation-duration:.001ms !important; }
 }
+/* 空教室结果翻页时的入场感：横滑切楼、竖滑切周共用 */
+@keyframes emptyPaneIn{ from{ opacity:.45; transform:translateY(5px); } to{ opacity:1; transform:none; } }
+body.empty-result #resultContent{ will-change:transform; }
+
+/* 未登录空态：启动后没缓存时看到的那一屏 */
+.no-login-state{
+  min-height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:8px; padding:48px 28px; text-align:center;
+}
+.no-login-state .nls-mark{
+  font-family:var(--serif); font-size:36px; font-weight:700; letter-spacing:.16em;
+  color:var(--green); opacity:.20; line-height:1; margin-bottom:6px;
+}
+.no-login-state .nls-title{ font-size:16px; font-weight:700; color:var(--ink); letter-spacing:.02em; }
+.no-login-state .nls-desc{ font-size:12px; line-height:1.75; color:var(--ink-light); max-width:262px; }
+.no-login-state .nls-btn{
+  margin-top:10px; padding:11px 30px; border-radius:10px; border:0;
+  background:var(--green); color:#fff; font-size:14px; letter-spacing:.02em;
+}
+.no-login-state .nls-btn:active{ transform:scale(.97); }
+.no-login-state .nls-link{
+  margin-top:2px; border:0; background:none; box-shadow:none; min-height:auto;
+  color:var(--ink-light); font-size:12px; text-decoration:underline; text-underline-offset:3px;
+}
+/* 未登录空态：只留「设置」和「官网」两个磁贴，其余点了也只会让人去登录，先收起来 */
+body.no-login #todaySection,
+body.no-login #browseNav,
+body.no-login #querySection,
+body.no-login #cacheInfoSection{ display:none !important; }
+
+/* ===== 入场动画（品牌层） =====
+   目的：替代“第一次打开、没有缓存”时那片空白米色页。
+   0–1.05s 把 Jwxt 字标用扫墨方式写出来，1.05–1.30s 停住，1.30–1.55s 淡出，
+   淡出结束就是「我的课表」。时长与缓动固定，JS 只负责在 init 完成后撤场。 */
+#appSplash{
+  position:fixed; inset:0; z-index:9999;
+  display:flex; align-items:center; justify-content:center;
+  background:var(--bg-base);
+  transition:opacity .25s cubic-bezier(.4,0,.2,1);
+  will-change:opacity;
+}
+#appSplash.out{ opacity:0; }
+#appSplash.gone{ display:none; }
+#appSplash .splash-mark{
+  position:relative; width:60vw; max-width:260px; min-width:170px;
+  transform:scale(1.014);
+  animation:splashPress .16s cubic-bezier(.2,.8,.2,1) .78s both;
+}
+#appSplash img{ display:block; width:100%; height:auto; }
+#appSplash .sm-dark{ display:none; }
+html[data-theme="dark"] #appSplash .sm-light{ display:none; }
+html[data-theme="dark"] #appSplash .sm-dark{ display:block; }
+/* 扫墨用“底色遮罩从右向左收起”实现，不用 mask 位移：
+   mask-position 的百分比在放大过的图层上，部分安卓 WebView 会算错，
+   实测会把最左边那个字母整块吃掉。遮罩颜色跟着页面底色走，观感一致。 */
+#appSplash .splash-cover{
+  position:absolute; inset:-6% -5%;
+  background:var(--bg-base);
+  transform-origin:right center;
+  animation:splashWipe .72s cubic-bezier(.28,.8,.3,1) .08s both;
+  filter:blur(5px);
+}
+@keyframes splashWipe{ from{ transform:scaleX(1); } to{ transform:scaleX(0); } }
+@keyframes splashPress{ from{ transform:scale(1.014); } to{ transform:scale(1); } }
+@media (prefers-reduced-motion: reduce){
+  #appSplash .splash-cover{ display:none; }
+  #appSplash .splash-mark{ animation:none; transform:none; }
+}
+
 </style>
 </head>
 <script>
@@ -694,6 +771,14 @@ window.__JSLOG = [];
 })();
 </script>
 <body class="booting">
+
+<div id="appSplash" aria-hidden="true">
+  <div class="splash-mark">
+    <img class="sm-light" src="assets/splash-mark.webp" alt="">
+    <img class="sm-dark" src="assets/splash-mark-dark.webp" alt="">
+    <span class="splash-cover"></span>
+  </div>
+</div>
 
 <!-- 液态玻璃折射滤镜：玻璃边缘弯曲背景（feDisplacementMap），Chromium/Android WebView 支持 -->
 <svg width="0" height="0" style="position:absolute;" aria-hidden="true" focusable="false">
@@ -738,16 +823,10 @@ window.__JSLOG = [];
         <svg id="tbIconList" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:none;"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.2" fill="currentColor"/><circle cx="4" cy="12" r="1.2" fill="currentColor"/><circle cx="4" cy="18" r="1.2" fill="currentColor"/></svg>
       </button>
       <button class="tb-icon-btn js-refresh" id="tbRefreshResult" onclick="runQuery(true)" aria-label="刷新课表" title="刷新课表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 3M4 15l2 3a7 7 0 0 0 12-1"/></svg></button>
-      <button class="tb-icon-btn" id="resultLogoutBtn" onclick="doLogout()" style="display:none" title="退出">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-      </button>
     </div>
   </div>
-  <div class="topbar-tools">
-
-    <button type="button" class="toolbar-action" id="loginBtn" onclick="showLogin()" title="登录" aria-label="登录"></button>
-    <button type="button" class="toolbar-action" id="logoutBtn" onclick="doLogout()" title="退出登录" aria-label="退出登录" style="display:none"></button>
-  </div>
+  <!-- 顶栏不再放登录/退出按钮：登录入口统一在 设置 → 账号 -->
+  <div class="topbar-tools"></div>
 </header>
 
 <button id="backCurrentWeek" class="demo-back-week" hidden onclick="pickWeek(currentWeek())">回到本周</button>
@@ -759,30 +838,7 @@ window.__JSLOG = [];
 <div id="semesterPickerMask" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,.4); z-index:500;"></div>
 <div id="semesterPicker" style="display:none; position:fixed; left:0; right:0; bottom:0; margin:auto; max-width:600px; max-height:72vh; overflow-y:auto; border-radius:18px 18px 0 0; padding:18px 18px calc(28px + var(--sab, 0px)); background:#fff; color:#1a1a1a; z-index:501; box-shadow:0 -8px 32px rgba(0,0,0,.18);"></div>
 
-<div id="loginMask" onclick="hideLogin()"></div>
-
 <main id="main">
-
-  <!-- 登录面板（默认隐藏，点顶栏登录按钮展开） -->
-  <section id="loginSection" style="display:none;">
-    <div class="card card-green">
-      <div class="card-header">
-        <span class="mono">登录 · 获取最新数据</span>
-        <span class="mono" id="loginHint" style="font-size:8px; color:var(--ink-light);">离线缓存中</span>
-      </div>
-      <div class="login-body">
-        <form id="loginForm" action="#" method="post" autocomplete="on" onsubmit="doLoginNow(); return false;">
-          <input type="text" id="account" name="username" placeholder="学号" autocomplete="username" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false" />
-          <input type="password" id="password" name="password" placeholder="密码" autocomplete="current-password" />
-          <div style="display:flex; gap:8px;">
-            <button type="submit" class="small">登录并刷新</button>
-            <button type="button" class="small" style="background:var(--surface); border-color:var(--rule); color:var(--muted);" onclick="hideLogin()">取消</button>
-          </div>
-        </form>
-      </div>
-      <button type="button" class="small" id="nativeLoginBtn" style="display:none; width:100%; margin-top:10px;" onclick="showLogin()">登录教务系统</button>
-    </div>
-  </section>
 
   <!-- 今日课程（结果页浮窗） -->
   <section id="todaySection">
@@ -922,8 +978,14 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V281</span>
+    <span class="settings-version" id="appVNum">V282</span>
   </div>
+
+  <section class="settings-group card" id="accountGroup">
+    <div class="settings-section-head"><span class="settings-icon">◎</span><div><h3>账号</h3><p>登录才能拉到最新数据</p></div></div>
+    <div class="set-row"><div class="set-label">登录状态<small class="set-desc" id="accountStateText">未登录，只看已缓存的数据</small></div><button class="set-btn" id="accountActionBtn" onclick="accountAction()">登录</button></div>
+    <div class="set-hint">登录由系统弹窗完成，账号密码不经过本应用页面，也不会存进网页缓存。退出后已缓存的数据仍可离线查看。</div>
+  </section>
 
   <section class="settings-group card">
     <div class="settings-section-head"><span class="settings-icon">◈</span><div><h3>外观</h3><p>主题与显示方式</p></div></div>
@@ -985,7 +1047,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.9.99 · V281</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.0 · V282</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>
@@ -995,6 +1057,7 @@ window.__JSLOG = [];
 <!-- 底部液态玻璃导航栏 -->
 
 
+<script src="js/00-splash.js"></script>
 <script src="ui/experience.js"></script>
 <script src="js/01-foundation.js"></script>
 <script src="js/02-state.js"></script>

@@ -17,9 +17,10 @@ need "$SRC/jwxt-mobile.html"
 need "$SRC/js"
 need "$SRC/ui"
 need "$SRC/schedule-assets"
+need "$SRC/assets"
 
 for T in "${TARGETS[@]}"; do
-  mkdir -p "$T/js" "$T/ui" "$T/schedule-assets"
+  mkdir -p "$T/js" "$T/ui" "$T/schedule-assets" "$T/assets"
 
   cp "$SRC/index.html" "$T/index.html"
   cp "$SRC/jwxt-mobile.html" "$T/jwxt-mobile.html"
@@ -29,6 +30,10 @@ for T in "${TARGETS[@]}"; do
 
   rm -f "$T"/ui/*.js "$T"/ui/*.css
   cp "$SRC"/ui/*.js "$SRC"/ui/*.css "$T/ui/"
+
+  # assets/ 是入场动画的字标，index.html 用相对路径引用，必须一起带上
+  rm -f "$T"/assets/*
+  cp "$SRC"/assets/* "$T/assets/"
 
   # schedule-assets 整目录镜像，避免留下旧素材
   rm -f "$T"/schedule-assets/*

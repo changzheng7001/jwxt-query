@@ -146,9 +146,10 @@ function encodePwd(acc, pwd, scode, sxh) {
   return out;
 }
 
-async function doLogin() {
-  const acc = document.getElementById('account').value.trim();
-  const pwd = document.getElementById('password').value;
+async function doLogin(accIn, pwdIn) {
+  /* 账号密码只从系统登录框来（原生侧回调 __nativeLogin 传参），页面上没有输入框 */
+  const acc = String(accIn || '').trim();
+  const pwd = String(pwdIn || '');
   if (!acc || !pwd) throw new Error('请输入学号和密码');
   const data = httpGet('/Logon.do?method=logon&flag=sess');
   if (data.indexOf('#') < 0) throw new Error('获取密钥失败');
@@ -158,14 +159,7 @@ async function doLogin() {
     'userAccount=' + encodeURIComponent(acc) + '&userPassword=&encoded=' + encodeURIComponent(enc));
   if (typeof html === 'string' && html.indexOf('ERROR:') !== 0 && html.length > 0 && !looksLikeLoginPage(html)) {
     S.loggedIn = true;
-    document.getElementById('loginHint').textContent = '已登录';
-    document.getElementById('logoutBtn').style.display = 'flex';
-    document.getElementById('logoutBtn').innerHTML = ICO_LOGOUT;
-    document.getElementById('loginBtn').style.display = 'none';
-    var sdr = document.getElementById('statusDotResult');
-    if (sdr) sdr.style.background = 'var(--green)';
-    var rlb = document.getElementById('resultLogoutBtn');
-    if (rlb) { rlb.innerHTML = ICO_LOGOUT; rlb.onclick = doLogout; rlb.title = '退出'; }
+    refreshAccountUI();
     // 只存账号方便下次回填，绝不保存明文密码；会话由原生 CookieManager 保持
     localStorage.setItem('jwxt_creds', JSON.stringify({account: acc}));
     localStorage.setItem('jwxt_login', '1');
@@ -198,17 +192,27 @@ async function doLogin() {
 }
 
 function applyLoggedInUI() {
+  try { refreshAccountUI(); } catch (e) {}
+}
+
+/* 账号状态只有一个出口：设置页「账号」分组。顶栏不再有登录/退出按钮，
+   页面上也不再出现网页登录卡（统一走系统弹窗）。 */
+function refreshAccountUI() {
   try {
-    var lo = document.getElementById('logoutBtn'); if (lo) { lo.style.display = 'flex'; lo.innerHTML = ICO_LOGOUT; }
-    var lb = document.getElementById('loginBtn'); if (lb) lb.style.display = 'none';
-    var hint = document.getElementById('loginHint'); if (hint) hint.textContent = '已登录';
-    var sdr = document.getElementById('statusDotResult'); if (sdr) sdr.style.background = 'var(--green)';
-    var rlb = document.getElementById('resultLogoutBtn'); if (rlb) { rlb.innerHTML = ICO_LOGOUT; rlb.onclick = doLogout; rlb.title = '退出'; }
-    /* 已登录时登录卡必须收起，否则“登录卡 + 课表”会叠在一起 */
-    var ls = document.getElementById('loginSection');
-    if (ls && ls.style.display !== 'none') hideLogin();
-    var lm = document.getElementById('loginMask'); if (lm) lm.style.display = 'none';
+    var t = document.getElementById('accountStateText');
+    var b = document.getElementById('accountActionBtn');
+    var on = !!(typeof S !== 'undefined' && S.loggedIn);
+    if (t) t.textContent = on ? '已登录，可拉取最新数据' : '未登录，只看已缓存的数据';
+    if (b) { b.textContent = on ? '退出登录' : '登录'; b.classList.toggle('danger', on); }
+    var sdr = document.getElementById('statusDotResult');
+    if (sdr) sdr.style.background = on ? 'var(--green)' : '#b5544f';
   } catch (e) {}
+}
+
+/* 设置页那一个按钮：未登录→拉起系统登录框；已登录→退出 */
+function accountAction() {
+  if (S.loggedIn) { doLogout(); return; }
+  showLogin();
 }
 
 // 静默校验会话：Cookie 由原生保存，能直接复用就不用重新登录
@@ -232,78 +236,39 @@ function looksLikeLoginPage(html) {
   return hasLoginFields || /用户名或密码错误|密码错误|请登录|登录超时|重新登录/.test(text);
 }
 
-/* 未登录态的页面本身：登录卡常驻显示，避免出现“空白纸 + 磁贴”的首屏 */
-/* 有没有原生登录框：有的话页面上就不该再出现账号/密码输入框 */
+/* 登录只有一个入口：设置 → 账号。这里不再有网页表单，全部交给原生系统登录框。 */
 function hasNativeLogin() {
   return !!(window.Android && Android.showNativeLogin);
 }
-function showLoginCard() {
-  var sec = document.getElementById('loginSection');
-  if (!sec) return;
-  sec.classList.remove('popup-login');
-  sec.style.display = '';
-  var mask = document.getElementById('loginMask');
-  if (mask) mask.style.display = 'none';
-  var lb = document.getElementById('loginBtn');
-  if (lb) lb.style.display = 'none';
-  /* 原生登录可用时，卡片只当“未登录提示”，网页表单整块收起来 */
-  var body = sec.querySelector('.login-body');
-  var nativeBtn = document.getElementById('nativeLoginBtn');
-  var nativeMode = hasNativeLogin();
-  if (body) body.classList.toggle('hidden', nativeMode);
-  if (nativeBtn) nativeBtn.style.display = nativeMode ? '' : 'none';
-  /* 有原生弹窗时不再叫“登录面板”，改成一张状态卡：只有一句话 + 一个按钮 */
-  var head = sec.querySelector('.card-header .mono');
-  if (head) head.textContent = nativeMode ? '尚未登录' : '登录 · 获取最新数据';
-  var hint = document.getElementById('loginHint');
-  if (hint) hint.textContent = nativeMode ? '点按钮由系统弹窗登录' : '离线缓存中';
-}
+
+/* 兼容旧调用点（错误卡上的“重新登录”、官网返回等）：
+   有系统登录框就走它；浏览器预览没有原生能力，给一句提示。 */
 function showLogin() {
+  if (typeof S !== 'undefined' && S.loggedIn) { return; }
   if (hasNativeLogin()) {
     try { Android.showNativeLogin(); return; } catch (e) {}
   }
-  /* 没有原生登录（浏览器预览）才用网页表单 */
-  showLoginCard();
-  var sec = document.getElementById('loginSection');
-  var mask = document.getElementById('loginMask');
-  var inResult = document.body.classList.contains('in-result');
-  sec.classList.toggle('popup-login', inResult);
-  sec.style.display = '';
-  if (mask) mask.style.display = inResult ? 'block' : 'none';
-  document.getElementById('loginBtn').style.display = 'none';
-  setTimeout(function(){ try{ document.getElementById('account').focus(); }catch(e){} }, 60);
+  try { alert('当前环境没有系统登录框，请在手机上打开本应用登录。'); } catch (e) {}
 }
-function hideLogin() {
-  var sec = document.getElementById('loginSection');
-  var mask = document.getElementById('loginMask');
-  /* 仍未登录：不把页面藏空，回落到常驻登录卡 */
-  if (!S.loggedIn) { showLoginCard(); return; }
-  sec.style.display = 'none'; sec.classList.remove('popup-login');
-  if (mask) mask.style.display = 'none';
-  if (!S.loggedIn) document.getElementById('loginBtn').style.display = '';
-}
+
+/* 旧接口保留为空实现：页面级登录卡已删除，调用处不会因此报错 */
+function showLoginCard() {}
+function hideLogin() {}
 
 async function doLoginNow() {
   try {
-    document.getElementById('loginHint').textContent = '登录中...';
     await doLogin();
-    // 登录成功，隐藏登录面板
-    hideLogin();
-    document.getElementById('loginBtn').style.display = 'none';
-    alert('登录成功，现在可以查询最新数据了');
-  } catch(e) {
-    document.getElementById('loginHint').textContent = '登录失败';
-    alert(e.message);
+    refreshAccountUI();
+  } catch (e) {
+    try { alert('登录失败：' + e.message); } catch (_) {}
   }
 }
 
-
-window.__nativeLogin = function(u, p) {
+window.__nativeLogin = function (u, p) {
   try {
-    document.getElementById('account').value = u || '';
-    document.getElementById('password').value = p || '';
-  } catch(e) {}
-  doLoginNow();
+    doLogin(u, p).then(function () { refreshAccountUI(); })
+      .catch(function (e) { try { alert('登录失败：' + e.message); } catch (_) {} });
+  } catch (e) { try { alert('登录失败：' + e.message); } catch (_) {} }
 };
 
 var ICO_LOGIN = experienceIcon('login');
@@ -311,21 +276,14 @@ var ICO_LOGOUT = experienceIcon('logout');
 
 function doLogout() {
   S.loggedIn = false;
-  document.getElementById('logoutBtn').style.display = 'none';
-  document.getElementById('loginBtn').style.display = 'flex';
-  document.getElementById('loginBtn').innerHTML = ICO_LOGIN;
-  document.getElementById('loginHint').textContent = '已退出登录';
-  var sdr = document.getElementById('statusDotResult');
-  if (sdr) sdr.style.background = '#b5544f';
-  var rb = document.getElementById('resultLogoutBtn');
-  if (rb) { rb.innerHTML = ICO_LOGIN; rb.onclick = showLogin; rb.title = '登录'; }
-  document.getElementById('loginSection').style.display = 'none';
+  refreshAccountUI();
   // 退出登录：清除本地凭证（无明文密码）并通知原生清除会话 cookie
-  try { localStorage.removeItem('jwxt_creds'); } catch(e) {}
-  try { localStorage.removeItem('jwxt_login'); } catch(e) {}
-  if (window.Android && Android.clearSession) { try { Android.clearSession(); } catch(e){} }
-  /* 退出后回到首页登录态，不要停在结果页的旧错误卡上 */
-  try { if (typeof showView === 'function') showView('main'); if (typeof showLoginCard === 'function') showLoginCard(); } catch (e) {}
+  try { localStorage.removeItem('jwxt_creds'); } catch (e) {}
+  try { localStorage.removeItem('jwxt_login'); } catch (e) {}
+  if (window.Android && Android.clearSession) { try { Android.clearSession(); } catch (e) {} }
+  /* 退出后回到首页；缓存还在，课表照旧能看 */
+  try { if (typeof showView === 'function') showView('main'); } catch (e) {}
+  try { if (typeof window.__gotoSchedule === 'function') window.__gotoSchedule(); } catch (e) {}
 }
 
 function accountScope(account) {

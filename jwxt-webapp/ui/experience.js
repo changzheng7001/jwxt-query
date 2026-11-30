@@ -54,6 +54,10 @@ function syncFloatingPanels() {
        open 时才展开；磁贴点开即弹出 */
     var floating=true;
     el.classList.toggle('panel-floating',floating);
+    if (typeof isOneShotTile === 'function' && isOneShotTile(id)) {
+      el.classList.add('tile-once');
+      el.classList.remove('open');
+    }
     if(!floating){el.classList.remove('open');['top','height','maxHeight','transform','transition'].forEach(function(k){el.style[k]='';});}
     var tab=el.querySelector('.fd-tab');if(tab)tab.setAttribute('aria-expanded',String(el.classList.contains('open')));
   });
@@ -153,6 +157,10 @@ function initExperience() {
   [['常用课表',['self','teacher','classroom','class','course']],['学习与教务',['score','gpa','progress','exam','electives','empty']]].forEach(function(group){var title=document.createElement('div');title.className='entry-heading';title.textContent=group[0];grid.appendChild(title);group[1].forEach(function(id){if(buttons[id]){var icon=document.createElement('span');icon.className='entry-icon';icon.setAttribute('aria-hidden','true');icon.innerHTML=experienceIcon(id);buttons[id].prepend(icon);grid.appendChild(buttons[id]);}});});
   FLOAT_PANEL_IDS.forEach(function(id){
     var el=document.getElementById(id),header=el.querySelector('.card-header'),tab=el.querySelector('.fd-tab');
+    /* 一次性磁贴（设置 / 官网 / 首页查询磁贴）没有面板，不绑任何展开交互：
+       之前这里把 tab.onclick 赋成 toggleDockFloat，正好覆盖掉设置磁贴的内联 openSettingsTile()，
+       点设置就只剩一张 272px 的空卡片。 */
+    if (typeof isOneShotTile === 'function' && isOneShotTile(id)) return;
     header.title='双击收起贴边；再次双击展开并还原默认位置';
     bindPanelDoubleTap(header,id);
     if(tab){

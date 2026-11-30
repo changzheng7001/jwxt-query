@@ -5,7 +5,7 @@ function setStyleMode() {
 }
 function restoreTheme() {
   var preference='system';try {preference=localStorage.getItem('jwxt_theme')||'system';}catch(e){}
-  setThemeMode(preference);setStyleMode('glass');
+  setThemeMode(preference);setStyleMode('glass');applySkin();
 }
 
 // ==== 底部导航 & 设置面板 ====

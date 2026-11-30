@@ -207,6 +207,10 @@ body.in-result #querySection,body.in-result #browseNav{
 @keyframes tileNudge{ 0%{transform:scale(1)} 22%{transform:scale(1.16)} 46%{transform:scale(.94)} 72%{transform:scale(1.09)} 100%{transform:scale(1)} }
 #settingsTile.tile-bounce, #siteSection.tile-bounce{ animation:tileNudge .42s ease; }
 
+/* 一次性磁贴兜底：即使残留 open 类也绝不允许撑成卡片（设置/官网/首页查询磁贴） */
+html body .panel-floating.tile-once.open{ width:23px!important; overflow:hidden!important; }
+html body .panel-floating.tile-once.open > .card{ display:none!important; }
+html body .panel-floating.tile-once.open > .fd-tab{ display:flex!important; }
 /* === 首页查询磁贴：与官网/设置磁贴同款的一次性入口（不展开面板，点一下直接查） === */
 .query-tile{
   position: fixed; right:0; left:auto; z-index:160;
@@ -635,6 +639,48 @@ body.schedule-result #mainTopbar{
 }
 </style>
 <link rel="stylesheet" href="ui/app.css">
+
+<style>
+/* === 主题皮肤：plain（默认·无图）/ tangyun（唐韵书声） ===
+   plain 把整套素材关掉，只留纯色与描边；tangyun 走原有的山水背景与卷轴表头。 */
+html[data-skin="plain"]{
+  --bg-main: none;
+  --bg-bottom: none;
+  --bg-scrim: none;
+  --bg-base: #f3efe6;
+  --topbar-img: none;
+  --topbar-solid: rgba(247,244,236,.94);
+  --head-scrim: none;
+  --bg-deco-opacity: 0;
+}
+html[data-skin="plain"][data-theme="dark"]{
+  --bg-base: #151814;
+  --topbar-solid: rgba(24,28,23,.96);
+}
+html[data-skin="plain"] html::before{ background-image:none; background-color:var(--bg-base); }
+html[data-skin="plain"] html::after{ background:none; }
+html[data-skin="plain"] body.schedule-result #mainTopbar{
+  background-image:none !important;
+  background-color:var(--topbar-solid) !important;
+  border-bottom:1px solid var(--line);
+}
+html[data-skin="plain"] .tb-col-center{ background:none !important; width:auto; }
+html[data-skin="plain"] body.schedule-result .tb-col-center{ left:auto; right:96px; }
+html[data-skin="plain"] .demo-head{
+  background-image:none !important;
+  background-color:var(--bg-base);
+  border-bottom:1px solid var(--line);
+}
+html[data-skin="plain"] .demo-head .demo-day.today::after{ background:var(--green); }
+html[data-skin="plain"] .settings-hero{ background:linear-gradient(135deg,#3c5a41,#6d8760); }
+#skinSeg{ flex:0 0 auto; }
+#skinSeg button{ white-space:nowrap; }
+html[data-skin="plain"] .topbar,
+html[data-skin="plain"] #mainTopbar{ -webkit-mask-image:none; }
+@media (prefers-reduced-motion: reduce){
+  html[data-skin="plain"] *{ animation-duration:.001ms !important; }
+}
+</style>
 </head>
 <script>
 /* 轻量运行日志：控制台错误 / 未捕获异常 / Promise 拒绝，统一留痕，便于排查 */
@@ -876,13 +922,25 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V280</span>
+    <span class="settings-version" id="appVNum">V281</span>
   </div>
 
   <section class="settings-group card">
     <div class="settings-section-head"><span class="settings-icon">◈</span><div><h3>外观</h3><p>主题与显示方式</p></div></div>
     <div class="set-row appearance-row"><div class="set-label">外观模式<small class="set-desc">自动随安卓系统切换</small></div><div class="seg appearance-seg" role="group" aria-label="外观模式"><button type="button" id="theme-system" onclick="setThemeMode('system')">自动</button><button type="button" id="theme-light" onclick="setThemeMode('light')">浅色</button><button type="button" id="theme-dark" onclick="setThemeMode('dark')">深色</button></div></div>
     <!-- 启动页固定为课表，不提供选项 -->
+  </section>
+
+  <section class="settings-group card" id="skinGroup">
+    <div class="settings-section-head"><span class="settings-icon">◈</span><div><h3>界面皮肤</h3><p>默认纯色，不加载任何背景图片</p></div></div>
+    <div class="set-row">
+      <div class="set-label">皮肤<small class="set-desc">纯色更省电也更流畅；唐韵书声带山水背景与卷轴表头</small></div>
+      <div class="seg" id="skinSeg">
+        <button type="button" data-skin="plain" onclick="setSkin('plain')">纯色</button>
+        <button type="button" data-skin="tangyun" onclick="setSkin('tangyun')">唐韵</button>
+      </div>
+    </div>
+    <div class="set-hint">切换立即生效，不用重启。纯色皮肤下整套山水图、卷轴表头、底部插画都不再加载，弱一点的手机滚动会明显顺一些。</div>
   </section>
 
   <section class="settings-group card">
@@ -927,7 +985,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.9.98 · V280</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.9.99 · V281</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

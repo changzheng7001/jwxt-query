@@ -199,6 +199,9 @@
     .line 127
     invoke-virtual {v0, v1}, Landroid/webkit/WebSettings;->setAllowFileAccess(Z)V
 
+    const/4 v1, 0x0
+    invoke-virtual {v0, v1}, Landroid/webkit/WebSettings;->setSaveFormData(Z)V
+
     .line 128
     const/4 v1, 0x0
 

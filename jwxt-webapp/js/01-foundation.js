@@ -118,6 +118,7 @@ function layoutOpenFloats() {
   });
 }
 function toggleDockFloat(id) {
+  if (isOneShotTile(id)) return;
   var target=document.getElementById(id);if(!target||target._justDragged||!target.classList.contains('panel-floating'))return;
   target.classList.toggle('open');
   if(id==='cacheInfoSection'&&target.classList.contains('open'))document.getElementById('cacheBody').style.display='block';
@@ -143,6 +144,12 @@ function openSiteTile() {
     setTimeout(function () { el.classList.remove('tile-bounce'); }, 460);
   }
   setTimeout(function () { openOfficialPage(); }, 380);
+}
+/* 一次性磁贴：点一下就走（进设置 / 开官网 / 直接查询），没有可展开的面板。
+   它们也要参与右侧竖列布局，所以仍带 panel-floating，但必须禁止 open 态，
+   否则 app.css 的 .panel-floating.open{width:272px} 会把它撑成一张空卡片。 */
+function isOneShotTile(id) {
+  return id === 'siteSection' || id === 'settingsTile' || id.indexOf('qtile_') === 0;
 }
 // ==== 首页查询磁贴（设置里逐项开关，点一下直接查） ====
 var QUERY_TILE_DEFS = [
@@ -352,7 +359,7 @@ window.addEventListener('resize', layoutOpenFloats);
 window.addEventListener('DOMContentLoaded', function() {
   FLOAT_PANEL_IDS.forEach(function(id) {
     var el = document.getElementById(id);
-    if (!el) return;
+    if (!el || isOneShotTile(id)) return;
     var card = el.querySelector('.card');
     var heading = card && card.querySelector('.card-header');
     if (heading) heading.addEventListener('click', function(event) {
@@ -371,7 +378,7 @@ window.addEventListener('DOMContentLoaded', function() {
 function initFloatDrag() {
   ['todaySection','cacheInfoSection','querySection','browseNav','siteSection','settingsTile'].forEach(function(id) {
     var el = document.getElementById(id);
-    if (!el) return;
+    if (!el || isOneShotTile(id)) return;
     var sx=0, sy=0, ox=0, oy=0, dragging=false, moved=false;
     var holdTimer=null, holdOk=false;
     function clearHold(){if(holdTimer){clearTimeout(holdTimer);holdTimer=null;}}
@@ -474,6 +481,29 @@ function initFloatDrag() {
   });
 }
 
+/* ==== 界面皮肤：plain（默认·无图）/ tangyun（唐韵书声） ==== */
+var SKIN_KEY = 'jwxt_skin';
+function currentSkin() {
+  try { return localStorage.getItem(SKIN_KEY) === 'tangyun' ? 'tangyun' : 'plain'; } catch (e) { return 'plain'; }
+}
+function applySkin() {
+  var skin = currentSkin();
+  document.documentElement.setAttribute('data-skin', skin);
+  var seg = document.getElementById('skinSeg');
+  if (seg) {
+    Array.prototype.forEach.call(seg.querySelectorAll('button'), function (b) {
+      var on = b.getAttribute('data-skin') === skin;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+  }
+  return skin;
+}
+function setSkin(v) {
+  var skin = v === 'tangyun' ? 'tangyun' : 'plain';
+  try { localStorage.setItem(SKIN_KEY, skin); } catch (e) {}
+  applySkin();
+}
 function setThemeMode(v) {
   themePreference=['system','light','dark'].includes(v)?v:'system';
   try {localStorage.setItem('jwxt_theme',themePreference);} catch(e) {}

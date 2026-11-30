@@ -441,8 +441,24 @@ function cacheKey(type, params) {
   if (params && params.weekday) k += '_d' + params.weekday;
   return k;
 }
+/* 整学期课表一条就是几百 KB 到 1MB，localStorage 里存的是 JSON 字符串。
+   同一份缓存在一次会话里会被反复读（切周、切星期、渲染、缓存面板统计），
+   每次都 JSON.parse 一遍会把主线程卡住——这正是“内存高时点不动”的体感来源之一。
+   这里加一层内存缓存：同一进程内只解析一次，写入时同步更新。 */
+var _CACHE_MEM = Object.create(null);
+function _cacheMemDrop(key) { delete _CACHE_MEM[key]; }
+function _cacheMemClear() { _CACHE_MEM = Object.create(null); }
 function getCache(k) {
-  function read(key){try{var item=JSON.parse(localStorage.getItem(CK+key)||'null');return item&&item.data!=null&&!item.data.error?item:null;}catch(e){return null;}}
+  if (_CACHE_MEM[k] !== undefined) return _CACHE_MEM[k];
+  function read(key){
+    if (_CACHE_MEM[key] !== undefined) return _CACHE_MEM[key];
+    try{
+      var item=JSON.parse(localStorage.getItem(CK+key)||'null');
+      var ok=item&&item.data!=null&&!item.data.error?item:null;
+      if(ok)_CACHE_MEM[key]=ok;
+      return ok;
+    }catch(e){return null;}
+  }
   var cached=read(k);if(cached)return cached;
   // Whole-week caches can satisfy a day filter without a new network request.
   var day=k.match(/_d([1-7])$/);
@@ -459,13 +475,14 @@ function semesterForDate(date){var y=date.getMonth()>=7?date.getFullYear():date.
 function setCache(k, v) {
   if(v==null||v.error)return false;
   var payload=JSON.stringify({data:v,t:Date.now()});
-  try {localStorage.setItem(CK+k,payload);return true;}
+  try {localStorage.setItem(CK+k,payload);_CACHE_MEM[k]={data:v,t:JSON.parse(payload).t};return true;}
   catch(e){
     /* 整学期课表一份就是几百 KB，写满时不能只是弹个提示就丢数据。
        先按时间从旧到新逐出与本条无关的缓存，腾出位置再写一次。 */
     try {
       if (evictOldCaches(CK + k)) {
         localStorage.setItem(CK+k,payload);
+        _CACHE_MEM[k]={data:v,t:JSON.parse(payload).t};
         return true;
       }
     } catch(e2) {}
@@ -505,7 +522,7 @@ function pruneLegacyWeekCaches() {
       if (!m) continue;
       if (m[1] !== 'self' || localStorage.getItem(CK + tail.replace(/_w\d+$/, '') + '_all')) list.push(key);
     }
-    for (var j = 0; j < list.length; j++) { localStorage.removeItem(list[j]); dropped++; }
+    for (var j = 0; j < list.length; j++) { localStorage.removeItem(list[j]); _cacheMemDrop(list[j].slice(CK.length)); dropped++; }
   } catch (e) {}
   return dropped;
 }

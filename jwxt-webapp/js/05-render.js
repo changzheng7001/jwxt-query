@@ -78,6 +78,7 @@ function clearAllCache() {
     if (k && k.indexOf(CK) === 0) keys.push(k);
   }
   keys.forEach(function(k) { localStorage.removeItem(k); });
+  try { if (typeof _cacheMemClear === 'function') _cacheMemClear(); } catch(e) {}
   refreshCacheList();
   alert('已清空全部缓存');
 }

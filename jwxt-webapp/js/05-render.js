@@ -144,7 +144,7 @@ function autoRefreshStale(type, params, ck, cached) {
 function renderNoLoginState(type) {
   var label = (type === 'self') ? '你的课表' : '这一项数据';
   return '<div class="no-login-state">' +
-      '<div class="nls-mark">jwxt</div>' +
+      '<div class="nls-mark">Jwxt</div>' +
       '<div class="nls-title">还没有登录</div>' +
       '<div class="nls-desc">登录后可以拉取' + label + '。已经查过的数据不需要登录也能离线查看。</div>' +
       '<button type="button" class="nls-btn" onclick="accountAction()">去登录</button>' +

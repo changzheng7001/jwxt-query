@@ -207,6 +207,30 @@ body.in-result #querySection,body.in-result #browseNav{
 @keyframes tileNudge{ 0%{transform:scale(1)} 22%{transform:scale(1.16)} 46%{transform:scale(.94)} 72%{transform:scale(1.09)} 100%{transform:scale(1)} }
 #settingsTile.tile-bounce, #siteSection.tile-bounce{ animation:tileNudge .42s ease; }
 
+/* === 首页查询磁贴：与官网/设置磁贴同款的一次性入口（不展开面板，点一下直接查） === */
+.query-tile{
+  position: fixed; right:0; left:auto; z-index:160;
+  width:22px; height:70px; overflow:hidden;
+  border:1px solid rgba(255,255,255,.68); border-right:0; border-radius:8px 0 0 8px;
+  background:linear-gradient(145deg,rgba(255,255,255,.63),rgba(245,239,224,.38));
+  -webkit-backdrop-filter:blur(18px) saturate(155%); backdrop-filter:blur(18px) saturate(155%);
+  box-shadow:0 7px 22px rgba(36,47,34,.15),inset 0 1px 0 rgba(255,255,255,.75);
+  transition:transform .3s ease,left .3s ease,right .3s ease,box-shadow .25s ease;
+  touch-action:none; margin:0;
+}
+.query-tile > .card{ display:none !important; }
+.query-tile > .fd-tab{
+  display:flex !important; align-items:center; justify-content:center;
+  width:100%; height:100%; writing-mode:vertical-rl;
+  padding:8px 2px; box-sizing:border-box;
+  font-size:10px; font-weight:700; letter-spacing:1px;
+  cursor:pointer; user-select:none;
+  background:linear-gradient(180deg,rgba(112,145,101,.38),rgba(112,145,101,.12)); color:var(--green-deep);
+}
+.query-tile > .fd-tab:active{ transform:scale(.96); }
+.query-tile.tile-bounce{ animation:tileNudge .42s ease; }
+body.show-settings .query-tile{ display:none !important; }
+
 .table-wrap{ overflow-x: auto; -webkit-overflow-scrolling: touch; }table{ width: 100%; border-collapse: collapse; font-size: 12px; }th{ text-align: left; padding: 8px 6px; background: var(--cream-2); border-bottom: 2px solid var(--green); font-family: var(--mono); font-size: 9px; letter-spacing: 0.1em; color: var(--green); white-space: nowrap; }td{ padding: 8px 6px; border-bottom: 1px solid var(--line); }tr:nth-child(even) td{ background: var(--row); }.failed{ color: var(--pink-deep); font-weight: 600; }/* GPA */
 .gpa-hero{ background: linear-gradient(135deg, var(--green-lite), var(--green-deep)); border-radius: 14px; padding: 20px; text-align: center; margin-bottom: 14px;
   box-shadow: 0 4px 24px rgba(0,0,0,0.12), inset 0 1px 0 var(--glass-hi); }.gpa-hero .label{ color: var(--pink); font-size: 9px; letter-spacing: 0.16em; font-family: var(--mono); }.gpa-hero .value{ font-size: 48px; font-weight: 700; color: var(--cream); line-height: 1; margin: 6px 0; }.gpa-hero .sub{ color: var(--cream); font-size: 12px; }.stats-row{ display: flex; gap: 6px; margin-bottom: 14px; }.stat-box{ flex: 1; border-radius: 6px; border: 2px solid; padding: 10px; text-align: center; }.stat-box .label{ font-size: 8px; letter-spacing: 0.1em; font-family: var(--mono); }.stat-box .value{ font-size: 20px; font-weight: 700; margin-top: 2px; }.stat-box.pink{ background: var(--pink); border-color: var(--pink-deep); color: var(--green-deep); }.stat-box.green{ background: var(--green-lite); border-color: var(--green); color: var(--cream); }.stat-box.cream{ background: var(--cream-2); border-color: var(--green); color: var(--green); }/* 教师列表 */
@@ -852,7 +876,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V279</span>
+    <span class="settings-version" id="appVNum">V280</span>
   </div>
 
   <section class="settings-group card">
@@ -896,8 +920,14 @@ window.__JSLOG = [];
     <div class="set-hint">关闭的面板不会在任何页面出现，重新打开后回到原来的停靠位置。</div>
   </section>
 
+  <section class="settings-group card" id="homeTileGroup">
+    <div class="settings-section-head"><span class="settings-icon">▥</span><div><h3>首页磁贴</h3><p>把常用查询单独摘成右侧磁贴</p></div></div>
+    <div id="homeTileRows"></div>
+    <div class="set-hint">打开后首页右侧会多一个竖条磁贴，点一下直接跳到该查询。空教室按当前周查；需要名称的查询会先带出你上次用过的名称，没有记录时回到查询参数面板填写。建议开 3–5 个，最多 8 个（再多竖排文字会被裁）。</div>
+  </section>
+
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.9.97 · V279</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.9.98 · V280</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

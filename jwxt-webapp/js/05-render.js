@@ -157,6 +157,8 @@ async function runQuery(forceRefresh) {
   if (NEEDS_SEM.indexOf(type) >= 0 || type === 'self' || type === 'empty' || FULL_SEM_TYPES.indexOf(type) >= 0) params.semester = selectedSemester();
 
   // 记住本次查询条件，供「前往官网」把同样的条件带过去
+  /* 需要名称的查询：记住这个名字，下次点首页磁贴可以直接查，不用再填一遍 */
+  if (params.name) { try { localStorage.setItem('jwxt_lastname_' + type, params.name); } catch (e) {} }
   S.lastParams = params;
   S.lastPerformedType = type;
 

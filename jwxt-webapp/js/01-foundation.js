@@ -144,6 +144,174 @@ function openSiteTile() {
   }
   setTimeout(function () { openOfficialPage(); }, 380);
 }
+// ==== 首页查询磁贴（设置里逐项开关，点一下直接查） ====
+var QUERY_TILE_DEFS = [
+  { v: 'empty',     l: '空教室',   tab: '空教室',   needName: false },
+  { v: 'self',      l: '我的课表', tab: '我的课表', needName: false },
+  { v: 'exam',      l: '考试安排', tab: '考试',     needName: false },
+  { v: 'score',     l: '成绩查询', tab: '成绩',     needName: false },
+  { v: 'gpa',       l: '绩点计算', tab: '绩点',     needName: false },
+  { v: 'progress',  l: '学习进度', tab: '进度',     needName: false },
+  { v: 'electives', l: '选课结果', tab: '选课',     needName: false },
+  { v: 'teacher',   l: '教师课表', tab: '教师',     needName: true  },
+  { v: 'class',     l: '班级课表', tab: '班级',     needName: true  },
+  { v: 'classroom', l: '教室课表', tab: '教室',     needName: true  },
+  { v: 'course',    l: '课程课表', tab: '课程',     needName: true  }
+];
+function queryTileDef(v) {
+  for (var i = 0; i < QUERY_TILE_DEFS.length; i++) if (QUERY_TILE_DEFS[i].v === v) return QUERY_TILE_DEFS[i];
+  return null;
+}
+function loadHomeTiles() {
+  try {
+    var list = JSON.parse(localStorage.getItem('jwxt_home_tiles') || '[]');
+    if (!Array.isArray(list)) return [];
+    return list.filter(function (x) { return !!queryTileDef(x); });
+  } catch (e) { return []; }
+}
+function saveHomeTiles(list) {
+  try { localStorage.setItem('jwxt_home_tiles', JSON.stringify(list)); } catch (e) {}
+}
+function syncTileSwitches(enabled) {
+  QUERY_TILE_DEFS.forEach(function (d) {
+    var sw = document.getElementById('tileSwitch-' + d.v);
+    if (sw) sw.classList.toggle('on', enabled.indexOf(d.v) >= 0);
+  });
+}
+function buildTileSwitchRows() {
+  var box = document.getElementById('homeTileRows');
+  if (!box || box._built) return;
+  QUERY_TILE_DEFS.forEach(function (d) {
+    var row = document.createElement('div');
+    row.className = 'set-row';
+    var label = document.createElement('div');
+    label.className = 'set-label';
+    label.textContent = d.l;
+    var sw = document.createElement('button');
+    sw.type = 'button';
+    sw.className = 'switch';
+    sw.id = 'tileSwitch-' + d.v;
+    sw.setAttribute('aria-label', d.l + ' 磁贴');
+    sw.onclick = function () { toggleQueryTile(d.v); };
+    row.appendChild(label);
+    row.appendChild(sw);
+    box.appendChild(row);
+  });
+  box._built = true;
+}
+function toggleQueryTile(v) {
+  var enabled = loadHomeTiles();
+  var i = enabled.indexOf(v);
+  if (i >= 0) enabled.splice(i, 1);
+  else if (enabled.length >= 8) {
+    /* 右侧竖列高度有限：超过 8 个每个只剩不到 50px，竖排文字会被裁掉 */
+    if (typeof scheduleTip === 'function') scheduleTip('首页磁贴最多 8 个，先关掉一个再打开新的');
+    return;
+  } else enabled.push(v);
+  saveHomeTiles(enabled);
+  applyHomeTiles();
+}
+function _registerTileId(id) {
+  if (FLOAT_PANEL_IDS.indexOf(id) >= 0) return;
+  var at = FLOAT_PANEL_IDS.indexOf('settingsTile');
+  if (at < 0) at = FLOAT_PANEL_IDS.length;
+  FLOAT_PANEL_IDS.splice(at, 0, id);
+}
+function _unregisterTileId(id) {
+  var i = FLOAT_PANEL_IDS.indexOf(id);
+  if (i >= 0) FLOAT_PANEL_IDS.splice(i, 1);
+}
+function applyHomeTiles() {
+  var enabled = loadHomeTiles();
+  buildTileSwitchRows();
+  syncTileSwitches(enabled);
+  var anchor = document.getElementById('settingsTile');
+  if (!anchor || !anchor.parentElement) return;
+  var kept = [];
+  QUERY_TILE_DEFS.forEach(function (d) {
+    var id = 'qtile_' + d.v;
+    var on = enabled.indexOf(d.v) >= 0;
+    var el = document.getElementById(id);
+    if (on) {
+      if (!el) {
+        el = document.createElement('section');
+        el.id = id;
+        el.className = 'query-tile';
+        el.innerHTML = '<div class="fd-tab">' + d.tab + '</div>';
+        el.addEventListener('click', function (e) {
+          var tab = e.target && e.target.closest ? e.target.closest('.fd-tab') : null;
+          if (!tab) return;
+          e.preventDefault();
+          e.stopPropagation();
+          openQueryTile(d.v);
+        }, true);
+      }
+      anchor.parentElement.insertBefore(el, anchor);
+      _registerTileId(id);
+      kept.push(id);
+    } else if (el) {
+      if (el.parentElement) el.parentElement.removeChild(el);
+      _unregisterTileId(id);
+    }
+  });
+  /* 保证布局顺序只保留仍然存在的磁贴 id，避免残留 */
+  FLOAT_PANEL_IDS.slice().forEach(function (id) {
+    if (id.indexOf('qtile_') === 0 && kept.indexOf(id) < 0) _unregisterTileId(id);
+  });
+  try { syncFloatingPanels(); layoutOpenFloats(); } catch (e) {}
+}
+function openQueryTile(v) {
+  var el = document.getElementById('qtile_' + v);
+  if (el) {
+    el.classList.remove('tile-bounce');
+    void el.offsetWidth;
+    el.classList.add('tile-bounce');
+    setTimeout(function () { el.classList.remove('tile-bounce'); }, 460);
+  }
+  setTimeout(function () { runQueryTile(v); }, 380);
+}
+/* 磁贴语义永远是“当前学期、当前周”：正看着旧学期时先切回来，否则空教室/课表会查错周 */
+function _tileToCurrentWeek() {
+  var curSem = currentSemester();
+  try {
+    if (selectedSemester() !== curSem) {
+      S.semester = curSem;
+      localStorage.setItem('jwxt_sem_sel', curSem);
+      var semSel = document.getElementById('querySemester');
+      if (semSel) semSel.value = curSem;
+      SEMESTER_START = new Date(semesterStartDate() + 'T00:00:00');
+    }
+  } catch (e) {}
+  var w = currentWeek();
+  var wk = document.getElementById('queryWeek');
+  if (wk) wk.value = String(w);
+  return w;
+}
+function runQueryTile(v) {
+  var def = queryTileDef(v);
+  if (!def) return;
+  if (document.body.classList.contains('show-settings')) showTab('main');
+  selectType(v);
+  var w = _tileToCurrentWeek();
+  if (def.needName) {
+    var nm = document.getElementById('queryName');
+    var last = '';
+    try { last = localStorage.getItem('jwxt_lastname_' + v) || ''; } catch (e) {}
+    if (nm && last && !nm.value.trim()) nm.value = last;
+    if (nm && nm.value.trim()) { runQuery(false); return; }
+    /* 没记住名称：回到首页查询参数面板，让人填名称 */
+    var sec = document.getElementById('querySection');
+    if (sec) {
+      try { sec.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { sec.scrollIntoView(); }
+    }
+    scheduleTip('请输入' + def.l.replace('课表', '') + '名称后查询');
+    if (nm) setTimeout(function () { try { nm.focus(); } catch (e) {} }, 260);
+    return;
+  }
+  if (v === 'self') S.scheduleForm = 'grid';
+  if (v === 'empty') S.emptyWeek = w;
+  runQuery(false);
+}
 function collapseFloats() { resetFloatLayout(); }
 // ==== 悬浮面板开关 ====
 var PANEL_TOGGLES = ['todaySection','querySection','browseNav','cacheInfoSection'];
@@ -196,6 +364,7 @@ window.addEventListener('DOMContentLoaded', function() {
   });
   new MutationObserver(queueFloatLayout).observe(document.body, {attributes:true,attributeFilter:['class']});
   applyHiddenPanels();
+  try { applyHomeTiles(); } catch (e) {}
   layoutOpenFloats();
 });
 // 浮窗拖动：展开后从标题拖动，收起时拖动标签可调整停靠边

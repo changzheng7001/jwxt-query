@@ -235,7 +235,8 @@ html body .panel-floating.tile-once.open > .fd-tab{ display:flex!important; }
 }
 .query-tile > .fd-tab:active{ transform:scale(.96); }
 .query-tile.tile-bounce{ animation:tileNudge .42s ease; }
-body.show-settings .query-tile{ display:none !important; }
+/* 设置页与首页磁贴保持一致：查询磁贴照常显示、同位置同顺序（V286） */
+body.show-settings .query-tile{ display:block !important; }
 
 .table-wrap{ overflow-x: auto; -webkit-overflow-scrolling: touch; }table{ width: 100%; border-collapse: collapse; font-size: 12px; }th{ text-align: left; padding: 8px 6px; background: var(--cream-2); border-bottom: 2px solid var(--green); font-family: var(--mono); font-size: 9px; letter-spacing: 0.1em; color: var(--green); white-space: nowrap; }td{ padding: 8px 6px; border-bottom: 1px solid var(--line); }tr:nth-child(even) td{ background: var(--row); }.failed{ color: var(--pink-deep); font-weight: 600; }/* GPA */
 .gpa-hero{ background: linear-gradient(135deg, var(--green-lite), var(--green-deep)); border-radius: 14px; padding: 20px; text-align: center; margin-bottom: 14px;
@@ -692,7 +693,7 @@ html[data-skin="plain"] #mainTopbar{ -webkit-mask-image:none; }
 }
 /* 空教室结果翻页时的入场感：横滑切楼、竖滑切周共用 */
 @keyframes emptyPaneIn{ from{ opacity:.45; transform:translateY(5px); } to{ opacity:1; transform:none; } }
-body.empty-result #resultContent{ will-change:transform; }
+/* 空教室横滑不再把整个滚动容器提成合成层（真机上会让右侧 fixed 磁贴跟着一起位移），位移只作用在内层 .empty-pane-inner */
 
 /* 未登录空态：启动后没缓存时看到的那一屏 */
 .no-login-state{
@@ -989,7 +990,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V285</span>
+    <span class="settings-version" id="appVNum">V286</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1058,7 +1059,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.3 · V285</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.4 · V286</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

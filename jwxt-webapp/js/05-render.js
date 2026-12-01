@@ -472,7 +472,7 @@ function renderResult(type, data) {
     if (S.emptyBuilding === undefined || !data.buildings.find(function(b){return b.building===S.emptyBuilding;})) {
       S.emptyBuilding = data.buildings[0].building;
     }
-    var h = '<div style="padding:4px 2px 8px; font-size:12px; color:var(--ink-light);">第'+data.week+'周 · 周一至周五 · 点击格子查看具体空教室</div>';
+    var h = '<div class="empty-pane-inner"><div style="padding:4px 2px 8px; font-size:12px; color:var(--ink-light);">第'+data.week+'周 · 周一至周五 · 点击格子查看具体空教室</div>';
     // 教学楼选择器（横向标签）
     h += '<div style="display:flex; gap:6px; overflow-x:auto; padding:4px 0 12px; -webkit-overflow-scrolling:touch;">';
     data.buildings.forEach(function(bd) {
@@ -535,6 +535,7 @@ function renderResult(type, data) {
       });
       h += '</div></div>';
     }
+    h += '</div>';
     el.innerHTML = h;
     // 弹窗容器
     if (!document.getElementById('emptyModal')) {
@@ -1014,7 +1015,8 @@ function switchEmptyBuilding(dir) {
   if (bs.length < 2) return false;
   var i = 0;
   for (var k = 0; k < bs.length; k++) { if (bs[k].building === S.emptyBuilding) { i = k; break; } }
-  var j = Math.min(bs.length - 1, Math.max(0, i + dir));
+  /* 循环：第一栋再往回滑到最后栋，最后一栋再往前滑回第一栋（V286） */
+  var j = (i + dir + bs.length) % bs.length;
   if (j === i) return false;
   S.emptyBuilding = bs[j].building;
   renderResult('empty', S.lastData);
@@ -1041,6 +1043,11 @@ function switchEmptyWeek(dir) {
   return true;
 }
 
+function emptySlideTarget() {
+  var el = document.getElementById('resultContent');
+  if (!el) return null;
+  return el.querySelector('.empty-pane-inner') || el;
+}
 function initEmptySwipe() {
   var el = document.getElementById('resultContent');
   if (!el || el._emptySwipe) return;
@@ -1076,8 +1083,10 @@ function initEmptySwipe() {
     var a = axisLock(dx, dy);
     if (!a) return;
     if (a === 'h') {
-      el.style.transition = 'none';
-      el.style.transform = 'translateX(' + dx * 0.34 + 'px)';
+      var tgt = emptySlideTarget();
+      if (!tgt) return;
+      tgt.style.transition = 'none';
+      tgt.style.transform = 'translateX(' + dx * 0.34 + 'px)';
       if (e.cancelable) e.preventDefault();
     } else if (a === 'v') {
       if (e.cancelable) e.preventDefault();
@@ -1088,8 +1097,11 @@ function initEmptySwipe() {
     if (!active) return;
     active = false;
     var t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
-    el.style.transition = 'transform .24s cubic-bezier(.22,.8,.3,1)';
-    el.style.transform = '';
+    var tgt = emptySlideTarget();
+    if (tgt) {
+      tgt.style.transition = 'transform .24s cubic-bezier(.22,.8,.3,1)';
+      tgt.style.transform = '';
+    }
     if (axis === 'h' && Math.abs(dx) > H_DIST) {
       if (switchEmptyBuilding(dx < 0 ? 1 : -1)) pulse();
     } else if (axis === 'v' && Math.abs(dy) > V_DIST) {

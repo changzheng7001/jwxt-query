@@ -327,27 +327,40 @@
     return bs[0] || null;
   }
 
+  function mondayOfWeek() {
+    var now = new Date();
+    var dow = (now.getDay() + 6) % 7;
+    var m = new Date(now);
+    m.setDate(now.getDate() - dow);
+    return m;
+  }
+
   function renderGrid() {
     var b = currentBuilding();
     var el = $('grid');
     if (!b) {
-      el.innerHTML = '<div class="card-empty"><strong>还没有数据</strong>' +
+      el.innerHTML = '<div class="state"><strong>还没有数据</strong>' +
         (S.logged ? '点右上角刷新查一次这一周的空教室。' : '登录后点右上角刷新，就能看到这一周哪间教室空着。') +
         '</div>';
       return;
     }
     var dow = todayDow();
-    var h = '<div class="grid">';
-    h += '<div></div>';
+    var mon = mondayOfWeek();
+    var DAY_CH = ['一', '二', '三', '四', '五'];
+    var h = '<div class="b-head"><div class="b-name">' + esc(b.label) + '</div>' +
+      '<div class="b-sub">共 ' + b.rooms.length + ' 间 · 点击格子查看</div></div>';
+    h += '<div class="grid">';
+    h += '<div class="corner">' + (mon.getMonth() + 1) + '月</div>';
     for (var d = 1; d <= 5; d++) {
-      h += '<div class="hd' + (d === dow ? ' today' : '') + '"><b>' + DAYS[d - 1] + '</b></div>';
+      var dt = new Date(mon); dt.setDate(mon.getDate() + d - 1);
+      h += '<div class="hd' + (d === dow ? ' today' : '') + '"><b>周' + DAY_CH[d - 1] + '</b><em>' + dt.getDate() + '</em></div>';
     }
-    for (var s = 0; s < 6; s++) {
-      h += '<div class="hr"><span>' + (s + 1) + '</span><small>' + SLOT_TIMES[s * 2][0] + '<br>' + SLOT_TIMES[s * 2 + 1][1] + '</small></div>';
+    for (var s2 = 0; s2 < 6; s2++) {
+      h += '<div class="hr"><span>' + (s2 + 1) + '</span><small>' + SLOT_TIMES[s2 * 2][0] + '<br>' + SLOT_TIMES[s2 * 2 + 1][1] + '</small></div>';
       for (var dd = 1; dd <= 5; dd++) {
-        var free = b.grid[s][dd - 1] || [];
+        var free = b.grid[s2][dd - 1] || [];
         if (free.length) {
-          h += '<div class="cell' + (dd === dow ? ' today' : '') + '" data-d="' + dd + '" data-s="' + s + '">' +
+          h += '<div class="cell' + (dd === dow ? ' today' : '') + '" data-d="' + dd + '" data-s="' + s2 + '">' +
             '<b>' + free.length + '</b><span>间空</span></div>';
         } else {
           h += '<div class="cell none"></div>';
@@ -357,8 +370,8 @@
     h += '</div>';
     el.innerHTML = h;
 
-    hint('第 ' + S.week + ' 周 · 周一至周五 · 点格子看具体教室' +
-      (S.week !== curWeek() ? ' · <b style="color:var(--accent)">不是本周</b>' : ''));
+    hint('第' + S.week + '周 · 周一至周五 · 点击格子查看具体空教室' +
+      (S.week !== curWeek() ? ' · <b>不是本周</b>' : ''));
   }
 
   function paint() {
@@ -384,36 +397,47 @@
   /* ---------- 手势：横切楼、竖切周 ---------- */
 
   function initSwipe() {
-    var el = $('grid');
+    var scroller = $('body');
+    var pane = $('pane');
+    if (!scroller || !pane) return;
     var sx = 0, sy = 0, axis = '', on = false;
+    var H_DIST = 52, V_DIST = 46;
 
-    el.addEventListener('touchstart', function (e) {
+    scroller.addEventListener('touchstart', function (e) {
       if (e.touches.length !== 1) return;
       var t = e.touches[0];
       sx = t.clientX; sy = t.clientY; axis = ''; on = true;
     }, { passive: true });
 
-    el.addEventListener('touchmove', function (e) {
+    scroller.addEventListener('touchmove', function (e) {
       if (!on || axis) return;
       var t = e.touches[0], dx = t.clientX - sx, dy = t.clientY - sy;
       if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
       axis = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
       if (axis === 'h') {
-        el.style.transition = 'none';
-        el.style.transform = 'translateX(' + dx * 0.3 + 'px)';
+        pane.style.transition = 'none';
+        pane.style.transform = 'translateX(' + dx * 0.34 + 'px)';
       }
     }, { passive: true });
 
-    el.addEventListener('touchend', function (e) {
+    scroller.addEventListener('touchend', function (e) {
       if (!on) return;
       on = false;
       var t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
-      el.style.transition = 'transform .22s cubic-bezier(.22,.8,.3,1)';
-      el.style.transform = '';
-      if (axis === 'h' && Math.abs(dx) > 48) stepBuilding(dx < 0 ? 1 : -1);
-      else if (axis === 'v' && Math.abs(dy) > 46) stepWeek(dy < 0 ? 1 : -1);
+      pane.style.transition = 'transform .24s cubic-bezier(.22,.8,.3,1)';
+      pane.style.transform = '';
+      if (axis === 'h' && Math.abs(dx) > H_DIST) stepBuilding(dx < 0 ? 1 : -1);
+      else if (axis === 'v' && Math.abs(dy) > V_DIST) stepWeek(dy < 0 ? 1 : -1);
       axis = '';
     }, { passive: true });
+  }
+
+  function pulse() {
+    var p = $('pane');
+    if (!p) return;
+    p.classList.remove('pulse');
+    void p.offsetWidth;
+    p.classList.add('pulse');
   }
 
   function stepBuilding(dir) {
@@ -421,10 +445,12 @@
     if (bs.length < 2) return;
     var i = 0;
     for (var k = 0; k < bs.length; k++) { if (bs[k].building === S.building) { i = k; break; } }
-    var j = i + dir;
-    if (j < 0 || j >= bs.length) { toast(dir < 0 ? '已经是第一栋' : '已经是最后一栋'); return; }
+    /* 循环：第一栋再往回滑到最后栋，最后一栋再往前滑回第一栋 */
+    var j = (i + dir + bs.length) % bs.length;
+    if (j === i) return;
     S.building = bs[j].building;
     paint();
+    pulse();
   }
 
   function stepWeek(dir) {
@@ -456,7 +482,7 @@
       return;
     }
     hint('正在查询第 ' + week + ' 周…');
-    $('grid').innerHTML = '<div class="card-empty">正在查询…</div>';
+    $('grid').innerHTML = '<div class="state">正在查询第 ' + week + ' 周…</div>';
     setTimeout(function () {
       try {
         var data = fetchEmpty(week);
@@ -470,12 +496,12 @@
           S.logged = false;
           paintAccount();
           hint('');
-          $('grid').innerHTML = '<div class="card-empty"><strong>登录状态失效了</strong>重新登录一次就好。' +
-            '<button type="button" id="loginInline">去登录</button></div>';
+          $('grid').innerHTML = '<div class="state"><strong>登录状态失效了</strong>重新登录一次就好。' +
+            '<br><button type="button" id="loginInline">去登录</button></div>';
           var b = $('loginInline'); if (b) b.onclick = askLogin;
         } else {
           hint('');
-          $('grid').innerHTML = '<div class="card-empty"><strong>查询失败</strong>' + esc(msg) +
+          $('grid').innerHTML = '<div class="state"><strong>查询失败</strong>' + esc(msg) +
             '<br><button type="button" id="retryInline">重试</button></div>';
           var r = $('retryInline'); if (r) r.onclick = function () { load(week, true); };
         }
@@ -493,9 +519,25 @@
     if (!b) return;
     var rooms = b.grid[slot][day - 1] || [];
     $('sheetTitle').textContent = b.label + ' · ' + DAYS[day - 1] + ' · 第' + (slot * 2 + 1) + '-' + (slot * 2 + 2) + '节';
-    $('sheetBody').innerHTML = rooms.length
-      ? '<div class="room-list">' + rooms.map(function (r) { return '<button type="button">' + esc(r) + '</button>'; }).join('') + '</div>'
-      : '<div class="room-list"><span class="none">这个时段没有空教室</span></div>';
+    if (!rooms.length) {
+      $('sheetBody').innerHTML = '<div class="state">这个时段没有空教室</div>';
+      openSheet('sheet');
+      return;
+    }
+    /* 按楼层分组：教室名形如 "2-101"，短横线后第一位即楼层 */
+    var byFloor = {};
+    rooms.forEach(function (r) {
+      var m = String(r).match(/-\s*(\d)/);
+      var fl = m ? parseInt(m[1], 10) : 0;
+      if (!byFloor[fl]) byFloor[fl] = [];
+      byFloor[fl].push(r);
+    });
+    var floors = Object.keys(byFloor).sort(function (a, c) { return parseInt(a, 10) - parseInt(c, 10); });
+    var h = '<div class="room-count">共 ' + rooms.length + ' 间空教室</div>';
+    floors.forEach(function (fl) {
+      h += '<div class="floor"><div class="fl">' + fl + '楼</div><div class="fr">' + esc(byFloor[fl].join('、')) + '</div></div>';
+    });
+    $('sheetBody').innerHTML = h;
     openSheet('sheet');
   }
 

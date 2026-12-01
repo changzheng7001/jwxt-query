@@ -66,7 +66,7 @@ function resetFloatLayout() {
 var _floatLayoutSig='';
 function layoutOpenFloats(force) {
   syncFloatingPanels();
-  if(document.body.classList.contains('show-settings')&&!force)return;
+  /* 设置页不再单独跳过：磁贴集合/顺序/位置必须跟首页一致（V286） */
   var allPanels=FLOAT_PANEL_IDS.map(function(id){return document.getElementById(id);}).filter(function(el){return el&&el.classList.contains('panel-floating');});
   /* 全部收起时磁贴高度固定 68px，布局只取决于视口与面板集合；
      签名没变就直接跳过，避免每次查询/渲染都强制重排整列磁贴（收回卡顿的主因之一） */
@@ -267,7 +267,9 @@ function applyHomeTiles() {
   FLOAT_PANEL_IDS.slice().forEach(function (id) {
     if (id.indexOf('qtile_') === 0 && kept.indexOf(id) < 0) _unregisterTileId(id);
   });
-  try { syncFloatingPanels(); layoutOpenFloats(); } catch (e) {}
+  /* 开关一变就按新集合重排：设置页里也要立刻生效，并与首页保持同一序列 */
+  try { syncFloatingPanels(); } catch (e) {}
+  requestAnimationFrame(function () { try { layoutOpenFloats(true); } catch (e) {} });
 }
 function openQueryTile(v) {
   var el = document.getElementById('qtile_' + v);

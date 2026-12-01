@@ -66,4 +66,9 @@ html[data-theme="dark"] body:not(.schedule-result){ background:transparent !impo
 
 
 /* V274 磁贴表面：单一变量控制透明度（浅/深在 index.html 的 :root 各给一组），此处只引用不改值 */
+/* 空教室页横滑：位移只在内层，页面绝不产生横向溢出（否则 WebView 里 fixed 磁贴会被带着一起移） */
+body.empty-result #resultContent{overflow-x:hidden!important;overscroll-behavior-x:contain}
+body.empty-result #resultSection>.card{overflow:hidden!important}
+body.empty-result #resultContent .empty-pane-inner{will-change:transform;backface-visibility:hidden}
+html,body{overflow-x:hidden}
 html body .panel-floating:not(.open)>.fd-tab{ background:transparent !important; }

@@ -11,14 +11,17 @@
 <div id="splash"><span>空闲</span></div>
 
 <header id="bar">
-  <button id="weekBtn" type="button"><span id="weekText">第 1 周</span><i>▾</i></button>
+  <button id="weekBtn" type="button" aria-label="选择周次">
+    <span id="weekText">第 1 周</span>
+    <svg class="caret" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
   <h1>空教室</h1>
   <div class="bar-tools">
-    <button id="refreshBtn" type="button" aria-label="刷新">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></svg>
+    <button id="refreshBtn" type="button" aria-label="刷新本周">
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></svg>
     </button>
     <button id="setBtn" type="button" aria-label="设置">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M4.5 4.5l1.7 1.7M17.8 17.8l1.7 1.7M2.8 12h2.4M18.8 12h2.4M4.5 19.5l1.7-1.7M17.8 6.2l1.7-1.7"/></svg>
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.1"/><path d="M12 2.9v2.3M12 18.8v2.3M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.9 12h2.3M18.8 12h2.3M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
     </button>
   </div>
 </header>
@@ -31,59 +34,83 @@
 
 <div id="sheet" class="sheet-mask" hidden>
   <div class="sheet">
-    <div class="sheet-head"><strong id="sheetTitle"></strong><button type="button" id="sheetClose">关闭</button></div>
+    <div class="sheet-grip"></div>
+    <div class="sheet-head"><strong id="sheetTitle"></strong><button type="button" id="sheetClose" class="sheet-x" aria-label="关闭"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div id="sheetBody" class="sheet-body"></div>
   </div>
 </div>
 
 <div id="weekSheet" class="sheet-mask" hidden>
   <div class="sheet">
-    <div class="sheet-head"><strong>查看第几周</strong><button type="button" id="weekClose">关闭</button></div>
+    <div class="sheet-grip"></div>
+    <div class="sheet-head"><strong>查看第几周</strong><button type="button" id="weekClose" class="sheet-x" aria-label="关闭"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div id="weekList" class="week-list"></div>
   </div>
 </div>
 
 <div id="setSheet" class="sheet-mask" hidden>
   <div class="sheet tall">
-    <div class="sheet-head"><strong>设置</strong><button type="button" id="setClose">关闭</button></div>
+    <div class="sheet-grip"></div>
+    <div class="sheet-head"><strong>设置</strong><button type="button" id="setClose" class="sheet-x" aria-label="关闭"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="sheet-body">
-      <section class="group">
-        <div class="group-title">账号</div>
-        <div class="row">
-          <span id="accText">未登录，只看已缓存的数据</span>
-          <button id="accBtn" type="button" class="primary">登录</button>
+      <div class="set-hero">
+        <div class="set-kicker">CICP · CLASSROOM</div>
+        <h2>空教室</h2>
+        <p>只调几件事：登录、校历、缓存</p>
+      </div>
+
+      <section class="set-card">
+        <div class="set-head">
+          <span class="set-ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8.4" r="3.6"/><path d="M4.8 19.6c1.2-3.6 4-5.4 7.2-5.4s6 1.8 7.2 5.4"/></svg></span>
+          <div class="set-tt"><h3>账号</h3><p>登录后才能查最新的空教室</p></div>
         </div>
-        <p class="tip">登录通过系统登录框完成，本应用不保存密码。</p>
+        <div class="set-row">
+          <div class="set-lb">登录状态<small id="accText">未登录，只看已缓存的数据</small></div>
+          <button id="accBtn" type="button" class="set-btn primary">登录</button>
+        </div>
+        <p class="set-hint">登录通过系统登录框完成，本应用不保存密码。</p>
       </section>
 
-      <section class="group">
-        <div class="group-title">校历</div>
-        <div class="row">
-          <span>第 1 周周一</span>
+      <section class="set-card">
+        <div class="set-head">
+          <span class="set-ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.4" y="5" width="17.2" height="15.2" rx="3"/><path d="M3.4 9.6h17.2M8 3.2v3.6M16 3.2v3.6"/></svg></span>
+          <div class="set-tt"><h3>校历</h3><p>决定“现在第几周”</p></div>
+        </div>
+        <div class="set-row">
+          <div class="set-lb">第 1 周周一</div>
           <input type="date" id="semStart">
         </div>
-        <p class="tip">用来算“现在是第几周”。填错只会让默认周次偏几天，可以在顶栏手动选周。</p>
+        <p class="set-hint">填错只会让默认周次偏几天，顶栏随时可以手动选周。</p>
       </section>
 
-      <section class="group">
-        <div class="group-title">存储</div>
-        <div class="row">
-          <span>已缓存 <b id="cacheCount">0</b> 周</span>
-          <button id="clearBtn" type="button">清空</button>
+      <section class="set-card">
+        <div class="set-head">
+          <span class="set-ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.2 12 3.6l8 3.6-8 3.6-8-3.6Z"/><path d="M4 12.2 12 15.8l8-3.6M4 16.8 12 20.4l8-3.6"/></svg></span>
+          <div class="set-tt"><h3>存储</h3><p>查过的周离线也能看</p></div>
+        </div>
+        <div class="set-row">
+          <div class="set-lb">已缓存 <b id="cacheCount">0</b> 周</div>
+          <button id="clearBtn" type="button" class="set-btn">清空</button>
         </div>
       </section>
 
-      <section class="group">
-        <div class="group-title">官网</div>
-        <div class="row">
-          <span>教务系统（浏览器打开）</span>
-          <button id="siteBtn" type="button">打开</button>
+      <section class="set-card">
+        <div class="set-head">
+          <span class="set-ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-8.4 8.4"/><path d="M18.6 14.4V19a1.4 1.4 0 0 1-1.4 1.4H5A1.4 1.4 0 0 1 3.6 19V6.8A1.4 1.4 0 0 1 5 5.4h4.6"/></svg></span>
+          <div class="set-tt"><h3>官网</h3><p>去教务系统页面看原表</p></div>
+        </div>
+        <div class="set-row">
+          <div class="set-lb">教务系统<small>用浏览器打开</small></div>
+          <button id="siteBtn" type="button" class="set-btn">打开</button>
         </div>
       </section>
 
-      <section class="group">
-        <div class="group-title">关于</div>
-        <p class="about">CICP 空教室 <span id="verText">1.3.0</span><br>只做一件事：查这一周哪间教室空着。数据来自学校教务系统，结果以教务系统为准。</p>
+      <section class="set-card about-card">
+        <div class="about-brand">
+          <span class="about-symbol">空</span>
+          <div><h3>CICP 空教室</h3><span class="about-version">v<span id="verText">1.4.0</span></span></div>
+        </div>
+        <p class="about-copy">只做一件事：查这一周哪间教室空着。数据来自学校教务系统，结果以教务系统为准。</p>
       </section>
     </div>
   </div>

@@ -371,7 +371,12 @@
   function paintAccount() {
     var t = $('accText'), b = $('accBtn');
     if (t) t.textContent = S.logged ? '已登录' : '未登录，只看已缓存的数据';
-    if (b) { b.textContent = S.logged ? '退出' : '登录'; b.classList.toggle('danger', S.logged); }
+    if (b) {
+      b.textContent = S.logged ? '退出' : '登录';
+      /* 主按钮底是砖红实心，退出改成描边款；两个类必须互斥，否则红底红字看不见 */
+      b.classList.toggle('primary', !S.logged);
+      b.classList.toggle('danger', !!S.logged);
+    }
   }
 
   function paintCacheCount() { var el = $('cacheCount'); if (el) el.textContent = cacheCount(); }

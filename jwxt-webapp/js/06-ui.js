@@ -534,19 +534,34 @@ function renderScheduleResult(type, data) {
   el.innerHTML = renderTodayScheduleList(data,w);
 }
 
-try { init(); } finally { /* 原来固定等 400ms 才揭开遮罩，等于每次启动硬加 400ms；改成下一帧就揭 */
+/* 启动流程：每一步单独兜住异常，任何一步出错都不能把后面的初始化一起掐掉。
+   以前是 try{init()}finally{...}，init 一抛错，后面揭遮罩/搬磁贴/绑事件全部不执行，
+   表现就是“卡在进不去课表页、也没有登录提示”。 */
+function bootStep(name, fn) {
+  try { fn(); } catch (e) {
+    try { console.error('[boot] ' + name + ' failed', e); } catch (_) {}
+    window.__bootFailed = window.__bootFailed || [];
+    window.__bootFailed.push(name);
+  }
+}
+bootStep('init', init);
+bootStep('reveal', function () {
+  /* 首帧异常时也能揭开遮罩 */
   requestAnimationFrame(function(){ requestAnimationFrame(function(){ document.body.classList.remove('booting'); }); });
-  setTimeout(function(){ document.body.classList.remove('booting'); }, 400); /* 兜底：首帧异常时也能揭开 */
-  /* 首屏已经排好版，撤掉入场动画；淡出后直接就是「我的课表」 */
-  try { if (window.dismissSplash) window.dismissSplash(); } catch (e) {} }
-/* 首帧之后才挂底部那张 1.75MB / 80 帧的动图，避免和首屏渲染抢 CPU */
-setTimeout(function(){ document.body.classList.add('deco-ready'); }, 300);
-onTypeChange();
-try { refreshAccountUI(); } catch (e) {}
-initExperience();
+  setTimeout(function(){ document.body.classList.remove('booting'); }, 500);
+});
+bootStep('splash', function () { if (window.dismissSplash) window.dismissSplash(); });
+/* init 失败说明首屏还没搭起来：再试一次（很多时候是某个 DOM 尚未就绪的瞬时问题），
+   仍然失败才降到提示。这一层是“进不去课表页”的最后一道防线。 */
+if (window.__bootFailed && window.__bootFailed.indexOf('init') >= 0) {
+  setTimeout(function () { bootStep('init-retry', init); }, 220);
+}
+bootStep('typeChange', onTypeChange);
+bootStep('accountUI', refreshAccountUI);
+bootStep('experience', initExperience);
 /* 磁贴搬出 #main：设置页会把 #main 设为 inert，磁贴留在里面就点不动了。
    搬出来之后仍是 fixed 定位，视觉和布局不变，设置页里也还能点。 */
-(function hoistTiles(){
+bootStep('hoistTiles', function () {
   Array.prototype.forEach.call(
     ['todaySection','querySection','browseNav','cacheInfoSection','siteSection','settingsTile'],
     function(id){
@@ -555,8 +570,8 @@ initExperience();
       el.classList.add('edge-tile');
       if(el.parentElement&&el.parentElement.id==='main')document.body.appendChild(el);
     });
-})();
-(function () {
+});
+bootStep('settingsTile', function () {
   var tile = document.getElementById('settingsTile');
   if (!tile) return;
   var tab = tile.querySelector('.fd-tab');
@@ -565,4 +580,26 @@ initExperience();
     if (tile._justDragged) return;
     onSettingsTabTap();
   };
-})();
+});
+/* 底部那张 80 帧动图放到首帧之后挂，避免和首屏渲染抢 CPU */
+setTimeout(function(){ document.body.classList.add('deco-ready'); }, 300);
+
+/* 启动自检：无论上面哪一步挂了，都要保证停在「我的课表」上，并给出可操作的提示 */
+setTimeout(function () {
+  try {
+    var failed = window.__bootFailed && window.__bootFailed.length;
+    var inSchedule = document.body.classList.contains('show-main') || !!document.getElementById('weekGrid') || !document.body.classList.contains('show-settings');
+    if (failed) {
+      if (typeof scheduleTip === 'function') scheduleTip('启动时有模块未能初始化，已进入课表页，可下拉刷新重试');
+      else if (typeof toast === 'function') toast('启动异常，可下拉刷新重试');
+    }
+    if (!S.loggedIn && typeof hasNativeLogin === 'function' && hasNativeLogin()) {
+      /* 未登录且没拿到缓存：直接给登录入口，不让人停在空课表上猜 */
+      var hasCache = false;
+      try { hasCache = !!localStorage.getItem('kwxt_login'); } catch (e) {}
+      if (!hasCache && !S.loggedIn) {
+        if (typeof scheduleTip === 'function') scheduleTip('还没有登录：点右上角或这里登录后同步课表');
+      }
+    }
+  } catch (e) {}
+}, 900);

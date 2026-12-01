@@ -389,7 +389,7 @@ function bindFloatDrag(el, id) {
   function clearHold() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } }
   function liftOn() { el.classList.add('panel-lift', 'is-dragging'); }
   function liftOff() { el.classList.remove('panel-lift', 'is-dragging'); }
-  function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
+  function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate([12, 26, 16]); } catch (e) {} }
   function beginDrag(x, y) {
     holdOk = true; dragging = true; moved = false; sx = x; sy = y;
     el.style.transition = 'none';

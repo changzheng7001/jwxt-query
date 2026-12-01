@@ -8,14 +8,16 @@
   var el = document.getElementById('appSplash');
   if (!el) { window.dismissSplash = function () {}; return; }
   var t0 = Date.now();
-  var HOLD = 1200;   /* 字标写完后再定格约 0.4s */
-  var OUT = 250;     /* 淡出时长，与 CSS transition 对齐 */
+  /* 入场动画只用来盖住“首帧还没排好”的那一下，绝不为动画而多等：
+     init 一完成就撤，只保留一个不空屏的下限（MIN_SHOW）。 */
+  var MIN_SHOW = 300;
+  var OUT = 200;     /* 淡出时长，与 CSS transition 对齐 */
   var done = false;
 
   function dismiss() {
     if (done) return;
     done = true;
-    var wait = Math.max(0, HOLD - (Date.now() - t0));
+    var wait = Math.max(0, MIN_SHOW - (Date.now() - t0));
     setTimeout(function () {
       el.classList.add('out');
       setTimeout(function () {
@@ -27,5 +29,5 @@
   }
   window.dismissSplash = dismiss;
   /* 兜底：init 抛错或网络请求卡住，2.6s 后也必须撤场 */
-  setTimeout(dismiss, 2600);
+  setTimeout(dismiss, 1600);
 })();

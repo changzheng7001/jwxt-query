@@ -155,8 +155,8 @@ function isOneShotTile(id) {
 }
 // ==== 首页查询磁贴（设置里逐项开关，点一下直接查） ====
 var QUERY_TILE_DEFS = [
-  { v: 'empty',     l: '空闲',   tab: '空闲',   needName: false },
-  { v: 'self',      l: '我的课表', tab: '我的课表', needName: false },
+  { v: 'empty',     l: '空闲教室', tab: '空闲',   needName: false },
+  { v: 'self',      l: '我的课表', tab: '我的',   needName: false },
   { v: 'exam',      l: '考试安排', tab: '考试',     needName: false },
   { v: 'score',     l: '成绩查询', tab: '成绩',     needName: false },
   { v: 'gpa',       l: '绩点计算', tab: '绩点',     needName: false },
@@ -247,6 +247,7 @@ function applyHomeTiles() {
         el.id = id;
         el.className = 'query-tile';
         el.innerHTML = '<div class="fd-tab">' + d.tab + '</div>';
+        try { bindFloatDrag(el, id); } catch (err) {}
         el.addEventListener('click', function (e) {
           var tab = e.target && e.target.closest ? e.target.closest('.fd-tab') : null;
           if (!tab) return;
@@ -378,110 +379,111 @@ window.addEventListener('DOMContentLoaded', function() {
   try { applyHomeTiles(); } catch (e) {}
   layoutOpenFloats();
 });
-// 浮窗拖动：展开后从标题拖动，收起时拖动标签可调整停靠边
-function initFloatDrag() {
-  ['todaySection','cacheInfoSection','querySection','browseNav','siteSection','settingsTile'].forEach(function(id) {
-    var el = document.getElementById(id);
-    if (!el || isOneShotTile(id)) return;
-    var sx=0, sy=0, ox=0, oy=0, dragging=false, moved=false;
-    var holdTimer=null, holdOk=false;
-    function clearHold(){if(holdTimer){clearTimeout(holdTimer);holdTimer=null;}}
-    function liftOn(){ el.classList.add('panel-lift'); }
-    function liftOff(){ el.classList.remove('panel-lift'); }
-    function start(x,y,e) {
-      var isResult = el.classList.contains('panel-floating');
-      var r = el.getBoundingClientRect();
-      if (!isResult) {
-        // 从卡片标题区域拖
-        var onHeader = e && e.target && e.target.closest && e.target.closest('.card-header');
-        if (!onHeader) return;
-      } else {
-        if (!el.classList.contains('open')) {
-          // 收起状态：整个浮窗都可以拖（轻点还是会触发 toggle）
-          holdOk=false; clearHold(); sx=x; sy=y;
-          var _x2=x,_y2=y;
-          holdTimer=setTimeout(function(){
-            holdOk=true; dragging=true; moved=false; sx=_x2; sy=_y2; ox=0; oy=0;
-            el.style.transition='none'; liftOn();
-            if (navigator.vibrate) try{navigator.vibrate(12);}catch(e){}
-          }, 320);
-          return;
-        }
-        // 展开状态：从四角拖 或 从卡片标题区域拖
-        var corner = 14;
-        var inCorner = (
-          (x - r.left < corner && y - r.top < corner) ||
-          (r.right - x < corner && y - r.top < corner) ||
-          (x - r.left < corner && r.bottom - y < corner) ||
-          (r.right - x < corner && r.bottom - y < corner)
-        );
-        var onHeader2 = e && e.target && e.target.closest && e.target.closest('.card-header');
-        if (!inCorner && !onHeader2) return;
-      }
-      holdOk=false;
-      clearHold(); sx=x; sy=y;
-      var _sx=x,_sy=y;
-      holdTimer=setTimeout(function(){
-        holdOk=true; dragging=true; moved=false; sx=_sx; sy=_sy;
-        el.style.transition='none';
-        var tr = el.style.transform || '';
-        var m2 = tr.match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)/);
-        ox = m2 ? parseFloat(m2[1]) : 0;
-        oy = m2 ? parseFloat(m2[2]) : 0;
-        liftOn();
-        if (navigator.vibrate) try{navigator.vibrate(12);}catch(e){}
-      }, 320);
+// 浮窗拖动：展开的浮窗从标题/四角拖；收起的磁贴在磁贴面上长按后拖。
+// 所有磁贴都参与（含官网、设置、查询磁贴这类一次性磁贴），松手回到布局位。
+function bindFloatDrag(el, id) {
+  if (!el || el._dragBound) return;
+  el._dragBound = true;
+  var sx = 0, sy = 0, ox = 0, oy = 0, dragging = false, moved = false;
+  var holdTimer = null, holdOk = false;
+  function clearHold() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } }
+  function liftOn() { el.classList.add('panel-lift', 'is-dragging'); }
+  function liftOff() { el.classList.remove('panel-lift', 'is-dragging'); }
+  function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
+  function beginDrag(x, y) {
+    holdOk = true; dragging = true; moved = false; sx = x; sy = y;
+    el.style.transition = 'none';
+    var tr = el.style.transform || '';
+    var m2 = tr.match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)/);
+    ox = m2 ? parseFloat(m2[1]) : 0;
+    oy = m2 ? parseFloat(m2[2]) : 0;
+    liftOn(); buzz(16);
+  }
+  function holdStart(x, y, delay) {
+    holdOk = false; clearHold(); sx = x; sy = y;
+    var _x = x, _y = y;
+    holdTimer = setTimeout(function () { beginDrag(_x, _y); }, delay);
+  }
+  function start(x, y, e) {
+    var isFloat = el.classList.contains('panel-floating');
+    var r = el.getBoundingClientRect();
+    if (!isFloat) {
+      // 展开的浮动面板：只能从卡片标题拖
+      var onHeader = e && e.target && e.target.closest && e.target.closest('.card-header');
+      if (!onHeader) return;
+      holdStart(x, y, 130);
+      return;
     }
-    function move(x,y,e) {
-      if (!dragging) {
-        if (holdTimer && (Math.abs(x-sx)>14 || Math.abs(y-sy)>14)) clearHold();
-        return;
-      }
-      var dx = x-sx, dy = y-sy;
-      if (Math.abs(dx)>3 || Math.abs(dy)>3) { moved=true; el._justDragged = true; }
-      if (!moved) return;
-      el.style.transform = 'translate('+(ox+dx)+'px,'+(oy+dy)+'px)';
-      if (e && e.cancelable) e.preventDefault();
+    if (!el.classList.contains('open')) {
+      // 收起态磁贴：整块都能长按拖，轻点仍然是点击
+      holdStart(x, y, 240);
+      return;
     }
-    function end() {
-      clearHold();
-      liftOff();
-      if (!dragging) return;
-      dragging=false;
-      if (!moved) { el.style.transition = ''; return; }
-      // 拖动后延迟清除标志，防止本次 touchend 触发 toggle
-      /* 必须盖过 tab 的 360ms 单击兜底，否则拖拽收回后又被展开，表现为“位置跑偏” */
-      setTimeout(function(){ el._justDragged = false; }, 460);
-      el.style.transition='transform .3s ease';
-      var isResult = el.classList.contains('panel-floating');
-      var w = window.innerWidth || 375;
-      var rect = el.getBoundingClientRect();
-      var cx = rect.left + rect.width/2;
-      if (isResult) {
-        // 结果页：停靠左右边，收起，弹回固定磁贴位
-        if (cx < w/2) el.classList.add('dock-left');
-        else el.classList.remove('dock-left');
-        el.classList.remove('open');
-        /* 拖动只改 transform，top 保持布局值不变；
-           收回时强制下一帧重排（_floatLayoutSig 清空），再把 transform 归零，
-           避免“top 已清空但布局因签名命中被跳过”导致的磁贴位置跑偏 */
+    // 展开态浮窗：四角或标题区域
+    var corner = 14;
+    var inCorner = (
+      (x - r.left < corner && y - r.top < corner) ||
+      (r.right - x < corner && y - r.top < corner) ||
+      (x - r.left < corner && r.bottom - y < corner) ||
+      (r.right - x < corner && r.bottom - y < corner)
+    );
+    var onHeader2 = e && e.target && e.target.closest && e.target.closest('.card-header');
+    if (!inCorner && !onHeader2) return;
+    holdStart(x, y, 130);
+  }
+  function move(x, y, e) {
+    if (!dragging) {
+      if (holdTimer && (Math.abs(x - sx) > 14 || Math.abs(y - sy) > 14)) clearHold();
+      return;
+    }
+    var dx = x - sx, dy = y - sy;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) { moved = true; el._justDragged = true; }
+    if (!moved) return;
+    el.style.transform = 'translate(' + (ox + dx) + 'px,' + (oy + dy) + 'px)';
+    if (e && e.cancelable) e.preventDefault();
+  }
+  function end() {
+    clearHold();
+    liftOff();
+    if (!dragging) return;
+    dragging = false;
+    if (!moved) { el.style.transition = ''; return; }
+    setTimeout(function () { el._justDragged = false; }, 460);
+    el.style.transition = 'transform .34s cubic-bezier(.22,.9,.24,1)';
+    var isResult = el.classList.contains('panel-floating');
+    var w = window.innerWidth || 375;
+    var rect = el.getBoundingClientRect();
+    var cx = rect.left + rect.width / 2;
+    if (isResult && !isOneShotTile(id)) {
+      // 可展开面板：拖到哪半边就停靠哪一边，松手收起回磁贴列
+      if (cx < w / 2) el.classList.add('dock-left');
+      else el.classList.remove('dock-left');
+      el.classList.remove('open');
+      _floatLayoutSig = '';
+      requestAnimationFrame(function () {
+        layoutOpenFloats();
+        requestAnimationFrame(function () { el.style.transform = ''; });
+      });
+    } else {
+      // 一次性磁贴：弹回布局位
+      requestAnimationFrame(function () {
         _floatLayoutSig = '';
-        requestAnimationFrame(function () {
-          layoutOpenFloats();
-          requestAnimationFrame(function () { el.style.transform = ''; });
-        });
-      } else {
-        // 弹回原位
-        el.style.transform = '';
-      }
+        layoutOpenFloats();
+        requestAnimationFrame(function () { el.style.transform = ''; });
+      });
     }
-    el.addEventListener('touchstart', function(e){ start(e.touches[0].clientX, e.touches[0].clientY, e); }, {passive:true});
-    el.addEventListener('touchmove', function(e){ move(e.touches[0].clientX, e.touches[0].clientY, e); }, {passive:false});
-    el.addEventListener('touchend', end);
-    el.addEventListener('mousedown', function(e){ start(e.clientX, e.clientY, e); });
-    window.addEventListener('mousemove', function(e){ move(e.clientX, e.clientY); });
-    window.addEventListener('mouseup', end);
-    // 双击收起统一由 experience.js 的 pointerup 判定处理，这里不再重复绑定
+  }
+  el.addEventListener('touchstart', function (e) { start(e.touches[0].clientX, e.touches[0].clientY, e); }, { passive: true });
+  el.addEventListener('touchmove', function (e) { move(e.touches[0].clientX, e.touches[0].clientY, e); }, { passive: false });
+  el.addEventListener('touchend', end);
+  el.addEventListener('touchcancel', end);
+  el.addEventListener('mousedown', function (e) { start(e.clientX, e.clientY, e); });
+  window.addEventListener('mousemove', function (e) { move(e.clientX, e.clientY); });
+  window.addEventListener('mouseup', end);
+}
+function initFloatDrag() {
+  FLOAT_PANEL_IDS.slice().forEach(function (id) {
+    bindFloatDrag(document.getElementById(id), id);
   });
 }
 

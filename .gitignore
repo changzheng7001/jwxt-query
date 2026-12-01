@@ -44,5 +44,3 @@ apk-empty-source/assets/
 cicp-jwxt-android/app/src/main/assets/
 apk-empty-source/build/
 apk-source/original/
-
-# 空教室版是独立实现，不再由脚本生成，源码全部入库

@@ -36,7 +36,7 @@
   --bg-bottom: url('schedule-assets/tangyun-bottom.webp');
   --bg-bottom-size: auto 210px;
   --bg-deco-opacity: 0.86;
-  --tile-bg: linear-gradient(145deg, rgba(255,255,255,0.42), rgba(245,239,224,0.22));
+  --tile-bg: linear-gradient(145deg, rgba(255,255,255,0.26), rgba(245,239,224,0.09));
   --tile-border: rgba(46,74,42,0.22);
   --topbar-img: url('schedule-assets/tangyun-top-anim.webp'), url('schedule-assets/tangyun-top.webp');
   --topbar-size: 56px 34px, 100% 100%;
@@ -66,7 +66,7 @@
   --topbar-img: url('schedule-assets/tangyun-top-anim.webp'), url('schedule-assets/tangyun-top.webp');
   --topbar-size: 56px 34px, 100% 100%;
   --bg-deco-opacity: 0.80;
-  --tile-bg: linear-gradient(145deg, rgba(22,26,20,0.40), rgba(22,26,20,0.20));
+  --tile-bg: linear-gradient(145deg, rgba(22,26,20,0.26), rgba(22,26,20,0.09));
   --tile-border: rgba(160,180,140,0.30);
   --topbar-pos: 100px calc(var(--sb, 0px) + 6px), center;
   --topbar-solid: transparent;
@@ -280,7 +280,16 @@ body.show-settings .panel-floating:not(.open){ opacity:.92; }
   border: 1px solid rgba(255,255,255,.68);
   box-shadow: 0 16px 42px rgba(25,37,28,.20), 0 3px 9px rgba(25,37,28,.10), inset 0 1px 0 rgba(255,255,255,.92), inset 0 -1px 0 rgba(80,91,77,.13);
   transition: background .3s ease, box-shadow .3s ease;
-}html,body,body *{ -webkit-user-select:none; -moz-user-select:none; -ms-user-select:none; user-select:none; -webkit-touch-callout:none; -webkit-user-drag:none; }input,textarea,[contenteditable="true"]{ -webkit-user-select:text; user-select:text; }.panel-lift{ z-index:200 !important; }.panel-lift > .card{ transform: scale(1.04); box-shadow: 0 16px 40px rgba(25,37,28,.26); border-radius:14px; transition: transform .45s cubic-bezier(.22,.61,.36,1), box-shadow .45s ease; }.bottomnav::before{
+}html,body,body *{ -webkit-user-select:none; -moz-user-select:none; -ms-user-select:none; user-select:none; -webkit-touch-callout:none; -webkit-user-drag:none; }input,textarea,[contenteditable="true"]{ -webkit-user-select:text; user-select:text; }.panel-lift{ z-index:200 !important; }
+/* 长按拖动的手感：磁贴抬起放大 + 投影加强，给明确的“拿起来了”反馈 */
+.panel-floating.is-dragging{ z-index:280 !important; }
+.panel-floating.is-dragging > .fd-tab{
+  transform:scale(1.16);
+  box-shadow:0 12px 26px rgba(25,37,28,.30),0 0 0 1px rgba(255,255,255,.62);
+  transition:transform .16s cubic-bezier(.2,.9,.3,1.25),box-shadow .16s ease;
+}
+.panel-floating.is-dragging > .card{ box-shadow:0 24px 50px rgba(25,37,28,.32) !important; }
+.panel-floating > .fd-tab{ transition:transform .3s ease, box-shadow .3s ease; }.panel-lift > .card{ transform: scale(1.04); box-shadow: 0 16px 40px rgba(25,37,28,.26); border-radius:14px; transition: transform .45s cubic-bezier(.22,.61,.36,1), box-shadow .45s ease; }.bottomnav::before{
   content: ''; position: absolute; inset: 1px 9px auto; height: 48%; border-radius: 24px 24px 50% 50%;
   background: linear-gradient(180deg, rgba(255,255,255,.72), rgba(255,255,255,.10) 72%, transparent);
   filter: blur(1px); pointer-events: none; z-index: 4;
@@ -593,6 +602,16 @@ html:not([data-theme="dark"]) body #querySection:not(.open) > .fd-tab,
 html:not([data-theme="dark"]) body #cacheInfoSection:not(.open) > .fd-tab{
   background:linear-gradient(180deg,rgba(231,161,178,.44),rgba(231,161,178,.12)) !important;
 }
+/* 查询磁贴（qtile_*）：原先与设置/官网同一套绿渐变，后来被 app.css 的透明覆盖压掉、变成无色，
+   这里补回来，确保动态生成的磁贴与固定磁贴同色。 */
+html:not([data-theme="dark"]) body .query-tile.panel-floating:not(.open) > .fd-tab{
+  background:linear-gradient(180deg,rgba(112,145,101,.38),rgba(112,145,101,.12)) !important;
+  color:var(--green-deep) !important;
+}
+html[data-theme="dark"] body .query-tile.panel-floating:not(.open) > .fd-tab{
+  background:linear-gradient(180deg,rgba(160,180,140,.24),rgba(160,180,140,.07)) !important;
+  color:var(--green-deep) !important;
+}
 
 /* 深色收起态磁贴：同样改为半透明，让山水底图透上来；文字/边框保持浅色可读。V269 */
 html[data-theme="dark"] body .panel-floating:not(.open){
@@ -865,7 +884,7 @@ window.__JSLOG = [];
   <section id="todaySection">
     <div class="card card-green">
       <div class="card-header">
-        <span class="mono">今日</span>
+        <span class="mono">今日课表</span>
         <div style="display:flex;align-items:center;gap:8px;"><span class="mono" id="todayCount" style="font-size:9px; color:var(--ink-light);"></span></div>
       </div>
       <div id="todayCourses"></div>
@@ -875,7 +894,7 @@ window.__JSLOG = [];
 
   <section id="querySection">
     <div class="card card-pink">
-      <div class="card-header"><span class="mono">更多</span></div>
+      <div class="card-header"><span class="mono">查询参数</span></div>
       <div class="type-grid" id="typeGrid"></div>
       <div id="nameRow" class="hidden" style="margin-top:12px;">
         <div style="display:flex; gap:6px;">
@@ -905,7 +924,7 @@ window.__JSLOG = [];
   <!-- 浏览入口 -->
   <section id="browseNav">
     <div class="card card-green">
-      <div class="card-header"><span class="mono">全校</span></div>
+      <div class="card-header"><span class="mono">全校查询</span></div>
       <div class="btn-group" style="display:grid; grid-template-columns:repeat(4,1fr); gap:6px;">
         <button class="btn-chip" onclick="openBrowse('teacher')">全校教师</button>
         <button class="btn-chip" onclick="openBrowse('class')">全校班级</button>
@@ -920,7 +939,7 @@ window.__JSLOG = [];
   <section id="cacheInfoSection">
     <div class="card card-green">
       <div class="card-header" onclick="toggleCacheInfo()" style="cursor:pointer; user-select:none;">
-        <span class="mono">缓存</span>
+        <span class="mono">缓存管理</span>
         <div style="display:flex;align-items:center;gap:8px;"><span class="caret" id="cacheCaret" style="color:var(--green);"></span></div>
       </div>
       <div id="cacheBody" style="display:none; font-size:11px; color:var(--ink-light); line-height:1.8;">
@@ -999,7 +1018,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V287</span>
+    <span class="settings-version" id="appVNum">V288</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1068,7 +1087,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.5 · V287</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.6 · V288</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

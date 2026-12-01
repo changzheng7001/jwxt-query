@@ -201,7 +201,9 @@ body.in-result #querySection,body.in-result #browseNav{
   font-size:10px; font-weight:700; letter-spacing:1px;
   cursor:pointer; user-select:none;
   background:linear-gradient(180deg,rgba(112,145,101,.38),rgba(112,145,101,.12)); color:var(--green-deep);
-}#settingsTile > .fd-tab:active{ transform:scale(.96); }#settingsTile.dock-left{ right:auto; left:0; border-right:1px solid rgba(255,255,255,.68); border-left:0; border-radius:0 8px 8px 0; }#settingsTile.avoid-left{ left:0!important; right:auto!important; border-right:1px solid rgba(255,255,255,.68); border-left:0; border-radius:0 8px 8px 0; }#settingsTile.avoid-right{ right:0!important; left:auto!important; border-left:1px solid rgba(255,255,255,.68); border-right:0; border-radius:8px 0 0 8px; }#settingsTile.panel-lift > .fd-tab{ transform:scale(1.06); transition:transform .45s cubic-bezier(.22,.61,.36,1); }body.in-result #todaySection.open > .card,body.in-result #cacheInfoSection.open > .card,body.in-result #querySection.open > .card,body.in-result #browseNav.open > .card{ background:transparent; -webkit-backdrop-filter:none; backdrop-filter:none; border:0; box-shadow:none; }html[data-theme="dark"] body.in-result #todaySection.open,html[data-theme="dark"] body.in-result #cacheInfoSection.open,html[data-theme="dark"] body.in-result #querySection.open,html[data-theme="dark"] body.in-result #browseNav.open{ background:rgba(28,34,29,.82); border-color:rgba(255,255,255,.22); }/* 表格 */#settingsTile{ animation:none; }body.show-settings #settingsTile,body.show-settings #siteSection{ display:none !important; }
+}#settingsTile > .fd-tab:active{ transform:scale(.96); }#settingsTile.dock-left{ right:auto; left:0; border-right:1px solid rgba(255,255,255,.68); border-left:0; border-radius:0 8px 8px 0; }#settingsTile.avoid-left{ left:0!important; right:auto!important; border-right:1px solid rgba(255,255,255,.68); border-left:0; border-radius:0 8px 8px 0; }#settingsTile.avoid-right{ right:0!important; left:auto!important; border-left:1px solid rgba(255,255,255,.68); border-right:0; border-radius:8px 0 0 8px; }#settingsTile.panel-lift > .fd-tab{ transform:scale(1.06); transition:transform .45s cubic-bezier(.22,.61,.36,1); }body.in-result #todaySection.open > .card,body.in-result #cacheInfoSection.open > .card,body.in-result #querySection.open > .card,body.in-result #browseNav.open > .card{ background:transparent; -webkit-backdrop-filter:none; backdrop-filter:none; border:0; box-shadow:none; }html[data-theme="dark"] body.in-result #todaySection.open,html[data-theme="dark"] body.in-result #cacheInfoSection.open,html[data-theme="dark"] body.in-result #querySection.open,html[data-theme="dark"] body.in-result #browseNav.open{ background:rgba(28,34,29,.82); border-color:rgba(255,255,255,.22); }/* 表格 */#settingsTile{ animation:none; }/* 设置页里右边缘磁贴保留：设置那条此时写着「首页」，点一下回课表 */
+body.show-settings .edge-tile > .card{ display:none !important; }
+body.show-settings .edge-tile > .fd-tab{ display:flex !important; }
 .settings-hero .settings-version{ position:absolute; right:6px; bottom:10px; left:auto; top:auto; }
 
 @keyframes tileNudge{ 0%{transform:scale(1)} 22%{transform:scale(1.16)} 46%{transform:scale(.94)} 72%{transform:scale(1.09)} 100%{transform:scale(1)} }
@@ -931,7 +933,7 @@ window.__JSLOG = [];
   <!-- 设置磁贴（与官网磁贴同款，点击跳动后进设置） -->
   <section id="settingsTile">
     <div class="card"><div class="card-header"><span class="mono">设置</span></div></div>
-    <div class="fd-tab" onclick="if(this.parentElement._justDragged)return;openSettingsTile()">设置</div>
+    <div class="fd-tab" onclick="if(this.parentElement._justDragged)return;onSettingsTabTap()">设置</div>
   </section>
 
   <!-- 浏览结果 -->
@@ -987,7 +989,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V283</span>
+    <span class="settings-version" id="appVNum">V284</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1056,7 +1058,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.1 · V283</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.2 · V284</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

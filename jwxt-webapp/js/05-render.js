@@ -201,8 +201,8 @@ async function runQuery(forceRefresh) {
     return;
   }
 
-  // 未登录：有缓存就画缓存，没缓存就画一张“未登录”空态卡。
-  // 不再自动弹系统登录框——登录入口只在 设置 → 账号，打开 App 不该被登录打断。
+  // 未登录：有缓存就画缓存；没缓存就画一张空课表，只弹一句提示（提示 3 秒后自己消失）。
+  // 不再有常驻登录框，也不再另开一套“查询结果”页面：全 App 只有一套课表页。
   if (!S.loggedIn) {
     if (cached) {
       showView('result', true);
@@ -211,32 +211,23 @@ async function runQuery(forceRefresh) {
     } else {
       S.retryAfterLogin = { type: type, params: params, force: true };
       showView('result', true);
-      var _sched = ['self','teacher','classroom','class','course'].indexOf(type) >= 0;
+      var _sched = ['self','teacher','classroom','class','course','empty'].indexOf(type) >= 0;
       if (_sched) {
-        /* 未登录也照样把课表骨架画出来：空网格比一张“还没有登录”的大卡片更像这个 App，
-           也不会让人以为页面坏了。提示收在顶部一条细条里，点一下就登录。 */
-        renderResult(type, { courses: [], error: '未登录，登录后显示课表' });
-        /* 这一屏是“没有数据的空壳”，横滑切周要拦住 */
+        renderResult(type, { courses: [], error: '本周暂无课程' });
+        /* 记下“空壳”标记：切周时只重画、不去请求；横滑手势照常可用 */
         S.noLoginEmpty = true;
-        var _rc = document.getElementById('resultContent');
-        var _old = document.getElementById('noLoginBar'); if (_old) _old.parentNode.removeChild(_old);
-        var _bar = document.createElement('div');
-        _bar.id = 'noLoginBar';
-        _bar.className = 'no-login-bar';
-        _bar.innerHTML = '<span>未登录，这是空课表</span><button type="button" onclick="accountAction()">登录</button>';
-        if (_rc && _rc.parentNode) _rc.parentNode.insertBefore(_bar, _rc);
         try { document.getElementById('cacheNotice').classList.add('hidden'); } catch (e) {}
-        scheduleTip('未登录：到「设置 → 账号」登录后即可查询');
+        scheduleTip('未登录，登录后显示你的课表');
       } else {
-        /* 非课表类（成绩/考试等）没有“空表格”这回事，还是给一张说明卡 */
-        document.body.classList.add('schedule-result', 'no-login');
-        var _t = document.getElementById('tbResultTitle'); if (_t) _t.textContent = '查询结果';
-        var _w = document.getElementById('tbWeekText'); if (_w) _w.textContent = '第 ' + currentWeek() + ' 周';
+        /* 非课表类（成绩/考试等）没有空表格这回事，给一张说明卡，标题仍用原名 */
+        var _tn = '';
+        for (var _ti = 0; _ti < TYPES.length; _ti++) { if (TYPES[_ti].v === type) { _tn = TYPES[_ti].l; break; } }
+        var _t = document.getElementById('tbResultTitle'); if (_t) _t.textContent = _tn;
         try { updateSemesterText(); } catch (e) {}
         var _b = document.getElementById('backCurrentWeek'); if (_b) _b.hidden = true;
         document.getElementById('resultContent').innerHTML = renderNoLoginState(type);
         try { document.getElementById('cacheNotice').classList.add('hidden'); } catch (e) {}
-        scheduleTip('未登录：到「设置 → 账号」登录后即可查询');
+        scheduleTip('未登录，登录后即可查询');
       }
     }
     return;
@@ -635,9 +626,9 @@ function initWeekSwipe() {
   function reset() { el.style.transform = ''; ghost.style.display = 'none'; ghost.innerHTML = ''; active = false; axis = null; adjacent = null; }
   function start(x, y) {
     if (!document.body.classList.contains('schedule-result')) return;
-    /* 未登录的空壳课表不接手势：没有数据可切，横滑只会把页面刷成另一周的空白。
-       有缓存能看的时候照常可切。 */
-    if (S.noLoginEmpty) return;
+    /* 未登录的空壳课表也接手势：切周只是重画空表，不会发请求 */
+    var _rcEl = document.getElementById('resultContent');
+    if (_rcEl && _rcEl.children && _rcEl.children.length === 0) return;
     sx = x; sy = y; dx = 0; axis = null; active = true; moved = false;
   }
   function move(x, y, e) {

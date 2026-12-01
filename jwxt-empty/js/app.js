@@ -90,10 +90,19 @@
     return res;
   }
 
+  /* 判定"这一页还是登录页"。只看真实的输入框元素与提示文字：
+     整页 HTML 里随便出现 userAccount / userPassword 这类字眼很常见（脚本、页脚都可能有），
+     以前按字符串匹配会把登录成功的首页误判成失败，于是明明密码对也报"学号或密码不对"。 */
   function looksLikeLogin(html) {
-    if (typeof html !== 'string') return true;
-    if (/userAccount|userPassword|type=["']password/i.test(html)) return true;
-    return /用户名或密码错误|密码错误|请登录|登录超时|重新登录/.test(html.replace(/\s+/g, ''));
+    if (typeof html !== 'string' || !html) return true;
+    var doc = null;
+    try { doc = new DOMParser().parseFromString(html, 'text/html'); } catch (e) {}
+    if (doc) {
+      if (doc.querySelector('input[name="userAccount"],input[name="userPassword"],input[type="password"]')) return true;
+      var text = ((doc.body && doc.body.textContent) || '').replace(/\s+/g, '');
+      return /用户名或密码错误|密码错误|请登录|登录超时|重新登录/.test(text);
+    }
+    return /用户名或密码错误|密码错误/.test(html);
   }
 
   function encodePwd(acc, pwd, scode, sxh) {
@@ -152,6 +161,8 @@
   window.__nativeLogin = function (u, p) {
     try {
       login(u, p);
+      /* 登录是在设置里点的：登录成功就把设置收起来，直接看空教室 */
+      try { closeSheet('setSheet'); } catch (e) {}
       load(S.week, true);
     } catch (e) {
       toast('登录失败：' + e.message);
@@ -434,11 +445,8 @@
     if (!S.logged) {
       S.data = null;
       paint();
-      $('grid').innerHTML = '<div class="card-empty"><strong>还没有登录</strong>' +
-        '登录一次就能查空教室；已经查过的周离线也能看。' +
-        '<button type="button" id="loginInline">去登录</button></div>';
-      var btn = $('loginInline');
-      if (btn) btn.onclick = askLogin;
+      /* 未登录不摆"还没有登录"的大卡片：只留一行浅色说明，登录入口在设置里 */
+      $('grid').innerHTML = '<div class="blank-line">登录后在「设置」里就能看本周空教室</div>';
       hint('第 ' + week + ' 周 · 未登录');
       return;
     }
@@ -574,10 +582,28 @@
       S.building = cached.buildings[0].building;
     }
 
+    /* WebView 里 env(safe-area-inset-top) 基本取不到，状态栏按安卓给的真实高度留出来 */
+    try {
+      if (window.Android && Android.getStatusBarHeight) {
+        var sbPx = parseInt(Android.getStatusBarHeight(), 10) || 0;
+        var dpr = window.devicePixelRatio || 1;
+        var sbDp = Math.round(sbPx / dpr);
+        if (!(sbDp > 0)) sbDp = 28;
+        document.documentElement.style.setProperty('--sb', sbDp + 'px');
+      }
+    } catch (e) {}
+
     silentCheck();
     paint();
-    /* 没缓存就走一次 load：登录了就查，没登录就画“去登录”那张卡 */
     if (!cached) load(week, false);
+
+    /* 未登录又没缓存：主界面没什么可看，直接进设置——那里能登录 */
+    if (!S.logged && !cached) {
+      setTimeout(function () {
+        try { openSheet('setSheet'); } catch (e) {}
+        toast('先在设置里登录，登录后就能看空教室');
+      }, 420);
+    }
 
     setTimeout(function () {
       $('splash').classList.add('gone');

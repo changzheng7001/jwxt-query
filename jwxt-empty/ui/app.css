@@ -145,6 +145,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background: var(--accent); color: #fff; font-size: 13px;
 }
 
+.blank-line {
+  margin: 30px 0; text-align: center; font-size: 12.5px; color: var(--ink-3, var(--ink-2));
+  line-height: 1.8; opacity: .78;
+}
+
 /* 弹层 */
 .sheet-mask {
   position: fixed; inset: 0; z-index: 60;

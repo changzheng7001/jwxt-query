@@ -64,9 +64,9 @@ function resetFloatLayout() {
   requestAnimationFrame(function(){FLOAT_PANEL_IDS.forEach(function(id){var el=document.getElementById(id);if(el)el.style.transition='';});});
 }
 var _floatLayoutSig='';
-function layoutOpenFloats() {
+function layoutOpenFloats(force) {
   syncFloatingPanels();
-  if(document.body.classList.contains('show-settings'))return;
+  if(document.body.classList.contains('show-settings')&&!force)return;
   var allPanels=FLOAT_PANEL_IDS.map(function(id){return document.getElementById(id);}).filter(function(el){return el&&el.classList.contains('panel-floating');});
   /* 全部收起时磁贴高度固定 68px，布局只取决于视口与面板集合；
      签名没变就直接跳过，避免每次查询/渲染都强制重排整列磁贴（收回卡顿的主因之一） */
@@ -126,6 +126,8 @@ function toggleDockFloat(id) {
 }
 function toggleFloat(id) { toggleDockFloat(id); }
 function openSettingsTile() {
+  /* 已经在设置页：这个磁贴此时写着「首页」，点它就是回课表 */
+  if (document.body.classList.contains('show-settings')) { showTab('main'); return; }
   var el = document.getElementById('settingsTile');
   if (el) {
     el.classList.remove('tile-bounce');

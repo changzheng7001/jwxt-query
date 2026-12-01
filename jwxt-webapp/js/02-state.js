@@ -11,12 +11,32 @@ function restoreTheme() {
 // ==== 底部导航 & 设置面板 ====
 function showTab(which, skipHistory) {
   var settings=which==='settings';
-  if (settings && !skipHistory) { try { if (!history.state || !history.state.jwxtSettings) history.pushState({ jwxtSettings: 1 }, '', '#settings'); } catch (e) {} }document.getElementById('settingsSection').classList.toggle('hidden',!settings);
+  /* 只压一条 history 记录、不再把 #settings 写进 URL：
+     WebView 会保存上次的 URL，带 #settings 时下次冷启动会一进来就落到设置页
+     （用户反馈“打开直接进设置页、返回又退回桌面”的根因就在这里）。 */
+  if (settings && !skipHistory) { try { if (!history.state || !history.state.jwxtSettings) history.pushState({ jwxtSettings: 1 }, ''); } catch (e) {} }
+  document.getElementById('settingsSection').classList.toggle('hidden',!settings);
   document.body.classList.toggle('show-settings',settings);
   document.getElementById('main').inert=settings;
   document.getElementById('mainTopbar').inert=settings;
+  /* 设置磁贴：进了设置页就变成「首页」，点一下直接回课表，不再只能靠系统返回键 */
+  var _st=document.getElementById('settingsTile');
+  if(_st){var _tab=_st.querySelector('.fd-tab');if(_tab)_tab.textContent=settings?'首页':'设置';_st.setAttribute('aria-label',settings?'返回首页':'设置');}
+  if(settings){
+    /* 进设置前把展开的浮层全部收回，再按设置页重新排一遍：右侧磁贴保留、位置不重叠 */
+    Array.prototype.forEach.call(document.querySelectorAll('.edge-tile'),function(el){
+      el.classList.remove('open','panel-lift');
+      var c=el.querySelector('.card');if(c)c.style.display='';
+    });
+    layoutOpenFloats(true);
+  }
   document.querySelectorAll('#bottomNav .nav-item').forEach(function(n){n.classList.toggle('active',n.dataset.tab===which);n.setAttribute('aria-current',n.dataset.tab===which?'page':'false');});
   if(settings)refreshSettingsCache();else layoutOpenFloats();
+}
+/* 设置磁贴的唯一入口：在设置页里点它就是回首页 */
+function onSettingsTabTap() {
+  if (document.body.classList.contains('show-settings')) { showTab('main'); return; }
+  openSettingsTile();
 }
 // 底部导航：手指拖动玻璃层滑动，划过图标时图标折射扭曲，松手落定
 (function initNavDrag() {

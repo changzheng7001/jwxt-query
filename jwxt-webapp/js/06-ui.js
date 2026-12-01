@@ -544,6 +544,18 @@ setTimeout(function(){ document.body.classList.add('deco-ready'); }, 300);
 onTypeChange();
 try { refreshAccountUI(); } catch (e) {}
 initExperience();
+/* 磁贴搬出 #main：设置页会把 #main 设为 inert，磁贴留在里面就点不动了。
+   搬出来之后仍是 fixed 定位，视觉和布局不变，设置页里也还能点。 */
+(function hoistTiles(){
+  Array.prototype.forEach.call(
+    ['todaySection','querySection','browseNav','cacheInfoSection','siteSection','settingsTile'],
+    function(id){
+      var el=document.getElementById(id);
+      if(!el)return;
+      el.classList.add('edge-tile');
+      if(el.parentElement&&el.parentElement.id==='main')document.body.appendChild(el);
+    });
+})();
 (function () {
   var tile = document.getElementById('settingsTile');
   if (!tile) return;
@@ -551,6 +563,6 @@ initExperience();
   if (tab) tab.onclick = function (e) {
     e.stopPropagation();
     if (tile._justDragged) return;
-    openSettingsTile();
+    onSettingsTabTap();
   };
 })();

@@ -742,6 +742,14 @@ function init() {
     var _st = takeReturnState();
     if (!(_st && restoreReturnState(_st)) && window.__gotoSchedule) window.__gotoSchedule();
   } catch (e) {}
+  /* 冷启动兜底：WebView 若把上次的 #settings 带回来，直接清掉并落回课表，
+     不让用户一打开就卡在设置页 */
+  try {
+    if (location.hash === '#settings') history.replaceState({ view: 'result' }, '', location.pathname + location.search);
+  } catch (e) {}
+  try {
+    if (document.body.classList.contains('show-settings')) showTab('main', true);
+  } catch (e) {}
   document.body.classList.remove('booting');
 }
 
@@ -925,7 +933,17 @@ window.__gotoSchedule = function(opt) {
         bestWeek = m ? parseInt(m[1], 10) : 0;
       }
     }
-    if (!best) { S.queryType = 'self'; const qw0 = document.getElementById('queryWeek'); if (qw0) qw0.value = wantWeek ? String(wantWeek) : ''; const qwd = document.getElementById('queryWeekday'); if (qwd) qwd.value = ''; runQuery(); return; }
+    if (!best) {
+      S.queryType = 'self'; S.scheduleForm = 'grid';
+      const qw0 = document.getElementById('queryWeek'); if (qw0) qw0.value = wantWeek ? String(wantWeek) : String(currentWeek());
+      const qwd = document.getElementById('queryWeekday'); if (qwd) qwd.value = '';
+      /* 先把课表骨架画出来，页面立刻是「我的课表」（body.schedule-result 到位，横滑手势才接得上），
+         再去拉数据；否则首帧停在“查询中”，横滑是死的，要等一次手动切周才恢复 */
+      showView('result', true);
+      renderResult('self', { courses: [] });
+      runQuery();
+      return;
+    }
     S.queryType = 'self'; S.scheduleForm = (opt && opt.form) ? opt.form : 'grid';
     S.scheduleView = (opt && opt.view) ? opt.view : 'week';
     /* 形态（周/日）要跟着离开时的那一屏走，不能一律按周课表重画 */

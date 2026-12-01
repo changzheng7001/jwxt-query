@@ -237,6 +237,15 @@ html body .panel-floating.tile-once.open > .fd-tab{ display:flex!important; }
 .query-tile.tile-bounce{ animation:tileNudge .42s ease; }
 /* 设置页与首页磁贴保持一致：查询磁贴照常显示、同位置同顺序（V286） */
 body.show-settings .query-tile{ display:block !important; }
+/* 关掉的磁贴在设置页也必须真的消失：app.css 里 .show-settings .panel-floating{display:block!important}
+   的特异性压过 .panel-off，会让四个已关的面板磁贴堆在同一个位置变成"多出来的磁贴" */
+html body.show-settings .panel-floating.panel-off,
+html body.show-settings .query-tile.panel-off{ display:none !important; }
+/* 设置页左右等宽，不为磁贴额外让位 */
+/* 设置页左右等宽（18px，与设置页原始内边距一致），不为磁贴额外让位 */
+body.show-settings #settingsSection{ padding-left:18px !important; padding-right:18px !important; }
+/* 磁贴是浮在右边缘的一层，设置页里压暗一点、不吃掉正文宽度 */
+body.show-settings .panel-floating:not(.open){ opacity:.92; }
 
 .table-wrap{ overflow-x: auto; -webkit-overflow-scrolling: touch; }table{ width: 100%; border-collapse: collapse; font-size: 12px; }th{ text-align: left; padding: 8px 6px; background: var(--cream-2); border-bottom: 2px solid var(--green); font-family: var(--mono); font-size: 9px; letter-spacing: 0.1em; color: var(--green); white-space: nowrap; }td{ padding: 8px 6px; border-bottom: 1px solid var(--line); }tr:nth-child(even) td{ background: var(--row); }.failed{ color: var(--pink-deep); font-weight: 600; }/* GPA */
 .gpa-hero{ background: linear-gradient(135deg, var(--green-lite), var(--green-deep)); border-radius: 14px; padding: 20px; text-align: center; margin-bottom: 14px;
@@ -990,7 +999,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V286</span>
+    <span class="settings-version" id="appVNum">V287</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1059,7 +1068,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.4 · V286</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.5 · V287</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

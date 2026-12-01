@@ -383,8 +383,10 @@ function semesterLabel(sem) {
   return (m[3] === '1' ? m[1] : m[2]) + (m[3] === '1' ? '-秋季' : '-春季');
 }
 function fetchSemesterList(cb) {
+  /* v3：学期列表以「我的课表」页（xskb_list.do）的下拉为准——那里只有本人上过的学期，
+     和官网查询弹窗完全一致。v2 用的教学周历页含全校所有学期（11 个），口径不对，弃用。 */
   var cached = null;
-  try { cached = JSON.parse(localStorage.getItem('jwxt_semesters_v2') || 'null'); } catch (e) {}
+  try { cached = JSON.parse(localStorage.getItem('jwxt_semesters_v3') || 'null'); } catch (e) {}
   var fresh = cached && Array.isArray(cached.list) && cached.list.length && (Date.now() - (cached.t || 0) < 30 * 86400000);
   if (fresh) { cb(cached.list); return; }
   var fallback = function () {
@@ -397,16 +399,25 @@ function fetchSemesterList(cb) {
     cb(out);
   };
   if (!window.Android || !Android.httpRequest) { fallback(); return; }
-  try {
-    var html = Android.httpRequest('GET', BASE + '/jsxsd/jxzl/jxzl_query', '');
-    var list = parseSemesterOptions(html);
-    /* 只保留真实存在的学期：去掉比当前学年还晚的“未来学期” */
-    var curYear = parseInt(currentSemester().slice(0, 4), 10);
+  var curYear = parseInt(currentSemester().slice(0, 4), 10);
+  var save = function (list) {
     list = list.filter(function (x) { return parseInt(x.v.slice(0, 4), 10) <= curYear; });
-    if (!list.length) { fallback(); return; }
-    try { localStorage.setItem('jwxt_semesters_v2', JSON.stringify({ t: Date.now(), list: list })); } catch (e) {}
+    if (!list.length) return false;
+    try { localStorage.setItem('jwxt_semesters_v3', JSON.stringify({ t: Date.now(), list: list })); } catch (e) {}
     cb(list);
-  } catch (e) { fallback(); }
+    return true;
+  };
+  /* 首选「我的课表」页：下拉里就是官网弹窗那 5 个本人学期 */
+  try {
+    var html = Android.httpRequest('GET', BASE + '/jsxsd/xskb/xskb_list.do', '');
+    if (save(parseSemesterOptions(html))) return;
+  } catch (e) {}
+  /* 兜底才用教学周历页（含全校学期，仅在课表页抓不到时用） */
+  try {
+    var html2 = Android.httpRequest('GET', BASE + '/jsxsd/jxzl/jxzl_query', '');
+    if (save(parseSemesterOptions(html2))) return;
+  } catch (e) {}
+  fallback();
 }
 function parseSemesterOptions(html) {
   var out = [];

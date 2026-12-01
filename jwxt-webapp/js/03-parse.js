@@ -98,6 +98,17 @@ function parseTheorySchedule(html) {
   /* 跨大节的课在表格里会被切成两格（例如 [05-06节] + [07节]），解析后是两条记录，
      这里把同一门课里“首尾相接”的两段并回一条，避免 3 小节连上的课显示成 2 段 + 1 段。 */
   const mergedCourses = mergeAdjacentPeriods(out);
+  /* 同一门课、同一周、同一节次由两位教师合上（如警体课）：并成一门课，
+     教师取并集逐行展示，不再拆成两个课程格。不同周的分段授课仍保持独立（teacherPlan）。 */
+  var coMap = {}, coOut = [];
+  mergedCourses.forEach(function (c) {
+    var ck = [c.name, c.weekday, c.period, c.week].join('|');
+    var e = coMap[ck];
+    if (!e) { coMap[ck] = c; coOut.push(c); return; }
+    e.teacher = unionTeachers(e.teacher, c.teacher);
+    if (c.classroom && e.classroom !== c.classroom) e.classroom = joinUnique(e.classroom, c.classroom, '，');
+    if (c.classes && e.classes !== c.classes) e.classes = joinUnique(e.classes, c.classes, '，');
+  });
   /* 同一门课不同周由不同老师上：把同格同名课的其它周次整理成“分段授课”，
      详情弹窗里原本就有这块展示，换到“学期理论课表”后要在这里补回来。 */
   var plans = {};
@@ -109,7 +120,7 @@ function parseTheorySchedule(html) {
     var g = plans[[c.name, c.weekday, c.period].join('|')] || [];
     if (g.length > 1) c.teacherPlan = g;
   });
-  return { courses: mergedCourses, count: mergedCourses.length, source: 'theory' };
+  return { courses: coOut, count: coOut.length, source: 'theory' };
 }
 
 /* 教师字段带职称（“朱晓杰讲师（高校）”“李娜副教授”），只留姓名 */

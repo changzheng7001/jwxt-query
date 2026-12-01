@@ -21,7 +21,7 @@ const TYPES = [
   {v:'gpa', l:'绩点计算'}, {v:'progress', l:'学习进度'},
   {v:'exam', l:'考试安排'},
   {v:'electives', l:'选课结果'},
-  {v:'empty', l:'空闲'},
+  {v:'empty', l:'空闲教室'},
 ];
 const NEEDS_NAME = ['teacher','classroom','class','course','courselist'];
 const NEEDS_WEEK = ['teacher','classroom','self','class','course','empty'];
@@ -195,7 +195,7 @@ function buildTileSwitchRows() {
     row.className = 'set-row';
     var label = document.createElement('div');
     label.className = 'set-label';
-    label.textContent = d.l;
+    label.textContent = d.tab && d.tab !== d.l ? d.l + '（' + d.tab + '）' : d.l;
     var sw = document.createElement('button');
     sw.type = 'button';
     sw.className = 'switch';

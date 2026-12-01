@@ -425,9 +425,9 @@ function gridTeacher(c) {
   if (!t || t === '..') return '';
   var parts = t.split(/[,，、\s]+/).filter(Boolean);
   if (!parts.length) return '';
-  /* 同一周两名教师时直接标出两人；三人及以上才用「等」收尾 */
-  if (parts.length <= 2) return parts.join('、');
-  return parts.slice(0, 2).join('、') + '等';
+  /* 合上的课两名教师各占一行（.ct 是 pre-line）；三人及以上才用「等」收尾 */
+  if (parts.length <= 2) return parts.join('\n');
+  return parts.slice(0, 2).join('\n') + '等';
 }
 function formatGridCourseName(name) {
   var chars=Array.from(name||''),rows=[];for(var i=0;i<chars.length;i+=4)rows.push('<span>'+esc(chars.slice(i,i+4).join(''))+'</span>');return rows.join('');

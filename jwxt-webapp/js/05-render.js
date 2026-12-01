@@ -332,7 +332,7 @@ function renderResult(type, data) {
   // 统一更新顶栏标题
   var TYPE_NAMES = {self:'我的课表', teacher:'教师课表', classroom:'教室课表', class:'班级课表', course:'课程课表', courselist:'课程列表',
     score:'成绩查询', gpa:'绩点计算', progress:'学习进度', exam:'考试安排', profile:'学籍卡片',
-    elective:'选课轮次', electives:'选课结果', calendar:'教学周历', empty:'空教室'};
+    elective:'选课轮次', electives:'选课结果', calendar:'教学周历', empty:'空闲教室'};
   var tbT = document.getElementById('tbResultTitle');
   /* 顶栏标题只认查询类型：列表视图左右滑动会换天，写死“今天的课程”会名不副实 */
   if (tbT) tbT.textContent = TYPE_NAMES[type] || '查询结果';

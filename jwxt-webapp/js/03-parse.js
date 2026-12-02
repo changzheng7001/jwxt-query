@@ -429,6 +429,25 @@ function parseSchedule(html, type) {
   return {courses: merged, count: merged.length};
 }
 
+/* 同周同格双教师合上（警体课等）并成一門：教师并集逐行显示。
+   bySpan=true 时忽略周次串、只按 课名+星期+节次跨度 合并（用于按周过滤后的网格）。 */
+function coalesceCoTeachers(list, bySpan) {
+  var map = {}, out = [];
+  (list || []).forEach(function (c) {
+    if (!c || !c.name) { out.push(c); return; }
+    var span = bySpan ? courseSpan(c) : null;
+    var k = bySpan
+      ? [c.name, c.weekday, span ? span.s + '-' + span.e : (c.period || '')].join('|')
+      : [c.name, c.weekday, (c.period || c.periodLabel || ''), (c.week || '')].join('|');
+    var e = map[k];
+    if (!e) { map[k] = c; out.push(c); return; }
+    e.teacher = unionTeachers(e.teacher, c.teacher);
+    if (c.teacherAll) e.teacherAll = unionTeachers(e.teacherAll, c.teacherAll);
+    if (c.classroom && e.classroom !== c.classroom) e.classroom = joinUnique(e.classroom, c.classroom, '，');
+    if (c.classes && e.classes !== c.classes) e.classes = joinUnique(e.classes, c.classes, '，');
+  });
+  return out;
+}
 // 合并同一时段同名课程（不同周由不同老师上）：教师取并集、周次拼接、教室去重
 function unionTeachers(a, b) {
   var arr = [];

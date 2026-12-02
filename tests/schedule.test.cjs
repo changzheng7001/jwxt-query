@@ -35,7 +35,7 @@ function context() {
   });
   if (endAt < 0) endAt = html.length;
   const helpers=html.slice(html.indexOf('const SCHEDULE_COLORS'), endAt);
-  vm.runInContext(fn('cacheKey')+'\n'+fn('courseSpan')+'\n'+fn('esc')+'\n'+helpers+'\n'+fn('initWeekSwipe'),ctx);
+  vm.runInContext(fn('cacheKey')+'\n'+fn('courseSpan')+'\n'+fn('esc')+'\n'+fn('unionTeachers')+'\n'+fn('joinUnique')+'\n'+fn('coalesceCoTeachers')+'\n'+helpers+'\n'+fn('initWeekSwipe'),ctx);
   ctx.messages=[];ctx.scheduleTip=m=>ctx.messages.push(m);ctx.renderResult=(type,data)=>{ctx.rendered={type,data}};
   return {ctx,elements,handlers,cache};
 }

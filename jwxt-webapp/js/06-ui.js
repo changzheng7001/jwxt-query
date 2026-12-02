@@ -25,7 +25,7 @@ runQuery = async function (forceRefresh) {
 
 /* ===== 06-ui ===== 原 index.html 内联脚本第 3104-3580 行（顺序分片，逻辑未改） */
 function copyCourseInfo(all) {
-  var c = (S.lastCourses || [])[S.detailIdx];
+  var c = S.detailCourse || (S.lastCourses || [])[S.detailIdx];
   if (!c) return;
   var parts = [];
   if (c.name) parts.push(c.name);
@@ -459,9 +459,11 @@ function renderTodayScheduleList(data,w) {
 }
 function buildSchedulePane(data, w, preview, missing) {
   /* 只画这一周真正要上的课，否则 16-17 周、13-14 周的课会叠到别的周上 */
-  const courses = (data.courses || []).filter(function (c) {
+  let courses = (data.courses || []).filter(function (c) {
     return !c.week || weekInRange(c.week, w);
   });
+  /* 同格同课再并一次（周次串不同但都落在本周的双教师课），避免画成两格 */
+  courses = coalesceCoTeachers(courses, true);
   /* 网格点击的序号必须回指这份过滤后的数组，否则会串到别的课程 */
   S.gridCourses = courses;
   const monday = new Date(SEMESTER_START); monday.setDate(monday.getDate() + (w-1)*7);
@@ -504,6 +506,9 @@ function buildSchedulePane(data, w, preview, missing) {
   return h + '</div></div></div>';
 }
 function renderScheduleResult(type, data) {
+  /* 缓存可能是旧代码解析出的“同周双教师两条记录”，解析层合并够不到缓存，
+     这里在渲染前再并一次，保证格子/列表/详情都只看到一门课。 */
+  if (data && Array.isArray(data.courses)) data.courses = coalesceCoTeachers(data.courses);
   const courses = data.courses || []; S.lastCourses = courses;
   const w = scheduleWeek();
   document.getElementById('tbWeekText').textContent = '第 '+w+' 周';

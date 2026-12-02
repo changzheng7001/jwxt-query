@@ -955,6 +955,9 @@ function showCourseByIndex(idx, scope) {
   var c = list[idx];
   if (!c) return;
   S.detailIdx = idx;
+  /* 复制按钮直接读这个对象：网格下标来自按周过滤数组、列表下标来自全量数组，
+     共用一个下标去查另一份数组必然串位（复制全部复制到别的课就是这里）。 */
+  S.detailCourse = c;
   var h = '<div style="text-align:center; margin-bottom:14px;"><div style="font-size:20px; font-weight:700; color:var(--green); line-height:1.3;">'+esc(c.name||'')+'</div>';
   if (c.periodLabel) h += '<div class="mono" style="color:var(--pink-deep); margin-top:6px; font-size:12px; white-space:pre-line;">'+esc(c.periodLabel)+'</div>';
   h += '</div>';

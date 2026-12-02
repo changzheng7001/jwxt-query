@@ -385,9 +385,11 @@ function semesterLabel(sem) {
 function fetchSemesterList(cb) {
   /* v3：学期列表以「我的课表」页（xskb_list.do）的下拉为准——那里只有本人上过的学期，
      和官网查询弹窗完全一致。v2 用的教学周历页含全校所有学期（11 个），口径不对，弃用。 */
+  /* v4：只信任「我的课表」页(xskb)抓到的列表。之前 v3 可能把周历页的全校 11 项
+     缓存进去并锁定 30 天，导致明明改了源仍显示 11。带 src 标记，非 xskb 一律重抓。 */
   var cached = null;
-  try { cached = JSON.parse(localStorage.getItem('jwxt_semesters_v3') || 'null'); } catch (e) {}
-  var fresh = cached && Array.isArray(cached.list) && cached.list.length && (Date.now() - (cached.t || 0) < 30 * 86400000);
+  try { cached = JSON.parse(localStorage.getItem('jwxt_semesters_v4') || 'null'); } catch (e) {}
+  var fresh = cached && cached.src === 'xskb' && Array.isArray(cached.list) && cached.list.length && (Date.now() - (cached.t || 0) < 30 * 86400000);
   if (fresh) { cb(cached.list); return; }
   var fallback = function () {
     var out = [], y0 = parseInt(currentSemester().slice(0, 4), 10);
@@ -400,22 +402,23 @@ function fetchSemesterList(cb) {
   };
   if (!window.Android || !Android.httpRequest) { fallback(); return; }
   var curYear = parseInt(currentSemester().slice(0, 4), 10);
-  var save = function (list) {
-    list = list.filter(function (x) { return parseInt(x.v.slice(0, 4), 10) <= curYear; });
-    if (!list.length) return false;
-    try { localStorage.setItem('jwxt_semesters_v3', JSON.stringify({ t: Date.now(), list: list })); } catch (e) {}
-    cb(list);
-    return true;
+  var clean = function (list) {
+    return list.filter(function (x) { return parseInt(x.v.slice(0, 4), 10) <= curYear; });
   };
-  /* 首选「我的课表」页：下拉里就是官网弹窗那 5 个本人学期 */
+  /* 首选「我的课表」页：下拉里就是官网弹窗那 5 个本人学期；只有它写缓存 */
   try {
     var html = Android.httpRequest('GET', BASE + '/jsxsd/xskb/xskb_list.do', '');
-    if (save(parseSemesterOptions(html))) return;
+    var mine = clean(parseSemesterOptions(html));
+    if (mine.length) {
+      try { localStorage.setItem('jwxt_semesters_v4', JSON.stringify({ t: Date.now(), src: 'xskb', list: mine })); } catch (e) {}
+      cb(mine); return;
+    }
   } catch (e) {}
-  /* 兜底才用教学周历页（含全校学期，仅在课表页抓不到时用） */
+  /* 兜底才用教学周历页（全校学期）；不写缓存，下次开面板仍会重试 xskb */
   try {
     var html2 = Android.httpRequest('GET', BASE + '/jsxsd/jxzl/jxzl_query', '');
-    if (save(parseSemesterOptions(html2))) return;
+    var all = clean(parseSemesterOptions(html2));
+    if (all.length) { cb(all); return; }
   } catch (e) {}
   fallback();
 }

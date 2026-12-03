@@ -314,7 +314,21 @@ function showEmptyDetail(building, dayIdx, slotIdx) {
   var modal = document.getElementById('emptyModal');
   if (modal) { modal.firstElementChild.innerHTML = body; modal.style.display = 'block'; }
 }
+/* 渲染兜底：任何一步抛错都要留下可读的内容和可操作的重试入口。
+   以前 throw 会停在中途——body 已经带上 in-result/schedule-result，
+   #resultContent 还是空的，屏幕就变成一整片米色 + 右边缘磁贴，没有任何自救路径。 */
 function renderResult(type, data) {
+  try { return renderResultImpl(type, data); }
+  catch (e) {
+    try { console.error('[render] failed', e); } catch (_) {}
+    var el0 = document.getElementById('resultContent');
+    if (el0) el0.innerHTML = '<div class="empty-text">课表渲染出错，已兜底显示<br>'
+      + '<span style="font-size:12px;opacity:.7">' + esc(String((e && e.message) || e)) + '</span>'
+      + '<br><br><button onclick="runQuery(true)" style="padding:11px 18px;border-radius:10px;border:1px solid currentColor;background:transparent;color:inherit;font-size:14px;">重新加载</button></div>';
+    try { if (typeof scheduleTip === 'function') scheduleTip('渲染出错，已回到可用状态，可点「重新加载」'); } catch (_) {}
+  }
+}
+function renderResultImpl(type, data) {
   const el = document.getElementById('resultContent');
   S.lastType = type;
   try { localStorage.setItem('jwxt_queryType', type); } catch (e) {} S.lastData = data;
@@ -551,6 +565,10 @@ function renderResult(type, data) {
     renderCourseList(data);
   } else {
     renderScheduleResult(type, data);
+  }
+  /* 走到这里还是一片空白，说明某个分支静默没画出内容：补一张最小空态 */
+  if (el && !el.innerHTML.trim()) {
+    el.innerHTML = '<div class="empty-text">暂无数据<br><br>点右上刷新重试</div>';
   }
 }
 

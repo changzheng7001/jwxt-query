@@ -317,7 +317,11 @@ html[data-theme="dark"] .panel-floating.is-dragging{ background:rgba(24,28,22,.6
   background:linear-gradient(115deg,rgba(255,255,255,.16),transparent 34%,rgba(255,255,255,.10) 74%,transparent);
 }.bottomnav .nav-item.refract{ color: var(--green-deep); }.bottomnav .nav-item.refract svg{ filter: none; }html[data-theme="dark"] .bottomnav .glass-slide{ background:linear-gradient(145deg,rgba(245,252,230,.34),rgba(222,238,203,.18) 48%,rgba(255,255,255,.22)); border-color:rgba(255,255,255,.58); box-shadow:0 5px 18px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.70),inset 0 -1px 0 rgba(255,255,255,.18); }html[data-theme="dark"] .bottomnav .nav-item.refract{ color: #eaf5c8; }html[data-theme="dark"] .bottomnav .nav-item.refract svg{ filter: none; }html[data-style="classic"] .bottomnav .glass-slide{ background: rgba(232,220,196,0.95); box-shadow: 0 2px 14px rgba(0,0,0,0.12), inset 0 0 3px rgba(255,255,255,0.6); border-color: rgba(207,190,158,0.9); -webkit-backdrop-filter: none; backdrop-filter: none; filter: none; }html[data-style="classic"] .bottomnav .glass-slide::before,html[data-style="classic"] .bottomnav .glass-slide::after{ display: none; }html[data-style="classic"] .bottomnav .nav-item.refract{ color: var(--green); transform: none; z-index: 3; }main{ padding-bottom: calc(104px + var(--sab, 0px)); }
 @media (max-width:420px) {main{ padding-left:18px; padding-right:18px; } }/* ==== 设置面板 ==== */
-body.booting main,body.booting #bottomNav{ visibility:hidden; }
+body/* 首帧只藏底部导航，正文绝不用 visibility 藏起来：
+   以前 body.booting main{visibility:hidden}，一旦后面任何一步启动失败没执行到
+   classList.remove('booting')，屏幕就永远只剩右边缘磁贴、正文全空，且没有任何自救入口。
+   现在首帧靠入场遮罩（z-index:9999 不透明）盖住，正文始终在 DOM 里可见。 */
+body.booting #bottomNav{ visibility:hidden; }
 .cl-head{ font-size:12px; color:var(--ink-light); padding:10px 2px; }
 .cl-item{ padding:11px 13px; margin-bottom:9px; border-radius:14px; background:var(--glass-2); border:1px solid var(--glass-border); }
 .cl-name{ font-size:14px; font-weight:650; color:var(--ink); margin-bottom:3px; }
@@ -824,6 +828,33 @@ window.__JSLOG = [];
   </div>
 </div>
 
+<script>
+/* 启动看门狗：不依赖任何外部 js，外部脚本挂了也能保证遮罩撤场、正文解锁。
+   任何一步启动异常，最多 2.8s 后用户看到的是可操作的界面，而不是一张空背景。 */
+(function(){
+  function unstick(){
+    try{
+      var s=document.getElementById('appSplash');
+      if(s&&s.parentNode)s.parentNode.removeChild(s);
+      if(document.body)document.body.classList.remove('booting');
+    }catch(e){}
+  }
+  /* 正文也没画出来（外部 js 全挂）：至少给一张能点的卡，别留纯色背景 */
+  function contentCheck(){
+    try{
+      var rc=document.getElementById('resultContent');
+      if(!rc||rc.textContent.trim())return;
+      if(document.body.classList.contains('show-settings'))return;
+      if(document.body.classList.contains('booting'))return;
+      rc.innerHTML='<div class="empty-text">首屏没能加载完成<br><span style="font-size:12px;opacity:.7">可能是资源加载中断</span><br><br><button onclick="location.reload()" style="padding:11px 18px;border-radius:10px;border:1px solid currentColor;background:transparent;color:inherit;font-size:14px;">重新加载</button></div>';
+    }catch(e){}
+  }
+  setTimeout(function(){ unstick(); contentCheck(); },2800);
+  setTimeout(function(){ unstick(); },6000);
+  try{ window.addEventListener('load',function(){ setTimeout(unstick,1200); setTimeout(contentCheck,2200); }); }catch(e){}
+})();
+</script>
+
 <!-- 液态玻璃折射滤镜：玻璃边缘弯曲背景（feDisplacementMap），Chromium/Android WebView 支持 -->
 <svg width="0" height="0" style="position:absolute;" aria-hidden="true" focusable="false">
   <defs>
@@ -1022,7 +1053,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V293</span>
+    <span class="settings-version" id="appVNum">V294</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1091,7 +1122,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.11 · V293</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.12 · V294</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

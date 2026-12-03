@@ -2,7 +2,7 @@
 
 中央司法警官学院教务系统查询工具，WebView 包装的 Android 应用。
 
-> 当前版本 **v0.10.11（构建序号 V293）** · 文档更新 2026-12-03 · [最新 Release](https://github.com/changzheng7001/jwxt-query/releases)
+> 当前版本 **v0.10.12（构建序号 V294）** · 文档更新 2026-12-03 · [最新 Release](https://github.com/changzheng7001/jwxt-query/releases)
 >
 > 仓库只保留一份网页源（`jwxt-webapp/`），打包工程里的 assets 是构建时由脚本生成的副本，不入库。
 
@@ -261,10 +261,10 @@ cd cicp-jwxt-android && ./gradlew assembleRelease
 
 ## 版本
 
-当前版本：**v0.10.11（构建序号 V293）**，2026-12-03 更新
+当前版本：**v0.10.12（构建序号 V294）**，2026-12-03 更新
 
 - 对外展示用 `V序号`（设置页右上角），源码同步写 `vX.Y.Z · Vxxx`
-- 安装包 `versionName` 随构建递增（当前 `0.10.11`），`versionCode` 固定 `1000`，新老构建可互相覆盖安装，方便回退验证
+- 安装包 `versionName` 随构建递增（当前 `0.10.12`），`versionCode` 固定 `1000`，新老构建可互相覆盖安装，方便回退验证
 - 最新构建在 [Releases](https://github.com/changzheng7001/jwxt-query/releases) 页面，APK 作为 Release 附件分发，不进 git
 
 ## 开发说明

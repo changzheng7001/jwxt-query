@@ -549,12 +549,14 @@ function bootStep(name, fn) {
     window.__bootFailed.push(name);
   }
 }
-bootStep('init', init);
+/* reveal 必须先于 init：init 里任何一步抛错/卡住，正文也必须已经解锁，
+   不能让「遮罩没撤」和「正文没画」同时发生，那种状态用户完全无法自救。 */
 bootStep('reveal', function () {
-  /* 首帧异常时也能揭开遮罩 */
+  document.body.classList.remove('booting');
   requestAnimationFrame(function(){ requestAnimationFrame(function(){ document.body.classList.remove('booting'); }); });
   setTimeout(function(){ document.body.classList.remove('booting'); }, 500);
 });
+bootStep('init', init);
 bootStep('splash', function () { if (window.dismissSplash) window.dismissSplash(); });
 /* init 失败说明首屏还没搭起来：再试一次（很多时候是某个 DOM 尚未就绪的瞬时问题），
    仍然失败才降到提示。这一层是“进不去课表页”的最后一道防线。 */
@@ -586,6 +588,20 @@ bootStep('settingsTile', function () {
     onSettingsTabTap();
   };
 });
+/* 首屏自救：init 或首次查询中途挂了，结果区会是空的（只剩右边缘磁贴）。
+   2.2s 后仍是空的，就主动重画一份空课表并给出提示，绝不把白屏留给用户。 */
+setTimeout(function () {
+  try {
+    if (document.body.classList.contains('show-settings')) return;
+    var rc = document.getElementById('resultContent');
+    if (rc && rc.textContent.trim()) return;
+    if (typeof window.__gotoSchedule === 'function') { window.__gotoSchedule(); return; }
+    if (typeof renderResult === 'function') {
+      renderResult('self', { courses: [], week: (typeof currentWeek === 'function' ? currentWeek() : 1), emptyWeek: true });
+    }
+  } catch (e) {}
+}, 2200);
+
 /* 底部那张 80 帧动图放到首帧之后挂，避免和首屏渲染抢 CPU */
 setTimeout(function(){ document.body.classList.add('deco-ready'); }, 300);
 

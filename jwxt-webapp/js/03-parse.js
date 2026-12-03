@@ -299,8 +299,10 @@ function parseSchedule(html, type) {
     if (isTeacherLine(t)) return true;
     if (TEACHER_SET && TEACHER_SET.has(t)) return true;
     if (!/^[\u4e00-\u9fa5·]{2,4}$/.test(t)) return false;
-    /* 2~4 字且首字是常见姓氏才当教师，避免把「刑法」「宪法」这类短课程名吃掉 */
-    return SUR_ALL.indexOf(t.charAt(0)) >= 0;
+    /* 首字是常见姓氏只是弱信号，不能单独定教师：
+       「经济法」的「经」就在百家姓里，会整门课被当成教师、教师名反过来被当成课程名。
+       姓氏兜底交给调用点的位置判断（后一行是周次/教室/班级才算教师）。 */
+    return false;
   }
 
   for (let ri = start; ri < rows.length; ri++) {
@@ -333,11 +335,12 @@ function parseSchedule(html, type) {
           if (!c.classroom && looksRoom(L)) { c.classroom = L; continue; }
           if (!c.classes && looksClass(L)) { c.classes = L; continue; }
           if (!c.teacher && looksTeacher(L)) { c.teacher = normTeachers(L); continue; }
-          /* 姓氏表覆盖不到的教师名（肖/闫/代…）靠位置判断：
-             已取到课程名、且后面紧跟周次/教室/班级的行，短中文行就是教师 */
-          if (!c.teacher && nameParts.length && /^[\u4e00-\u9fa5·]{2,4}$/.test(L)) {
+          /* 2~4 字的中文行靠位置判断是不是教师：后一行是周次/教室/班级，
+             或本块已经有课程名（肖/闫/代这类姓氏表覆盖不到的教师名）。
+             位置条件必不可少——否则「经济法」这种首字恰是姓氏的课程名会被当教师。 */
+          if (!c.teacher && /^[\u4e00-\u9fa5·]{2,4}$/.test(L)) {
             var nx = lines.slice(li + 1).find(function (x) { return !!x; });
-            if (!nx || looksWeek(nx) || looksRoom(nx) || looksClass(nx)) {
+            if (nameParts.length || !nx || looksWeek(nx) || looksRoom(nx) || looksClass(nx)) {
               c.teacher = normTeachers(L); continue;
             }
           }
@@ -373,8 +376,9 @@ function parseSchedule(html, type) {
   const seenK = new Set();
   for (const c of courses) {
     if (c.name && c.classroom && c.name === c.classroom) continue;
-    /* 去重键带上教师/班级/教室：同名课程同节次不同班级是合法并存条目 */
-    const k = c.weekday + '|' + (c.period || c.periodLabel || '') + '|' + c.name + '|' + (c.teacher || '') + '|' + (c.classes || '') + '|' + (c.classroom || '');
+    /* 去重键带上周次：教务把一个格子拆成多段周次（如「(16-17周)」+「(6-15周)」），
+       两段内容除周次外完全相同，以前的键会把后一段当重复丢掉，导致该课在大部分周次里消失 */
+    const k = c.weekday + '|' + (c.period || c.periodLabel || '') + '|' + c.name + '|' + (c.teacher || '') + '|' + (c.classes || '') + '|' + (c.classroom || '') + '|' + (c.week || '');
     if (seenK.has(k)) continue;
     seenK.add(k); uniq.push(c);
   }
@@ -437,8 +441,8 @@ function coalesceCoTeachers(list, bySpan) {
     if (!c || !c.name) { out.push(c); return; }
     var span = bySpan ? courseSpan(c) : null;
     var k = bySpan
-      ? [c.name, c.weekday, span ? span.s + '-' + span.e : (c.period || '')].join('|')
-      : [c.name, c.weekday, (c.period || c.periodLabel || ''), (c.week || '')].join('|');
+      ? [c.name, c.weekday, span ? span.s + '-' + span.e : (c.period || ''), (c.classes || ''), (c.classroom || '')].join('|')
+      : [c.name, c.weekday, (c.period || c.periodLabel || ''), (c.week || ''), (c.classes || ''), (c.classroom || '')].join('|');
     var e = map[k];
     if (!e) { map[k] = c; out.push(c); return; }
     e.teacher = unionTeachers(e.teacher, c.teacher);
@@ -474,11 +478,13 @@ function joinUnique(a, b, sep) {
 }
 function mergeSameCourse(list, type) {
   var map = {}, out = [];
-  /* 班级课表会把多个班的同名课混在一起；键里带上班级，才能一格多班各自可见 */
-  var splitByClass = (type === 'class');
+  /* 班级课表会把多个班的同名课混在一起；键里带上班级，才能一格多班各自可见。
+     教室/教师/课程课表同理：不同教室、不同班的同名课是并存条目，
+     键里不带它们会把 3-405 的课并进 3-205、把别的班的周次拼进来 */
+  var splitByClass = (type === 'class' || type === 'classroom' || type === 'teacher' || type === 'course');
   (list || []).forEach(function(c){
     var k = c.weekday + '|' + (c.period || c.periodLabel || '') + '|' + c.name
-          + (splitByClass ? '|' + (c.classes || '') : '');
+          + (splitByClass ? '|' + (c.classes || '') + '|' + (c.classroom || '') : '');
     var e = map[k];
     if (!e) { map[k] = c; out.push(c); return; }
     e.teacherAll = unionTeachers(e.teacherAll, c.teacher);

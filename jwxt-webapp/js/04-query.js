@@ -15,10 +15,10 @@ function parseKcBlocks(html) {
   }
   return out;
 }
-function userClass() {
+async function userClass() {
   try { var v = localStorage.getItem('jwxt_class'); if (v) return v; } catch (e) {}
   try {
-    var h = httpGet('/jsxsd/grxx/xsxx');
+    var h = await netGet('/jsxsd/grxx/xsxx');
     var m = String(h).match(/班级\s*[：:]\s*([^\s<|]{2,20})/);
     if (m) { try { localStorage.setItem('jwxt_class', m[1]); } catch (e) {} return m[1]; }
   } catch (e) {}
@@ -31,7 +31,7 @@ function teacherCacheSet(m) {
   try { localStorage.setItem('jwxt_tfull3', JSON.stringify(m || {})); } catch (e) {}
 }
 // 补全「教师：杜丙立,..」这类被服务器截断的名字：最多 4 门，结果长期缓存
-function completeTruncatedTeachers(res, html, sem) {
+async function completeTruncatedTeachers(res, html, sem) {
   try {
     var str = typeof html === 'string' ? html : '';
     var re = /<span[^>]*class='box'[^>]*>\s*<p>([^<]*)<\/p>\s*<p>教师[：:]([^<]*)<\/p>[\s\S]{0,900}?<div class='item-box'\s*>\s*<p>([^<]*)<\/p>/g;
@@ -43,16 +43,17 @@ function completeTruncatedTeachers(res, html, sem) {
     }
     if (!need.length) return;
     var cache = teacherCacheGet(), dirty = false, budget = 4, cls = '';
-    need.forEach(function (nm) {
+    for (var ni = 0; ni < need.length; ni++) {
+      var nm = need[ni];
       var k = (sem || '') + '|' + nm;
       var old = cache[k];
-      if (old && typeof old === 'object' && old.plan && old.plan.length) return;
-      if (budget <= 0) return;
+      if (old && typeof old === 'object' && old.plan && old.plan.length) continue;
+      if (budget <= 0) continue;
       budget--;
       try {
-        if (!cls) cls = userClass();
+        if (!cls) cls = await userClass();
         var body = 'xnxqh=' + sem + '&kbjcmsid=' + KBJCMSID + '&skyx=&zzdKcSX=&kcid=&kcmc=' + encodeURIComponent(nm) + '&zc1=1&zc2=20&jc1=&jc2=';
-        var h2 = httpPost('/jsxsd/kbcx/kbxx_kc_ifr', body);
+        var h2 = await netPost('/jsxsd/kbcx/kbxx_kc_ifr', body);
         var blocks = parseKcBlocks(typeof h2 === 'string' ? h2 : '');
         var mine = blocks.filter(function (b) { return cls && b.cls.indexOf(cls) >= 0; });
         var pick = mine.length ? mine : blocks;
@@ -65,7 +66,7 @@ function completeTruncatedTeachers(res, html, sem) {
         });
         if (names.length) { cache[k] = { all: names.join('、'), plan: plan }; dirty = true; }
       } catch (e) {}
-    });
+    }
     if (dirty) teacherCacheSet(cache);
     (res && res.courses || []).forEach(function (c) {
       var rec = cache[(sem || '') + '|' + c.name];
@@ -104,20 +105,20 @@ async function doQuery(type, params) {
   const sem = params.semester || selectedSemester();
   // 解析课表前确保全校教师名单已就绪，教师名拆分才有精确依据
   if (type === 'self' || type === 'teacher' || type === 'classroom' || type === 'class' || type === 'course' || type === 'courselist') {
-    try { ensureTeacherSet(); } catch (e) {}
+    try { await ensureTeacherSet(); } catch (e) {}
   }
   switch(type) {
     case 'self': {
       /* 数据源统一改为「学期理论课表」：任意学期都能取到全量表，
          不再依赖上一份按周接口（它对非当前学期返回空表）。 */
-      const html = httpGet('/jsxsd/xskb/xskb_list.do?xnxq01id=' + encodeURIComponent(sem));
+      const html = await netGet('/jsxsd/xskb/xskb_list.do?xnxq01id=' + encodeURIComponent(sem));
       var res = parseTheorySchedule(html);
       if (res.error) {
         /* 兜底：理论课表取不到时退回按周的旧接口，至少当前学期还能看 */
         const rq = weekMonday(params.week || '1');
-        const h2 = httpGet('/jsxsd/framework/mainV_index_loadkb.htmlx?rq=' + rq + '&sjmsValue=' + KBJCMSID + '&xnxqid=' + sem + '&xswk=false');
+        const h2 = await netGet('/jsxsd/framework/mainV_index_loadkb.htmlx?rq=' + rq + '&sjmsValue=' + KBJCMSID + '&xnxqid=' + sem + '&xswk=false');
         var r2 = parseSelfSchedule(h2, params.weekday, params.week);
-        try { completeTruncatedTeachers(r2, h2, sem); } catch (e) {}
+        try { await completeTruncatedTeachers(r2, h2, sem); } catch (e) {}
         return r2;
       }
       res.semester = sem;
@@ -129,15 +130,18 @@ async function doQuery(type, params) {
        现在一次拿全学期，切周只在本地按 c.week 过滤，不再逐周下载。 */
     case 'teacher': {
       const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&jszc=&skjsid=&skjs='+encodeURIComponent(params.name||'')+'&zc1=1&zc2=20&jc1=&jc2=';
-      return markFullSemester(parseSchedule(httpPost('/jsxsd/kbcx/kbxx_teacher_ifr', body), 'teacher'), sem, params.week);
+      const th = await netPost('/jsxsd/kbcx/kbxx_teacher_ifr', body);
+      return markFullSemester(parseSchedule(th, 'teacher'), sem, params.week);
     }
     case 'classroom': {
       const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&xqid=1&jzwid=&jxlvalue=&skjsid=&skjs='+encodeURIComponent(params.name||'')+'&jsid=&zc1=1&zc2=20&jc1=&jc2=';
-      return markFullSemester(parseSchedule(httpPost('/jsxsd/kbcx/kbxx_classroom_ifr', body), 'classroom'), sem, params.week);
+      const rh = await netPost('/jsxsd/kbcx/kbxx_classroom_ifr', body);
+      return markFullSemester(parseSchedule(rh, 'classroom'), sem, params.week);
     }
     case 'class': {
       const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&sknj=&skzy=&skbjid=&skbj='+encodeURIComponent(params.name||'')+'&zc1=1&zc2=20&jc1=&jc2=';
-      const res = parseSchedule(httpPost('/jsxsd/kbcx/kbxx_xzb_ifr', body), 'class');
+      const xh = await netPost('/jsxsd/kbcx/kbxx_xzb_ifr', body);
+      const res = parseSchedule(xh, 'class');
       /* skbj 是前缀匹配：输入「2026级」会返回多个班，同格会叠几十门课。
          这里按所选班级名再精筛一次，命中才替换，避免把真实数据过滤没 */
       const q = String(params.name || '').trim();
@@ -150,31 +154,35 @@ async function doQuery(type, params) {
     }
     case 'courselist': {
       const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&zzdKcSX=&kcid=&kcmc='+encodeURIComponent(params.name||'')+'&zc1=1&zc2=20&jc1=&jc2=';
-      return parseSchedule(httpPost('/jsxsd/kbcx/kbxx_kc_ifr', body), 'course');
+      const ch = await netPost('/jsxsd/kbcx/kbxx_kc_ifr', body);
+      return parseSchedule(ch, 'course');
     }
     case 'course': {
       const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&zzdKcSX=&kcid=&kcmc='+encodeURIComponent(params.name||'')+'&zc1=1&zc2=20&jc1=&jc2=';
-      return markFullSemester(parseSchedule(httpPost('/jsxsd/kbcx/kbxx_kc_ifr', body), 'course'), sem, params.week);
+      const ch2 = await netPost('/jsxsd/kbcx/kbxx_kc_ifr', body);
+      return markFullSemester(parseSchedule(ch2, 'course'), sem, params.week);
     }
     case 'score': {
       const body = 'kksj='+(params.semester||'')+'&kcxz=&kcsx=&kcmc='+encodeURIComponent(params.name||'')+'&xsfs=max&zylx=0&pageIndex=1';
-      return parseScore(httpPost('/jsxsd/kscj/cjcx_list', body));
+      const sh = await netPost('/jsxsd/kscj/cjcx_list', body);
+      return parseScore(sh);
     }
     case 'gpa': {
       const body = 'kksj=&kcxz=&kcsx=&kcmc=&xsfs=max&zylx=0&pageIndex=1';
-      return calcGPA(parseScore(httpPost('/jsxsd/kscj/cjcx_list', body)));
+      const gh = await netPost('/jsxsd/kscj/cjcx_list', body);
+      return calcGPA(parseScore(gh));
     }
     case 'progress': {
       // 学习进度 - 两步查询（对齐 Python 脚本）
       // 第一步：获取 ndzydm
-      var idxHtml = httpGet('/jsxsd/xxwcqk/xxwcqk_idxOntx.do');
+      var idxHtml = await netGet('/jsxsd/xxwcqk/xxwcqk_idxOntx.do');
       var idxDoc = parseHTML(idxHtml);
       var ndzydmInput = idxDoc.querySelector('input[name="ndzydm"]');
       var ndzydm = ndzydmInput ? ndzydmInput.getAttribute('value') : '';
       var debug = 'ndzydm: ' + ndzydm + '<br>';
       if (!ndzydm) return {error: '未找到培养方案ID', debug: debug + 'idx页长度: ' + idxHtml.length, raw: idxHtml.substring(0, 1000), rows: []};
       // 第二步：查询进度
-      var html = httpGet('/jsxsd/xxwcqk/xxwcqkOnkctx.do?ndzydm=' + encodeURIComponent(ndzydm));
+      var html = await netGet('/jsxsd/xxwcqk/xxwcqkOnkctx.do?ndzydm=' + encodeURIComponent(ndzydm));
       var doc = parseHTML(html);
       debug += '返回长度: ' + html.length + ' 字符<br>表格数: ' + doc.querySelectorAll('table').length;
       // 找包含"课程体系"和"要求学分"的表格
@@ -214,7 +222,7 @@ async function doQuery(type, params) {
       return {rows: data, count: data.length, debug: debug};
     }
     case 'exam': {
-      const html = httpPost('/jsxsd/xsks/xsksap_list', 'kksj='+(params.semester||'')+'&pageIndex=1');
+      const html = await netPost('/jsxsd/xsks/xsksap_list', 'kksj='+(params.semester||'')+'&pageIndex=1');
       const doc = parseHTML(html);
       const table = firstTable(doc);
       if (!table) return {exams: [], error: '未找到考试安排'};
@@ -233,7 +241,7 @@ async function doQuery(type, params) {
     }
     case 'profile': {
       // 学籍卡片 - 两种解析方式结合
-      var html = httpGet('/jsxsd/grxx/xsxx');
+      var html = await netGet('/jsxsd/grxx/xsxx');
       var doc = parseHTML(html);
       var info = {};
       var allTds = [];
@@ -277,7 +285,7 @@ async function doQuery(type, params) {
       var semVal = params.semester || '';
       var postData = 'pageIndex=1&pageSize=500';
       if (semVal) postData += '&xnxqid=' + encodeURIComponent(semVal);
-      var html = httpPost('/jsxsd/xkgl/loadXsxkjgList', postData);
+      var html = await netPost('/jsxsd/xkgl/loadXsxkjgList', postData);
       var doc = parseHTML(html);
       var debug = '返回长度: ' + html.length + ' 字符<br>表格数: ' + doc.querySelectorAll('table').length;
       // 找第一个表格
@@ -305,7 +313,7 @@ async function doQuery(type, params) {
       const sem = params.semester || currentSemester();
       const wk = params.week || currentWeek();
       const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&xqid=1&jzwid=&jxlvalue=&skjsid=&skjs=&jsid=&zc1='+wk+'&zc2='+wk+'&jc1=&jc2=';
-      const html = httpPost('/jsxsd/kbcx/kbxx_classroom_ifr', body);
+      const html = await netPost('/jsxsd/kbcx/kbxx_classroom_ifr', body);
       const matrix = parseEmptyMatrix(html);
       if (matrix.error) return {error: matrix.error};
       // 教室全集：优先用缓存的全校教室名单

@@ -102,16 +102,16 @@ async function openBrowse(type, forceRefresh) {
     let data;
     if (type === 'teacher') {
       const body = 'xnxqh='+selectedSemester()+'&kbjcmsid='+KBJCMSID+'&skyx=&jszc=&skjsid=&skjs=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
-      data = parseList(httpPost('/jsxsd/kbcx/kbxx_teacher_ifr', body), 'teacher');
+      data = parseList(await netPost('/jsxsd/kbcx/kbxx_teacher_ifr', body), 'teacher');
     } else if (type === 'class') {
       const body = 'xnxqh='+selectedSemester()+'&kbjcmsid='+KBJCMSID+'&skyx=&sknj=&skzy=&skbjid=&skbj=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
-      data = parseList(httpPost('/jsxsd/kbcx/kbxx_xzb_ifr', body), 'class');
+      data = parseList(await netPost('/jsxsd/kbcx/kbxx_xzb_ifr', body), 'class');
     } else if (type === 'course') {
       const body = 'xnxqh='+selectedSemester()+'&kbjcmsid='+KBJCMSID+'&skyx=&zzdKcSX=&kcid=&kcmc=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
-      data = parseList(httpPost('/jsxsd/kbcx/kbxx_kc_ifr', body), 'course');
+      data = parseList(await netPost('/jsxsd/kbcx/kbxx_kc_ifr', body), 'course');
     } else {
       const body = 'xnxqh='+selectedSemester()+'&kbjcmsid='+KBJCMSID+'&skyx=&xqid=1&jzwid=&jxlvalue=&skjsid=&skjs=&jsid=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
-      data = parseList(httpPost('/jsxsd/kbcx/kbxx_classroom_ifr', body), 'classroom');
+      data = parseList(await netPost('/jsxsd/kbcx/kbxx_classroom_ifr', body), 'classroom');
     }
     // 只在实际解析到内容时才写入缓存，避免把空/失败结果污染缓存
     const list = data && (data.teachers || data.classes || data.classrooms || data.courses);

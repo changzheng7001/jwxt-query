@@ -901,7 +901,7 @@ function syncOpenModeUI() {
   if (a) a.classList.toggle('on', m === 'inapp');
   if (b) b.classList.toggle('on', m === 'browser');
 }
-function openOfficialPage() {
+async function openOfficialPage() {
   var url = officialUrl();
   var mode = openMode();
   if (mode === 'browser') {
@@ -915,7 +915,8 @@ function openOfficialPage() {
   if (logged) {
     try {
       if (window.Android && Android.httpRequest) {
-        var probe = Android.httpRequest('GET', url, '');
+        var probe = '';
+        try { probe = await netFetch('GET', url, ''); } catch (e) {}
         if (typeof probe === 'string' && probe.length > 0 && looksLikeLoginPage(probe)) {
           logged = false;
           S.loggedIn = false;

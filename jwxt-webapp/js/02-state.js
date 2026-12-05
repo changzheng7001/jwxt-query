@@ -143,6 +143,49 @@ function refreshSettingsCache() {
   var summary=document.getElementById('settingsCacheSummary');if(summary)summary.innerHTML=renderCacheInventory(info);
 }
 
+/* ============ 网络层 ============
+ * 同步接口 Android.httpRequest 会让 WebView 主线程卡在请求上（页面假死、动画掉帧、
+ * 点击没反应）。查询一律走 requestAsync：原生在后台线程跑，完成后回调
+ * __netDone(id, err, data)。原生侧没有 requestAsync 时（旧包/浏览器预览）
+ * 退回同步接口，行为与以前一致。 */
+var _NET_SEQ = 0, _NET_WAIT = Object.create(null), _NET_TIMEOUT = 30000;
+
+window.__netDone = function (id, err, data) {
+  var w = _NET_WAIT[id];
+  if (!w) return;
+  delete _NET_WAIT[id];
+  try { clearTimeout(w.timer); } catch (e) {}
+  if (err) w.reject(new Error(err)); else w.resolve(data);
+};
+
+function netFetch(method, p, body) {
+  var url = /^https?:/i.test(p) ? p : BASE + p;
+  if (!window.Android || !Android.httpRequest) return Promise.reject(new Error('当前环境不支持教务系统网络请求'));
+  if (Android.requestAsync) {
+    return new Promise(function (resolve, reject) {
+      var id = 'n' + (++_NET_SEQ);
+      var timer = setTimeout(function () {
+        if (_NET_WAIT[id]) { delete _NET_WAIT[id]; reject(new Error('网络请求超时')); }
+      }, _NET_TIMEOUT);
+      _NET_WAIT[id] = { resolve: resolve, reject: reject, timer: timer };
+      try { Android.requestAsync(id, method, url, body || ''); }
+      catch (e) { delete _NET_WAIT[id]; clearTimeout(timer); reject(e); }
+    }).then(function (d) {
+      if (typeof d !== 'string') throw new Error('教务系统返回了无效响应');
+      return d;
+    });
+  }
+  return new Promise(function (resolve, reject) {
+    var result = Android.httpRequest(method, url, body || '');
+    if (typeof result !== 'string') { reject(new Error('教务系统返回了无效响应')); return; }
+    if (result.indexOf('ERROR:') === 0) { reject(new Error(result.substring(6) || '网络请求失败')); return; }
+    resolve(result);
+  });
+}
+function netGet(p) { return netFetch('GET', p, ''); }
+function netPost(p, body) { return netFetch('POST', p, body); }
+
+/* 旧同步接口，只留给还没迁到 async 的冷路径；新代码不要用 */
 function checkedHttpRequest(method, p, body) {
   if (!window.Android || !Android.httpRequest) throw new Error('当前环境不支持教务系统网络请求');
   var result = Android.httpRequest(method, BASE + p, body || '');
@@ -171,11 +214,11 @@ async function doLogin(accIn, pwdIn) {
   const acc = String(accIn || '').trim();
   const pwd = String(pwdIn || '');
   if (!acc || !pwd) throw new Error('请输入学号和密码');
-  const data = httpGet('/Logon.do?method=logon&flag=sess');
+  const data = await netGet('/Logon.do?method=logon&flag=sess');
   if (data.indexOf('#') < 0) throw new Error('获取密钥失败');
   const parts = data.trim().split('#');
   const enc = encodePwd(acc, pwd, parts[0], parts[1]);
-  const html = httpPost('/Logon.do?method=logon',
+  const html = await netPost('/Logon.do?method=logon',
     'userAccount=' + encodeURIComponent(acc) + '&userPassword=&encoded=' + encodeURIComponent(enc));
   if (typeof html === 'string' && html.indexOf('ERROR:') !== 0 && html.length > 0 && !looksLikeLoginPage(html)) {
     S.loggedIn = true;
@@ -438,21 +481,27 @@ function fetchSemesterList(cb) {
     return list.filter(function (x) { return parseInt(x.v.slice(0, 4), 10) <= curYear; });
   };
   /* 首选「我的课表」页：下拉里就是官网弹窗那 5 个本人学期；只有它写缓存 */
-  try {
-    var html = Android.httpRequest('GET', BASE + '/jsxsd/xskb/xskb_list.do', '');
+  netGet('/jsxsd/xskb/xskb_list.do').then(function (html) {
     var mine = clean(parseSemesterOptions(html));
     if (mine.length) {
       try { localStorage.setItem('jwxt_semesters_v4', JSON.stringify({ t: Date.now(), src: 'xskb', list: mine })); } catch (e) {}
-      cb(mine); return;
+      cb(mine);
+      return true;
     }
-  } catch (e) {}
-  /* 兜底才用教学周历页（全校学期）；不写缓存，下次开面板仍会重试 xskb */
-  try {
-    var html2 = Android.httpRequest('GET', BASE + '/jsxsd/jxzl/jxzl_query', '');
-    var all = clean(parseSemesterOptions(html2));
-    if (all.length) { cb(all); return; }
-  } catch (e) {}
-  fallback();
+    return false;
+  }).catch(function () {
+    return false;
+  }).then(function (done) {
+    if (done) return null;
+    /* 兜底才用教学周历页（全校学期）；不写缓存，下次开面板仍会重试 xskb */
+    return netGet('/jsxsd/jxzl/jxzl_query').then(function (html2) {
+      var all = clean(parseSemesterOptions(html2));
+      if (all.length) { cb(all); return true; }
+      return false;
+    }).catch(function () { return false; });
+  }).then(function (done2) {
+    if (done2 !== true) fallback();
+  });
 }
 function parseSemesterOptions(html) {
   var out = [];
@@ -476,9 +525,7 @@ function ensureSemesterCal(sem, cb) {
     if (savedSemesterStart(sem)) { done(); return; }
   } catch (e) {}
   if (!window.Android || !Android.httpRequest) { done(); return; }
-  var html;
-  try { html = Android.httpRequest('GET', BASE + '/jsxsd/jxzl/jxzl_query?xnxq01id=' + encodeURIComponent(sem), ''); }
-  catch (e) { done(); return; }
+  netGet('/jsxsd/jxzl/jxzl_query?xnxq01id=' + encodeURIComponent(sem)).then(function (html) {
   try {
     var doc = new DOMParser().parseFromString(html, 'text/html');
     /* 服务端可能无视 xnxq01id 直接回当前学期的周历：先核对页面上的“已选学期”，
@@ -516,6 +563,7 @@ function ensureSemesterCal(sem, cb) {
     }
   } catch (e) {}
   done();
+  }).catch(function () { done(); });
 }
 function currentSemester() {
   var now = new Date(), y = now.getMonth() >= 7 ? now.getFullYear() : now.getFullYear() - 1;

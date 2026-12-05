@@ -22,6 +22,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import org.json.JSONObject;
+
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -39,6 +41,11 @@ public class MainActivity extends Activity {
 
     private StringBuilder cookieStore = new StringBuilder();
     private WebView webView;
+    /** 网络请求线程池：查询不再占用 WebView 主线程 */
+    private static final java.util.concurrent.ExecutorService NET_POOL =
+            java.util.concurrent.Executors.newFixedThreadPool(3);
+    /** cookieStore 会被后台线程读改，短临界区加锁（不能把整个请求包进去） */
+    private final Object cookieLock = new Object();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -115,6 +122,15 @@ public class MainActivity extends Activity {
         }
     }
 
+    @Override
+    protected void onDestroy() {
+        try {
+            NET_POOL.shutdownNow();
+        } catch (Throwable ignored) {
+        }
+        super.onDestroy();
+    }
+
     private void dispatchSystemTheme() {
         if (webView != null) {
             webView.evaluateJavascript("window.onSystemThemeChanged&&window.onSystemThemeChanged()", null);
@@ -128,14 +144,20 @@ public class MainActivity extends Activity {
     public void restoreCookies() {
         String c = getSharedPreferences("jwxt", MODE_PRIVATE).getString("cookies", "");
         if (c != null && !c.isEmpty()) {
-            cookieStore = new StringBuilder(c);
+            synchronized (cookieLock) {
+                cookieStore = new StringBuilder(c);
+            }
         }
     }
 
     public void saveCookies() {
-        if (cookieStore != null && cookieStore.length() > 0) {
+        String ck;
+        synchronized (cookieLock) {
+            ck = cookieStore == null ? "" : cookieStore.toString();
+        }
+        if (!ck.isEmpty()) {
             getSharedPreferences("jwxt", MODE_PRIVATE).edit()
-                    .putString("cookies", cookieStore.toString()).apply();
+                    .putString("cookies", ck).apply();
         }
     }
 
@@ -162,6 +184,47 @@ public class MainActivity extends Activity {
             }
         }
 
+        /**
+         * 异步版 httpRequest：请求在后台线程跑，完成后回 UI 线程调
+         * window.__netDone(id, err, data)。同步那版会让整个 WebView 主线程
+         * 卡在请求上（页面假死、动画掉帧），查询一律走这个。
+         * err 为空串表示成功。
+         */
+        @JavascriptInterface
+        public void requestAsync(final String id, final String method, final String url, final String body) {
+            NET_POOL.execute(new Runnable() {
+                @Override
+                public void run() {
+                    String data = "";
+                    String err = "";
+                    try {
+                        data = followRequest(method, url, body, 0);
+                        if (data != null && data.startsWith("ERROR:")) {
+                            err = data.substring(6);
+                            data = "";
+                        }
+                    } catch (Throwable t) {
+                        err = t.getMessage() == null ? t.toString() : t.getMessage();
+                        data = "";
+                    }
+                    final String fData = data == null ? "" : data;
+                    final String fErr = err == null ? "" : err;
+                    final String js = "window.__netDone&&window.__netDone("
+                            + JSONObject.quote(id) + "," + JSONObject.quote(fErr) + ","
+                            + JSONObject.quote(fData) + ")";
+                    webView.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                webView.evaluateJavascript(js, null);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    });
+                }
+            });
+        }
+
         /** 手动跟随重定向（最多 5 跳），解析 Set-Cookie 存入 cookieStore。 */
         private String followRequest(String method, String urlStr, String body, int depth) throws Exception {
             if (depth > 5) return "ERROR: too many redirects";
@@ -176,8 +239,12 @@ public class MainActivity extends Activity {
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(15000);
             c.setReadTimeout(15000);
-            if (cookieStore.length() > 0) {
-                c.setRequestProperty("Cookie", cookieStore.toString());
+            String ck;
+            synchronized (cookieLock) {
+                ck = cookieStore.toString();
+            }
+            if (!ck.isEmpty()) {
+                c.setRequestProperty("Cookie", ck);
             }
             if ("POST".equals(method)) {
                 c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
@@ -230,6 +297,7 @@ public class MainActivity extends Activity {
 
         /** 同名 Cookie 覆盖，其余保留。 */
         private void addCookie(String name, String value) {
+            synchronized (cookieLock) {
             String[] parts = cookieStore.toString().split("; ");
             StringBuilder sb = new StringBuilder();
             for (String p : parts) {
@@ -244,6 +312,7 @@ public class MainActivity extends Activity {
             if (sb.length() > 0) sb.append("; ");
             sb.append(name).append("=").append(value);
             cookieStore = new StringBuilder(sb.toString());
+            }
             saveCookies();
         }
 
@@ -306,7 +375,9 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void clearSession() {
-            cookieStore = new StringBuilder();
+            synchronized (cookieLock) {
+                cookieStore = new StringBuilder();
+            }
             getSharedPreferences("jwxt", MODE_PRIVATE).edit().remove("cookies").apply();
         }
 

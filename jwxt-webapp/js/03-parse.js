@@ -191,7 +191,7 @@ function loadTeacherSetFromCache() {
 }
 
 // 解析课表前调用：确保教师名单就绪。已就绪/未登录/正在拉取时直接返回，不阻塞已有流程
-function ensureTeacherSet() {
+async function ensureTeacherSet() {
   if (TEACHER_SET) return TEACHER_SET;
   if (loadTeacherSetFromCache()) return TEACHER_SET;
   if (!S.loggedIn || _teacherSetLoading) return null;
@@ -200,7 +200,7 @@ function ensureTeacherSet() {
     // 空参枚举：教师名留空 + 周次 1~总周数，可一次拿到全校教师课表，表格首列即教师名
     var body = 'xnxqh=' + selectedSemester() + '&kbjcmsid=' + KBJCMSID +
       '&skyx=&jszc=&skjsid=&skjs=&zc1=1&zc2=' + semesterWeekCount() + '&jc1=&jc2=';
-    var data = parseList(httpPost('/jsxsd/kbcx/kbxx_teacher_ifr', body), 'teacher');
+    var data = parseList(await netPost('/jsxsd/kbcx/kbxx_teacher_ifr', body), 'teacher');
     var list = data && data.teachers;
     if (list && list.length) {
       TEACHER_SET = new Set(list);

@@ -135,7 +135,9 @@ function testNotify() {
   } catch(e) { alert('通知异常: ' + e.message); }
 }
 function openRepo() { try { if (window.Android && Android.openBrowser) Android.openBrowser('https://github.com/changzheng7001/jwxt-query'); } catch(e) {} }
+/* 兼容旧调用名：一律走同一个刷新出口，避免两处显示不同源 */
 function refreshSettingsCache() {
+  if (typeof refreshCacheList === 'function') { refreshCacheList(); return; }
   const c = document.getElementById('cacheCount2');
   if (!c) return;
   var info=cacheInventory(localStorage,activeAccountScope());

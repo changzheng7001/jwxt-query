@@ -214,7 +214,27 @@ async function ensureTeacherSet() {
 }
 
 // ============ 课表解析 ============
+/* 大页面解析要 700~1300ms，整段同步跑会把点击和滑动全堵死。
+   每处理若干行就让出一次主线程，UI 事件得以插空处理。 */
+function yieldToUI() { return new Promise(function (r) { setTimeout(r, 0); }); }
+
+/* 解析器内部有跨行共享的临时状态，切片让出主线程后别的定时任务可能重入解析，
+   把行缓冲搅乱（表现为教师/教室行被当成课名）。这里串行化：同一时刻只跑一个解析。 */
+var _PARSE_CHAIN = Promise.resolve();
+function parseExclusive(fn) {
+  var run = _PARSE_CHAIN.then(fn, fn);
+  _PARSE_CHAIN = run.then(function () {}, function () {});
+  return run;
+}
+
 function parseSchedule(html, type) {
+  return parseExclusive(function () { return parseScheduleInner(html, type); });
+}
+
+async function parseScheduleInner(html, type) {
+  /* DOMParser 解 2MB 页面要 700ms 且无法切片：先让出一次，
+     让加载动画画出来、排队的点击先处理掉，再进这段长活。 */
+  await yieldToUI();
   const doc = parseHTML(html);
   const table = firstTable(doc);
   if (!table) return {courses: [], error: '未找到课表'};
@@ -320,6 +340,7 @@ function parseSchedule(html, type) {
   }
 
   for (let ri = start; ri < rows.length; ri++) {
+    if ((ri - start) % 40 === 39) await yieldToUI();
     const cells = rows[ri].querySelectorAll('td');
     if (!cells.length) continue;
     const rowName = txtOf(cells[0]);

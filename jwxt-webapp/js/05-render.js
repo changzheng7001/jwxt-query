@@ -64,10 +64,17 @@ function checkCacheStatus() {
   }
 }
 
+/* 缓存显示的唯一出口：一次快照同时写磁贴面板、设置页明细、设置页份数。
+   以前 refreshCacheList 只写前两处、refreshSettingsCache 只写后两处，
+   两条路径时机不同，磁贴展开的内容就会和设置页对不上。 */
 function refreshCacheList() {
-  var el=document.getElementById('cacheList');if(!el)return;
-  var info=cacheInventory(localStorage,activeAccountScope());el.innerHTML=renderCacheInventory(info,{collapsed:true});
-  var settings=document.getElementById('settingsCacheSummary');if(settings)settings.innerHTML=renderCacheInventory(info);
+  var info=cacheInventory(localStorage,activeAccountScope());
+  var el=document.getElementById('cacheList');
+  if(el)el.innerHTML=renderCacheInventory(info,{collapsed:true});
+  var settings=document.getElementById('settingsCacheSummary');
+  if(settings)settings.innerHTML=renderCacheInventory(info);
+  var count=document.getElementById('cacheCount2');
+  if(count)count.textContent=info.total+' 份';
 }
 
 function clearAllCache() {

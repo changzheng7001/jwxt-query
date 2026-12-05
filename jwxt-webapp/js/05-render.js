@@ -987,7 +987,7 @@ function showCourseByIndex(idx, scope) {
   // 解析节次信息
   var sp = courseSpan(c);
   var fields = [
-    ['教师', c.teacherAll || c.teacher],
+    ['教师', teacherWithTitle(c)],
     ['教室', c.classroom],
     ['班级', c.classes],
     ['周次', c.week],

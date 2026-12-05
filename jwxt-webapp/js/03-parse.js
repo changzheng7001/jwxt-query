@@ -57,7 +57,7 @@ function parseTheorySchedule(html) {
             continue;
           }
           if (!cur) continue;
-          if (title === '教师') cur.teacher = cleanTeacherName(val);
+          if (title === '教师') { cur.teacher = cleanTeacherName(val); cur.teacherTitle = teacherTitle(val); }
           else if (title.indexOf('周次') >= 0) {
             const wm = val.match(/^([^\[\]]*?)\(\s*周\s*\)/);
             cur.week = wm ? wm[1].trim() : val;
@@ -157,6 +157,20 @@ function cleanTeacherName(v) {
   t = t.replace(/(副教授|讲师|教授|助教|高级实验师|实验师|研究员|高级工程师|工程师)$/, '');
   t = t.replace(/(未知|待定|暂无)/g, '');
   return t;
+}
+/* 从「李娜副教授」「朱晓杰讲师（高校）」里取出职称。教务系统教师字段本就带职称，
+   以前 cleanTeacherName 直接剥掉丢了，这里单独留存供界面显示。 */
+function teacherTitle(v) {
+  var t = String(v || '').replace(/\s+/g, '').replace(/[（(](高校|外聘|兼职|聘用|校内|校外)[)）]$/, '');
+  var m = t.match(/(副教授|讲师|教授|助教|高级实验师|实验师|研究员|高级工程师|工程师)$/);
+  return m ? m[1] : '';
+}
+/* 教师名+职称展示文本：有职称缀在后面（李娜·副教授），没有就只返回名字 */
+function teacherWithTitle(c) {
+  var name = (c && (c.teacherAll || c.teacher)) || '';
+  var title = c && c.teacherTitle;
+  if (title && name && name.indexOf(title) < 0) return name + '·' + title;
+  return name;
 }
 function firstTable(doc) { return doc.querySelector('table'); }
 function esc(s) { return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -318,6 +332,12 @@ function parseSchedule(html, type) {
       for (var bi = 0; bi < blocks.length; bi++) {
         var lines = [];
         blocks[bi].forEach(function (L) {
+          /* 周次黏在教师行尾（「任莉桃 (1-17周)」）：整行既不匹配教师也不匹配周次，
+             会把首行课名顶进教师位造成串台。先把周次后缀拆成独立行。 */
+          var mw = String(L).match(/^(.{1,24}?)\s*[（(]([\d,，、\-—~～至\s]+周)[)）]$/);
+          if (mw && /^[\u4e00-\u9fa5·、]+$/.test(mw[1].trim())) {
+            lines.push(mw[1].trim()); lines.push('(' + mw[2].trim() + ')'); return;
+          }
           /* 有些块的课程名和班级挤在同一行（「改革开放史 涉外法治班24」），先拆开 */
           var m = String(L).match(/^(.{2,}?)\s+((?:\S{2,}?)(?:班|级|队)\s*\d{0,6})$/);
           if (m) { lines.push(m[1].trim()); lines.push(m[2].trim()); }
@@ -338,9 +358,9 @@ function parseSchedule(html, type) {
           /* 2~4 字的中文行靠位置判断是不是教师：后一行是周次/教室/班级，
              或本块已经有课程名（肖/闫/代这类姓氏表覆盖不到的教师名）。
              位置条件必不可少——否则「经济法」这种首字恰是姓氏的课程名会被当教师。 */
-          if (!c.teacher && /^[\u4e00-\u9fa5·]{2,4}$/.test(L)) {
+          if (!c.teacher && nameParts.length && /^[\u4e00-\u9fa5·]{2,4}$/.test(L)) {
             var nx = lines.slice(li + 1).find(function (x) { return !!x; });
-            if (nameParts.length || !nx || looksWeek(nx) || looksRoom(nx) || looksClass(nx)) {
+            if (!nx || looksWeek(nx) || looksRoom(nx) || looksClass(nx)) {
               c.teacher = normTeachers(L); continue;
             }
           }

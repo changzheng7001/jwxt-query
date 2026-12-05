@@ -719,6 +719,7 @@ function init() {
   syncOpenModeUI();
   const nsw = document.getElementById('notifySwitch');
   if (nsw) nsw.classList.toggle('on', (localStorage.getItem('jwxt_notify_on') || '1') !== '0');
+  try { syncRememberPwdUI(); } catch (e) {}
   /* 设置页的缓存清单改为“打开设置时才算”（showTab('settings') 已经会算），
      否则每次开机都要把全部离线缓存 JSON 解析一遍，缓存越多启动越慢 */
   showTab('main');

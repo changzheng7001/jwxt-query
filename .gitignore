@@ -48,3 +48,8 @@ apk-source/original/
 # 本地凭证与运行缓存（不要提交）
 skills/cicp-free-room/scripts/credentials.json
 .rooms_cache.html
+
+# 依赖与测试样本（fixtures 含真实师生姓名/成绩，禁止入库）
+node_modules/
+package-lock.json
+tests/fixtures/

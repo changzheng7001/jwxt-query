@@ -181,7 +181,7 @@ async function doLogin(accIn, pwdIn) {
     S.loggedIn = true;
     refreshAccountUI();
     // 只存账号方便下次回填，绝不保存明文密码；会话由原生 CookieManager 保持
-    localStorage.setItem('jwxt_creds', JSON.stringify({account: acc}));
+    localStorage.setItem('jwxt_creds', JSON.stringify(rememberPwdOn() ? {account: acc, password: pwd} : {account: acc}));
     localStorage.setItem('jwxt_login', '1');
     localStorage.setItem('jwxt_active_account', accountScope(acc));
     /* 查询时因登录失效被弹登录：登录成功后自动重跑那次查询 */
@@ -265,10 +265,42 @@ function hasNativeLogin() {
    有系统登录框就走它；浏览器预览没有原生能力，给一句提示。 */
 function showLogin() {
   if (typeof S !== 'undefined' && S.loggedIn) { return; }
+  /* 开了「记住密码」且本机存有密码：先静默重登，成功就不打扰用户；
+     失败（密码改了/断网）再退回系统框。专治登录态频繁失效。 */
+  var sc = readSavedCreds();
+  if (rememberPwdOn() && sc.account && sc.password) {
+    doLogin(sc.account, sc.password).then(function () {
+      try { refreshAccountUI(); } catch (e) {}
+    }).catch(function () { nativeLoginFallback(); });
+    return;
+  }
+  nativeLoginFallback();
+}
+function nativeLoginFallback() {
   if (hasNativeLogin()) {
     try { Android.showNativeLogin(); return; } catch (e) {}
   }
   try { alert('当前环境没有系统登录框，请在手机上打开本应用登录。'); } catch (e) {}
+}
+/* 「记住密码」开关：默认关。开启后密码明文存本机（用户知情自选），关闭即删。 */
+function rememberPwdOn() {
+  try { return localStorage.getItem('jwxt_remember_pwd') === '1'; } catch (e) { return false; }
+}
+function readSavedCreds() {
+  try { return JSON.parse(localStorage.getItem('jwxt_creds') || '{}') || {}; } catch (e) { return {}; }
+}
+function toggleRememberPwd() {
+  var on = !rememberPwdOn();
+  try { localStorage.setItem('jwxt_remember_pwd', on ? '1' : '0'); } catch (e) {}
+  if (!on) {
+    var sc = readSavedCreds();
+    try { localStorage.setItem('jwxt_creds', JSON.stringify({account: sc.account || ''})); } catch (e) {}
+  }
+  syncRememberPwdUI();
+}
+function syncRememberPwdUI() {
+  var sw = document.getElementById('rememberPwdSwitch');
+  if (sw) sw.classList.toggle('on', rememberPwdOn());
 }
 
 /* 旧接口保留为空实现：页面级登录卡已删除，调用处不会因此报错 */

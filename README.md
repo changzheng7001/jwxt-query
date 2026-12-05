@@ -78,8 +78,9 @@
 │       ├── java/com/cicp/jwxt/   # 原生层：MainActivity / InAppOpen / CookieWebClient
 │       ├── res/                  # 布局 / 样式 / 图标
 │       └── assets/               # 生成物，不入库（脚本从 jwxt-webapp 复制）
-├── apk-source/                    # 反编译打包源（smali + java，apktool 用）
+├── apk-source/                    # 已冻结的历史打包源（smali），只作对照与应急回退，见 DEPRECATED.md
 │   └── assets/                    # 生成物，不入库（同上）
+├── scripts/build-release.sh       # 一条命令出 release 包（Gradle 路线）
 ├── scripts/sync-web-assets.sh     # 把网页源复制进两处 assets
 ├── tests/                         # node 逻辑回归（17 项，不依赖真实样本）
 ├── tools/                         # 无头浏览器回归与质检脚本（需要本地 tests/fixtures）
@@ -99,59 +100,55 @@
 ## 维护与代码链说明
 
 - **网页源只有一份**：改界面只动 `jwxt-webapp/`（`index.html`、`js/*.js`、`ui/`、`schedule-assets/`、`jwxt-mobile.html`）。
-- **打包前跑一条命令**：
+- **出包跑一条命令**：
 
   ```bash
-  bash scripts/sync-web-assets.sh
+  bash scripts/build-release.sh          # 缺省输出到 dist/
   ```
 
-  它会把网页源复制进 `apk-source/assets/` 与 `cicp-jwxt-android/app/src/main/assets/`，并清掉旧文件。这两处是**生成物**，已加入 `.gitignore`，不要手工改、也不要提交。
-- **Android 原生改动**：标准工程改 `cicp-jwxt-android/`；反编译打包改 `apk-source/`，并保持 Java/Smali 行为一致。`apk-source/java/` 不参与打包，改完必须重跑 `javac → d8 → baksmali` 回填 `smali_classes2/`。
-- **版本号约定**：设置页版本标识写 `V序号`，同时改 `index.html` 的 `vX.Y.Z · Vxxx` 与 `apk-source/apktool.yml` 的 `versionName`；`versionCode` 固定 `1000`，保证任意版本可互相覆盖安装、出问题能立刻回退。
+  它先调 `scripts/sync-web-assets.sh` 把网页源复制进打包 assets（生成物，已 `.gitignore`），再跑 Gradle `assembleRelease`。
+- **Android 原生改动只有一处**：`cicp-jwxt-android/app/src/main/java/com/cicp/jwxt/`。`apk-source/` 已冻结（见其 `DEPRECATED.md`），不要再在那里改 Java 或手改 smali 出正式包——历史上 `NativeLogin` 只写 smali、Java 没跟上，两套源码漂移了几个月。
+- **版本号约定**：设置页版本标识写 `V序号`（`index.html` 的 `appVNum`），同时改 `cicp-jwxt-android/app/build.gradle` 的 `versionName`；`versionCode` 固定 `1000`，保证任意版本可互相覆盖安装、出问题能立刻回退。
 - **视觉改前先 grep `ui/app.css`**：历史上多次「改了 `index.html` 却不生效」都是这里残留的 `!important` 覆盖造成的。
 
 ## 如何构建
 
-### 方式一：apktool 快速打包（日常迭代，无需 Android SDK）
-
-仓库不存放二进制，先准备打包工具：
+### 唯一路线：Gradle release（一条命令）
 
 ```bash
-mkdir -p .buildtools
-# 从 https://github.com/changzheng7001/jwxt-query/releases/tag/buildtools 下载两个 jar
-curl -L -o .buildtools/apktool.jar \
-  https://github.com/changzheng7001/jwxt-query/releases/download/buildtools/apktool.jar
-curl -L -o .buildtools/uber-apk-signer.jar \
-  https://github.com/changzheng7001/jwxt-query/releases/download/buildtools/uber-apk-signer.jar
+bash scripts/build-release.sh
 ```
 
-然后同步网页并打包：
+需要 JDK 17、Android SDK（compileSdk 34 / build-tools 35.0.0）、Gradle 8.9；release 签名读 `cicp-jwxt-android/signing.properties`（含口令，已 `.gitignore`，本机自建）。
+
+```properties
+storeFile=/绝对路径/huish798-release.jks
+storePassword=***
+keyAlias=huish798
+keyPassword=***
+```
+
+环境变量按需覆盖：`JAVA_HOME` / `ANDROID_HOME` / `GRADLE_BIN`。若 Gradle 下载依赖报 `PKIX path building failed`，说明 JDK 不信任环境证书，需合并系统 CA 后由 `GRADLE_OPTS` 指向该 JKS。
+
+产物校验：
 
 ```bash
-bash scripts/sync-web-assets.sh                       # 必须：生成两处 assets
-java -jar .buildtools/apktool.jar b apk-source -o /tmp/out.apk
-java -jar .buildtools/uber-apk-signer.jar --apks /tmp/out.apk \
-  --ks <你的 keystore>.jks --ksAlias <alias> --ksPass <pass> --ksKeyPass <pass> --out /tmp/signed
-# 产物：/tmp/signed/out-aligned-signed.apk
+aapt dump badging dist/*.apk | head -1        # 版本号应与包内 appVNum 一致
+apksigner verify --print-certs dist/*.apk     # 证书 SHA-256 应为 9803d130…60f00b
 ```
 
-校验：
+### 应急回退：apktool 打 smali 包（仅 Gradle 环境不可用时）
 
-```bash
-aapt dump badging /tmp/signed/*-aligned-signed.apk | head -1   # 版本号是否与包内 appVNum 一致
-apksigner verify --print-certs /tmp/signed/*-aligned-signed.apk   # 签名证书 SHA-256
-```
-
-`apktool.yml` 的 `versionCode` 固定 1000，不要改。
-
-### 方式二：标准 Android Studio 工程
-
-在装有 Android Studio 的机器上先同步再构建（assets 是生成物，不跑同步脚本会缺页面）：
+`apk-source/` 里是 V296 时刻的 smali 快照，能原样打出与线上一致的包：
 
 ```bash
 bash scripts/sync-web-assets.sh
-cd cicp-jwxt-android && ./gradlew assembleRelease
+java -jar .buildtools/apktool.jar b apk-source -o /tmp/out.apk
+java -jar .buildtools/uber-apk-signer.jar --apks /tmp/out.apk \
+  --ks <keystore>.jks --ksAlias huish798 --ksPass <pass> --ksKeyPass <pass> --out /tmp/signed
 ```
+
+`apktool.yml` 的 `versionCode` 固定 1000，不要改。此路线的产物只用于救急，不作日常迭代。
 
 ## 使用
 

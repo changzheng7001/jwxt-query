@@ -53,3 +53,6 @@ skills/cicp-free-room/scripts/credentials.json
 node_modules/
 package-lock.json
 tests/fixtures/
+cicp-jwxt-android/signing.properties
+cicp-jwxt-android/.gradle/
+cicp-jwxt-android/app/build/

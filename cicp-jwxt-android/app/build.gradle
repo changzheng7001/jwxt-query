@@ -2,22 +2,46 @@ plugins {
     id 'com.android.application'
 }
 
+//  release 签名：从 signing.properties 读取（该文件含口令，已 gitignore，不入库）
+def signingPropsFile = rootProject.file('signing.properties')
+def hasSigning = signingPropsFile.exists()
+def signingProps = new Properties()
+if (hasSigning) {
+    signingPropsFile.withInputStream { signingProps.load(it) }
+}
+
 android {
     namespace 'com.cicp.jwxt'
     compileSdk 34
 
     defaultConfig {
         applicationId "com.cicp.jwxt"
-        minSdk 21
+        minSdk 24
         targetSdk 35
-        versionCode 99
-        versionName "0.9.8"
+        versionCode 1000
+        versionName "0.10.14"
+    }
+
+    signingConfigs {
+        if (hasSigning) {
+            release {
+                storeFile file(signingProps['storeFile'])
+                storePassword signingProps['storePassword']
+                keyAlias signingProps['keyAlias']
+                keyPassword signingProps['keyPassword']
+                v1SigningEnabled false
+                v2SigningEnabled true
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasSigning) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 

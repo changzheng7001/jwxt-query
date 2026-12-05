@@ -168,8 +168,15 @@ function netFetch(method, p, body) {
         if (_NET_WAIT[id]) { delete _NET_WAIT[id]; reject(new Error('网络请求超时')); }
       }, _NET_TIMEOUT);
       _NET_WAIT[id] = { resolve: resolve, reject: reject, timer: timer };
-      try { Android.requestAsync(id, method, url, body || ''); }
-      catch (e) { delete _NET_WAIT[id]; clearTimeout(timer); reject(e); }
+      try {
+        Android.requestAsync(id, method, url, body || '');
+      } catch (e) {
+        /* 原生异步通道不可用（旧包 / Java 侧异常）：当次退回同步接口，保证能查到数据 */
+        delete _NET_WAIT[id];
+        clearTimeout(timer);
+        try { resolve(Android.httpRequest(method, url, body || '')); }
+        catch (e2) { reject(e2); }
+      }
     }).then(function (d) {
       if (typeof d !== 'string') throw new Error('教务系统返回了无效响应');
       return d;

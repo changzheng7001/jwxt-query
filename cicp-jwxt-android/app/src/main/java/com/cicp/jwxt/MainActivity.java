@@ -41,9 +41,26 @@ public class MainActivity extends Activity {
 
     private StringBuilder cookieStore = new StringBuilder();
     private WebView webView;
-    /** 网络请求线程池：查询不再占用 WebView 主线程 */
-    private static final java.util.concurrent.ExecutorService NET_POOL =
-            java.util.concurrent.Executors.newFixedThreadPool(3);
+    /**
+     * 网络请求线程池：查询不再占用 WebView 主线程。
+     * 不用 static：Activity 销毁后静态池若被 shutdown，之后所有请求都会
+     * RejectedExecutionException（表现为 JS 报 "Java exception was raised"）。
+     */
+    private java.util.concurrent.ExecutorService netPool;
+
+    private synchronized java.util.concurrent.ExecutorService netPool() {
+        if (netPool == null || netPool.isShutdown()) {
+            netPool = java.util.concurrent.Executors.newFixedThreadPool(3, new java.util.concurrent.ThreadFactory() {
+                @Override
+                public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r, "jwxt-net");
+                    t.setDaemon(true);
+                    return t;
+                }
+            });
+        }
+        return netPool;
+    }
     /** cookieStore 会被后台线程读改，短临界区加锁（不能把整个请求包进去） */
     private final Object cookieLock = new Object();
 
@@ -125,7 +142,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         try {
-            NET_POOL.shutdownNow();
+            synchronized (this) {
+                if (netPool != null) netPool.shutdownNow();
+                netPool = null;
+            }
         } catch (Throwable ignored) {
         }
         super.onDestroy();
@@ -192,7 +212,15 @@ public class MainActivity extends Activity {
          */
         @JavascriptInterface
         public void requestAsync(final String id, final String method, final String url, final String body) {
-            NET_POOL.execute(new Runnable() {
+            try {
+                startAsync(id, method, url, body);
+            } catch (Throwable t) {
+                reportAsync(id, "异步通道不可用：" + (t.getMessage() == null ? t.toString() : t.getMessage()));
+            }
+        }
+
+        private void startAsync(final String id, final String method, final String url, final String body) {
+            netPool().execute(new Runnable() {
                 @Override
                 public void run() {
                     String data = "";
@@ -207,22 +235,34 @@ public class MainActivity extends Activity {
                         err = t.getMessage() == null ? t.toString() : t.getMessage();
                         data = "";
                     }
-                    final String fData = data == null ? "" : data;
-                    final String fErr = err == null ? "" : err;
-                    final String js = "window.__netDone&&window.__netDone("
-                            + JSONObject.quote(id) + "," + JSONObject.quote(fErr) + ","
-                            + JSONObject.quote(fData) + ")";
-                    webView.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            try {
-                                webView.evaluateJavascript(js, null);
-                            } catch (Throwable ignored) {
-                            }
-                        }
-                    });
+                    reportAsync(id, err, data);
                 }
             });
+        }
+
+        /** 回 UI 线程把结果交给前端；data 为空、err 非空即失败 */
+        private void reportAsync(final String id, final String err, final String data) {
+            final String js = "window.__netDone&&window.__netDone("
+                    + JSONObject.quote(id == null ? "" : id) + ","
+                    + JSONObject.quote(err == null ? "" : err) + ","
+                    + JSONObject.quote(data == null ? "" : data) + ")";
+            Runnable r = new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (webView != null) webView.evaluateJavascript(js, null);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            };
+            try {
+                if (webView != null) webView.post(r);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        private void reportAsync(String id, String err) {
+            reportAsync(id, err, "");
         }
 
         /** 手动跟随重定向（最多 5 跳），解析 Set-Cookie 存入 cookieStore。 */

@@ -12,17 +12,28 @@
   python3 query.py --cold             # 强制重建缓存（课表变了用）
 时段: 上午=1-2+3-4节  下午=5-6+7-8节  晚上=9-10+11节
 """
-import re, os, sys, time, argparse
+import re, os, sys, time, argparse, json
 import requests
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 JWXT = "https://jwxt.cicp.edu.cn"
-# 教务系统凭证（本机私有 skill，可在此修改）
-ACCOUNT = "[REDACTED_ACCOUNT]"
-PASSWORD = "[REDACTED_PASSWORD]"
-# 已稳定配置，无需每次探测
+# 教务凭证从本地 credentials.json 或环境变量读取；credentials.json 已在 .gitignore 中。
+CREDENTIALS_PATH = os.path.join(BASE, "credentials.json")
+
+def _load_credentials():
+    cred = {}
+    if os.path.exists(CREDENTIALS_PATH):
+        with open(CREDENTIALS_PATH, encoding="utf-8") as f:
+            cred = json.load(f)
+    account = os.environ.get("JWXT_ACCOUNT") or cred.get("account", "")
+    password = os.environ.get("JWXT_PASSWORD") or cred.get("password", "")
+    jcmsid = os.environ.get("JWXT_JCMSID") or cred.get("jcmsid", "")
+    if not account or not password or not jcmsid:
+        raise SystemExit("缺少本地教务凭证：请在 credentials.json 配置 account、password、jcmsid，或使用对应环境变量。")
+    return account, password, jcmsid
+
+ACCOUNT, PASSWORD, JCMSID = _load_credentials()
 SEMESTER = "2026-2027-1"
-JCMSID = "[REDACTED_JCMSID]"
 SEMESTER_START = "2026-08-31"   # 校历第1周周一
 
 CACHE = os.path.join(BASE, ".rooms_cache.html")

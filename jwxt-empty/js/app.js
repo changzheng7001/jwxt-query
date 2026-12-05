@@ -6,7 +6,7 @@
   'use strict';
 
   var BASE = 'https://jwxt.cicp.edu.cn';
-  var KBJCMSID = '[REDACTED_JCMSID]';
+  var KBJCMSID = '';
   var CK = 'kwxt_empty_';
   var K_LOGIN = 'kwxt_login';
   var K_START = 'kwxt_sem_start';

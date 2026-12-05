@@ -11,7 +11,7 @@
 CONFIG = {
     'base_url': 'https://jwxt.cicp.edu.cn',
     'xnxqh': '2026-2027-1',            # 学年学期ID
-    'kbjcmsid': '[REDACTED_JCMSID]',  # 节次模式ID
+    'kbjcmsid': '',  # 节次模式ID
     'semester_start': '2026-08-31',    # 校历第1周周一（用于周次计算与周→日期换算）
 }
 

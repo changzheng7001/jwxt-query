@@ -44,3 +44,7 @@ apk-empty-source/assets/
 cicp-jwxt-android/app/src/main/assets/
 apk-empty-source/build/
 apk-source/original/
+
+# 本地凭证与运行缓存（不要提交）
+skills/cicp-free-room/scripts/credentials.json
+.rooms_cache.html

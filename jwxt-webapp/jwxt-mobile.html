@@ -157,7 +157,7 @@ function pick(n){var s=0;for(var i=0;i<n.length;i++)s+=n.charCodeAt(i);return PA
 function pad2(n){return n<10?'0'+n:''+n;}
 function fds(d){return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());}
 function esc2(s){return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
-var WK1=null,XNXQ='2026-2027-1',SJMS='[REDACTED_JCMSID]';
+var WK1=null,XNXQ='2026-2027-1',SJMS='';
 function mondayOf(d){var x=new Date(d);var w=x.getDay()||7;x.setDate(x.getDate()-(w-1));return x;}
 function weekOf(t){if(!WK1)return 1;var a=new Date(WK1),b=new Date(t);
  a.setHours(0,0,0,0);b.setHours(0,0,0,0);return Math.floor((b-a)/604800000)+1;}

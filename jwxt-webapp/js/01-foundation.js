@@ -11,7 +11,7 @@ window.onerror = function(msg, url, line, col, err) {
   return false;
 };
 const BASE = 'https://jwxt.cicp.edu.cn';
-const KBJCMSID = '[REDACTED_JCMSID]';
+const KBJCMSID = '';
 const SEM_START = '2026-08-31';
 
 const TYPES = [

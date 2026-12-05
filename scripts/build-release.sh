@@ -26,7 +26,7 @@ APK="$ROOT/cicp-jwxt-android/app/build/outputs/apk/release/app-release.apk"
 mkdir -p "$OUT_DIR"
 VER="$(grep -oP 'versionName "\K[^"]+' "$ROOT/cicp-jwxt-android/app/build.gradle")"
 CODE="$(grep -oP 'versionCode \K[0-9]+' "$ROOT/cicp-jwxt-android/app/build.gradle")"
-VSEQ="$(grep -oP 'V[0-9]+' "$ROOT/jwxt-webapp/index.html" | head -1)"
+VSEQ="$(grep -oP 'appVNum">\KV[0-9]+' "$ROOT/jwxt-webapp/index.html" | head -1)"
 TARGET="$OUT_DIR/cicp-jwxt-v$VER-$VSEQ.apk"
 cp "$APK" "$TARGET"
 

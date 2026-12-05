@@ -56,3 +56,4 @@ tests/fixtures/
 cicp-jwxt-android/signing.properties
 cicp-jwxt-android/.gradle/
 cicp-jwxt-android/app/build/
+dist/

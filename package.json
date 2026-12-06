@@ -1,0 +1,16 @@
+{
+  "name": "jwxt-query",
+  "version": "0.10.21",
+  "private": true,
+  "description": "CICP 教务查询（WebView 壳 + 网页版）。npm test 跑单测+真DOM冒烟；npm run guard 跑黄金基线护栏。",
+  "scripts": {
+    "test": "node --test tests/schedule.test.cjs tests/experience.test.cjs && node tests/realdom.smoke.cjs",
+    "guard": "node perf/bench/guard_parity.cjs && node perf/bench/guard_parity.cjs --list-bridge",
+    "guard:native": "node perf/bench/guard_native_scan.cjs",
+    "build": "bash scripts/build-release.sh",
+    "bump": "bash scripts/bump-version.sh"
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.1"
+  }
+}

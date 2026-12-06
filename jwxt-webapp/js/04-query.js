@@ -556,7 +556,7 @@ function pruneLegacyWeekCaches() {
 function showView(v, pushHistory) {
   if (v === 'main') v = 'result'; /* 主视图即课表 */
   var prevView = S.view;
-  S.view = v;
+  transition(v);   /* #9：非法状态/转移在这里抛错，不再静默进入半空白 */
   // 结果页时查询/浏览面板变成浮窗，不隐藏
   document.getElementById('querySection').style.display = v === 'result' ? '' : (v === 'main' ? '' : 'none');
   document.getElementById('browseNav').style.display = v === 'result' ? '' : (v === 'main' ? '' : 'none');

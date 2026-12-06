@@ -28,6 +28,21 @@ window.onerror = function(msg, url, line, col, err) {
 const BASE = 'https://jwxt.cicp.edu.cn';
 const KBJCMSID = '';
 const SEM_START = '2026-08-31';
+
+/* ===== 最小视图状态机（#9）=====
+   V294 白屏的本质是「外壳切了、数据没到」这种非法中间态没人管。
+   这里把视图切换收口到 transition()：状态必须在枚举内、转移必须在合法表内，
+   非法直接抛错 → 全局错误框给人话，而不是静默画出一个像空白的非法状态。
+   S 仍作存储，不做全量 getState/setState 改造。 */
+var VIEW_STATES = ['main', 'result'];
+var VIEW_TRANSITIONS = { main: ['main', 'result'], result: ['main', 'result'] };
+function transition(next) {
+  if (VIEW_STATES.indexOf(next) < 0) throw new Error('非法视图状态: ' + next);
+  var cur = S.view || 'main';
+  if ((VIEW_TRANSITIONS[cur] || VIEW_STATES).indexOf(next) < 0) throw new Error('非法视图转移: ' + cur + ' → ' + next);
+  S.view = next;
+  return next;
+}
 /* 解析器版本（#7）：每次改 03-parse.js 的解析逻辑必须 +1。
    缓存值带 pv 字段，读取时版本不符直接丢弃回源——改完解析不再需要用户手动清缓存。 */
 const PARSER_VER = 1;

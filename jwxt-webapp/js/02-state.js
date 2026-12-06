@@ -10,6 +10,8 @@ function restoreTheme() {
 
 // ==== 底部导航 & 设置面板 ====
 function showTab(which, skipHistory) {
+  /* #9：tab 只有两个合法值，写错/传 undefined 直接抛错而不是静默画错页 */
+  if (which !== 'main' && which !== 'settings') throw new Error('非法设置页状态: ' + which);
   var settings=which==='settings';
   /* 只压一条 history 记录、不再把 #settings 写进 URL：
      WebView 会保存上次的 URL，带 #settings 时下次冷启动会一进来就落到设置页

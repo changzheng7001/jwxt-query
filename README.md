@@ -78,7 +78,6 @@
 │       ├── java/com/cicp/jwxt/   # 原生层：MainActivity / InAppOpen / CookieWebClient
 │       ├── res/                  # 布局 / 样式 / 图标
 │       └── assets/               # 生成物，不入库（脚本从 jwxt-webapp 复制）
-├── apk-source/                    # 已冻结的历史打包源（smali），只作对照与应急回退，见 DEPRECATED.md
 │   └── assets/                    # 生成物，不入库（同上）
 ├── scripts/build-release.sh       # 一条命令出 release 包（Gradle 路线）
 ├── scripts/sync-web-assets.sh     # 把网页源复制进两处 assets
@@ -107,7 +106,7 @@
   ```
 
   它先调 `scripts/sync-web-assets.sh` 把网页源复制进打包 assets（生成物，已 `.gitignore`），再跑 Gradle `assembleRelease`。
-- **Android 原生改动只有一处**：`cicp-jwxt-android/app/src/main/java/com/cicp/jwxt/`。`apk-source/` 已冻结（见其 `DEPRECATED.md`），不要再在那里改 Java 或手改 smali 出正式包——历史上 `NativeLogin` 只写 smali、Java 没跟上，两套源码漂移了几个月。
+- **Android 原生改动只有一处**：`cicp-jwxt-android/app/src/main/java/com/cicp/jwxt/`。smali 旧源（`apk-source/`）已在 V304 退役移除（#11）——历史上 `NativeLogin` 只写 smali、Java 没跟上，两套源码漂移了几个月；现在原生只有这一套 Java。
 - **版本号约定**：设置页版本标识写 `V序号`（`index.html` 的 `appVNum`），同时改 `cicp-jwxt-android/app/build.gradle` 的 `versionName`；`versionCode` 固定 `1000`，保证任意版本可互相覆盖安装、出问题能立刻回退。
 - **视觉改前先 grep `ui/app.css`**：历史上多次「改了 `index.html` 却不生效」都是这里残留的 `!important` 覆盖造成的。
 
@@ -137,18 +136,12 @@ aapt dump badging dist/*.apk | head -1        # 版本号应与包内 appVNum �
 apksigner verify --print-certs dist/*.apk     # 证书 SHA-256 应为 9803d130…60f00b
 ```
 
-### 应急回退：apktool 打 smali 包（仅 Gradle 环境不可用时）
+### 关于旧 smali 打包路线（已退役）
 
-`apk-source/` 里是 V296 时刻的 smali 快照，能原样打出与线上一致的包：
-
-```bash
-bash scripts/sync-web-assets.sh
-java -jar .buildtools/apktool.jar b apk-source -o /tmp/out.apk
-java -jar .buildtools/uber-apk-signer.jar --apks /tmp/out.apk \
-  --ks <keystore>.jks --ksAlias huish798 --ksPass <pass> --ksKeyPass <pass> --out /tmp/signed
-```
-
-`apktool.yml` 的 `versionCode` 固定 1000，不要改。此路线的产物只用于救急，不作日常迭代。
+`apk-source/`（V296 时刻的 smali 快照）在 V304 随技术债 #11 清账移除：
+Gradle 路线自 V296 起已验收方法级等价并连续出包多个版本，双源并存只会再次漂移。
+需要历史对照或极端救急时，从 git 历史取回（退役提交的前一个提交里整目录都在），
+不必也不应再维护第二套原生源。
 
 ## 使用
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# 把 jwxt-webapp/ 的网页源同步到两份打包工程。
-# 网页源是唯一可信来源；apk-source/assets 与 cicp-jwxt-android/app/src/main/assets
-# 下的同名文件都是生成物，不入库，每次打包前跑这个脚本重新生成。
+# 把 jwxt-webapp/ 的网页源同步到打包工程（唯一出包路线：Gradle）。
+# 网页源是唯一可信来源；cicp-jwxt-android/app/src/main/assets 下的同名文件
+# 都是生成物，不入库，每次打包前跑这个脚本重新生成。
+# V304 起 apk-source 已退役（#11）：smali/旧 Java 两套死代码移除，历史在 git 里。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/jwxt-webapp"
 TARGETS=(
-  "$ROOT/apk-source/assets"
   "$ROOT/cicp-jwxt-android/app/src/main/assets"
 )
 
@@ -42,4 +42,4 @@ for T in "${TARGETS[@]}"; do
   echo "已同步 → ${T#$ROOT/}"
 done
 
-echo "完成：网页源已复制到两份打包工程（这些副本不入库，改动只需改 jwxt-webapp/）"
+echo "完成：网页源已复制到 Gradle 打包工程（副本不入库，改动只需改 jwxt-webapp/）"

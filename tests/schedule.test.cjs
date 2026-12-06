@@ -89,6 +89,6 @@ test('whole-semester cache wins over a stale per-week entry',()=>{
   assert.equal(ctx.rendered.data.courses.length,2);
 });
 test('front-end, packaged HTML and all bundled assets stay identical',()=>{
-  const root=path.join(__dirname,'..');assert.equal(rawHtml,fs.readFileSync(path.join(root,'apk-source/assets/index.html'),'utf8'));
-  for(const name of fs.readdirSync(path.join(root,'jwxt-webapp/schedule-assets')))assert.deepEqual(fs.readFileSync(path.join(root,'jwxt-webapp/schedule-assets',name)),fs.readFileSync(path.join(root,'apk-source/assets/schedule-assets',name)));
+  const root=path.join(__dirname,'..');assert.equal(rawHtml,fs.readFileSync(path.join(root,'cicp-jwxt-android/app/src/main/assets/index.html'),'utf8'));
+  for(const name of fs.readdirSync(path.join(root,'jwxt-webapp/schedule-assets')))assert.deepEqual(fs.readFileSync(path.join(root,'jwxt-webapp/schedule-assets',name)),fs.readFileSync(path.join(root,'cicp-jwxt-android/app/src/main/assets/schedule-assets',name)));
 });

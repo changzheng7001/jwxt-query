@@ -109,6 +109,23 @@ INJECT = """
     setTimeout(function () {
       try { if (typeof S !== 'undefined') S.loggedIn = true; } catch (e) {}
       var mode = Q.get('perf');
+      if (mode === 'settings') {
+        /* 复现真机操作：先建缓存（模拟以前查过一次），进设置页，再点「全校教师」（不带刷新）
+           —— 这条路径走缓存命中，是同步渲染，与主页面首次查询完全不是同一条 */
+        window.__perfFreeze = { maxGap: 0, last: performance.now(), beats: 0 };
+        openBrowse(Q.get('type') || 'teacher', true).then(function () {
+          setTimeout(function () {
+            closeBrowse && closeBrowse();
+            showTab('settings');
+            setTimeout(function () {
+              window.__perfT0 = performance.now();
+              window.__perfFreeze = { maxGap: 0, last: performance.now(), beats: 0 };
+              openBrowse(Q.get('type') || 'teacher');
+            }, 700);
+          }, 800);
+        });
+        return;
+      }
       if (mode === 'browse') {
         window.__perfT0 = performance.now();
         /* 冻结只统计操作窗口内的，不含首屏加载 */

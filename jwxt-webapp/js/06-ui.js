@@ -625,6 +625,15 @@ bootStep('hoistTiles', function () {
       el.classList.add('edge-tile');
       if(el.parentElement&&el.parentElement.id==='main')document.body.appendChild(el);
     });
+  /* 浮层同样不能留在 #main 里：设置页会把 #main 设成 inert，
+     浮层留在里面时搜索框、刷新、关闭、列表项全部点不动（用户实测报的正是这个）。
+     它们本来就是 position:fixed + z-index 200/300，搬到 body 视觉与层叠都不变。 */
+  Array.prototype.forEach.call(
+    ['browseOverlay','browseSection','detailOverlay','detailSection','errorBox'],
+    function(id){
+      var el=document.getElementById(id);
+      if(el&&el.parentElement&&el.parentElement.id==='main')document.body.appendChild(el);
+    });
 });
 bootStep('settingsTile', function () {
   var tile = document.getElementById('settingsTile');

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 全部流量走 https（BASE=https://jwxt.cicp.edu.cn）。
+     曾给 jwxt.cicp.edu.cn 单独开过明文例外（旧版跳转兼容），V304 起删除：
+     实测登录/查询全链路无 http 依赖，留着只扩大校园网 MITM 面。 -->
 <network-security-config>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">jwxt.cicp.edu.cn</domain>
-    </domain-config>
+    <base-config cleartextTrafficPermitted="false" />
 </network-security-config>

@@ -285,7 +285,7 @@ async function runQuery(forceRefresh) {
       '<div style="margin-top:14px;display:flex;gap:10px">'+
       '<button onclick="showLogin()" style="flex:1;padding:11px;border-radius:10px;border:0;background:#7c4034;color:#fff;font-size:14px;">重新登录</button>'+
       '<button onclick="runQuery(true)" style="flex:1;padding:11px;border-radius:10px;border:1px solid rgba(0,0,0,.12);background:transparent;color:inherit;font-size:14px;">重试</button></div>'+
-      '<div style="margin-top:10px;font-size:11px;opacity:.55">类型: '+esc(type)+' · 参数: '+esc(JSON.stringify(params))+'</div></div>';
+      diagFold('排查信息', '类型: '+type+' · 参数: '+JSON.stringify(params))+'</div>';
   }
 }
 
@@ -439,7 +439,7 @@ function renderResultImpl(type, data) {
   } else if (type === 'progress') {
     if (!data.rows || !data.rows.length) {
       var errMsg = data.error || '无进度数据';
-      if (data.raw) errMsg += '<br><br>原始返回：<pre style="font-size:10px; text-align:left; white-space:pre-wrap;">' + esc(data.raw) + '</pre>';
+      if (data.raw) errMsg += diagFold('排查信息（原始返回）', data.raw);
       el.innerHTML = '<div class="empty-text">' + errMsg + '</div>';
       return;
     }
@@ -497,7 +497,7 @@ function renderResultImpl(type, data) {
   } else if (type === 'electives') {
     if (!data.electives || !data.electives.length) {
       var errMsg = data.error || '无选课结果';
-      if (data.raw) errMsg += '<br><br>原始返回：<pre style="font-size:10px; text-align:left; white-space:pre-wrap;">' + esc(data.raw) + '</pre>';
+      if (data.raw) errMsg += diagFold('排查信息（原始返回）', data.raw);
       el.innerHTML = '<div class="empty-text">' + errMsg + '</div>';
       return;
     }

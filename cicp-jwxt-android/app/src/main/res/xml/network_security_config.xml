@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 全部流量走 https（BASE=https://jwxt.cicp.edu.cn）。
-     曾给 jwxt.cicp.edu.cn 单独开过明文例外（旧版跳转兼容），V304 起删除：
-     实测登录/查询全链路无 http 依赖，留着只扩大校园网 MITM 面。 -->
+<!-- 只对教务域名留明文例外，其余全部走 https。
+     为什么必须留：教务系统在个别 302 里给的是绝对 http 地址
+     （Location: http://jwxt.cicp.edu.cn/...），App 的桥接层会照着跟过去。
+     V304 曾判断“全链路无 http 依赖”而删掉这条，真机立刻报
+     Cleartext HTTP traffic to jwxt.cicp.edu.cn not permitted、彻底登不上，
+     V305 恢复。想再收窄这个口子，必须先在真机抓到确切的 302 链路，
+     并确认 MainActivity.followRequest 的 https 升格覆盖到那一跳，不能再凭静态代码判断。 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">jwxt.cicp.edu.cn</domain>
+    </domain-config>
 </network-security-config>

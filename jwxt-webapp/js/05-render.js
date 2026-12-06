@@ -270,9 +270,18 @@ async function runQuery(forceRefresh) {
       S.loggedIn = false;
       S.retryAfterLogin = { type: type, params: params, force: true };
       showLogin();
-      document.getElementById('resultContent').innerHTML = '<div class="empty-text" style="padding:28px 20px;text-align:center;">登录状态已失效，正在等待重新登录…<br><small>登录成功后会自动返回这次查询结果。</small>'+
-        '<div style="margin-top:16px;display:flex;gap:10px;justify-content:center"><button onclick="showLogin()" style="padding:11px 18px;border-radius:10px;border:0;background:#7c4034;color:#fff;font-size:14px;">登录教务系统</button>'+
-        '<button onclick="runQuery(true)" style="padding:11px 18px;border-radius:10px;border:1px solid currentColor;background:transparent;color:inherit;opacity:.85;font-size:14px;">重试</button></div></div>';
+      document.getElementById('resultContent').innerHTML =
+        '<div class="authx">'+
+          '<div class="authx-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+
+            '<rect x="4.6" y="10.4" width="14.8" height="9.6" rx="2.6"/><path d="M8.3 10.4V7.7a3.7 3.7 0 0 1 7.4 0v2.7"/><path d="M12 14.6v2.2"/>'+
+          '</svg></div>'+
+          '<h3 class="authx-title">登录已过期</h3>'+
+          '<p class="authx-sub">重新登录后会接着刚才的查询继续，不用再点一次。</p>'+
+          '<div class="authx-actions">'+
+            '<button class="authx-btn primary" onclick="showLogin()">重新登录</button>'+
+            '<button class="authx-btn ghost" onclick="runQuery(true)">重试</button>'+
+          '</div>'+
+        '</div>';
       scheduleTip('登录状态已失效，请先登录');
       return;
     }

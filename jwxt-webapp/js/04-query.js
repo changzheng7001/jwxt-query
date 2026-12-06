@@ -477,7 +477,14 @@ function getCache(k) {
     if (_CACHE_MEM[key] !== undefined) return _CACHE_MEM[key];
     try{
       var item=JSON.parse(localStorage.getItem(CK+key)||'null');
-      /* #7：解析器版本不符（含无 pv 的旧缓存）直接丢弃并清掉，强制回源重解析 */
+      /* #7：只有解析器版本明确不符才丢。V304 把「没有 pv 字段的老缓存」也当成不符清掉，
+         结果升级一次就把全库缓存洗了：用户明明有缓存，却看到空课表、还被要求重新登录。
+         V305 改为就地迁移——老缓存按 v1 语义收编、补上 pv 回写，不清库。
+         PARSER_VER 以后真的升到 2，这些已补 pv=1 的条目才会被正确丢弃。 */
+      if(item&&item.data!=null&&item.pv==null){
+        item.pv=PARSER_VER;
+        try{localStorage.setItem(CK+key,JSON.stringify(item));}catch(e){}
+      }
       if(item&&item.pv!==PARSER_VER){try{localStorage.removeItem(CK+key);}catch(e){}return null;}
       var ok=item&&item.data!=null&&!item.data.error?item:null;
       if(ok)_CACHE_MEM[key]=ok;

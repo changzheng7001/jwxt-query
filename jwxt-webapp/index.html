@@ -805,6 +805,23 @@ html[data-theme="dark"] #appSplash .sm-dark{ display:block; }
   #appSplash .splash-mark{ animation:none; transform:none; }
 }
 
+/* 登录失效中间态：跟主界面同一套米色/墨绿语言。
+   以前这里是一段裸 inline 的斜体小字 + 硬编码 #7c4034 按钮，暗色下糊成一片。 */
+.authx{max-width:340px;margin:0 auto;padding:30px 20px 22px;text-align:center;}
+.authx-icon{width:54px;height:54px;border-radius:17px;display:flex;align-items:center;justify-content:center;margin:0 auto 15px;background:rgba(46,74,42,.09);border:1px solid rgba(46,74,42,.16);color:var(--green);}
+.authx-icon svg{width:25px;height:25px;display:block;}
+.authx-title{font-family:var(--serif);font-size:17px;font-weight:600;letter-spacing:.3px;color:var(--ink);margin:0 0 7px;line-height:1.35;}
+.authx-sub{font-size:13px;line-height:1.7;color:var(--ink-light);margin:0 auto 20px;max-width:250px;}
+.authx-actions{display:flex;gap:10px;justify-content:center;}
+.authx-btn{flex:1;max-width:146px;padding:11px 14px;border-radius:12px;font-size:13.5px;font-weight:600;font-family:inherit;border:1px solid transparent;cursor:pointer;transition:transform .12s ease,opacity .12s ease;}
+.authx-btn:active{transform:scale(.97);}
+.authx-btn.primary{background:var(--green);color:#f8f3e8;box-shadow:0 5px 16px rgba(46,74,42,.20);}
+.authx-btn.ghost{background:transparent;color:var(--green);border-color:rgba(46,74,42,.26);}
+html[data-theme="dark"] .authx-icon{background:rgba(232,156,177,.10);border-color:rgba(232,156,177,.22);color:#e8b7c4;}
+html[data-theme="dark"] .authx-title{color:#f2ebdc;}
+html[data-theme="dark"] .authx-sub{color:#b9b1a2;}
+html[data-theme="dark"] .authx-btn.primary{background:rgba(232,156,177,.92);color:#2b2320;box-shadow:none;}
+html[data-theme="dark"] .authx-btn.ghost{color:#e8b7c4;border-color:rgba(232,156,177,.28);}
 </style>
 </head>
 <script>
@@ -1053,7 +1070,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V304</span>
+    <span class="settings-version" id="appVNum">V305</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1123,7 +1140,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.22 · V304</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.23 · V305</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

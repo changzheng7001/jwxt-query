@@ -371,6 +371,7 @@ public class MainActivity extends Activity {
                     if (loc.startsWith("/")) {
                         loc = url.getProtocol() + "://" + url.getHost() + loc;
                     }
+                    loc = upgradeToHttps(loc);
                     return followRequest("GET", loc, null, depth + 1);
                 }
             }
@@ -384,6 +385,20 @@ public class MainActivity extends Activity {
             in.close();
             c.disconnect();
             return sb.toString();
+        }
+
+        /** 教务偶尔在 302 里给绝对 http 地址；同域改走 https，少一点明文面。
+         *  只对教务域名做，其他域名的 http 一律不动（宁可报错也不改写第三方地址）。
+         *  注意：这不是"可以删掉 network_security_config 域名例外"的理由——
+         *  真机曾因删例外直接登不上，例外必须留着兜底。 */
+        private String upgradeToHttps(String loc) {
+            try {
+                if (loc != null && loc.startsWith("http://jwxt.cicp.edu.cn")) {
+                    return "https://" + loc.substring("http://".length());
+                }
+            } catch (Throwable ignored) {
+            }
+            return loc;
         }
 
         /** 同名 Cookie 覆盖，其余保留。 */

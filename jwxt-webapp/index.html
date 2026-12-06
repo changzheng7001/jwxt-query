@@ -1053,13 +1053,13 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V301</span>
+    <span class="settings-version" id="appVNum">V302</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
     <div class="settings-section-head"><span class="settings-icon">◎</span><div><h3>账号</h3><p>登录才能拉到最新数据</p></div></div>
     <div class="set-row"><div class="set-label">登录状态<small class="set-desc" id="accountStateText">未登录，只看已缓存的数据</small></div><button class="set-btn" id="accountActionBtn" onclick="accountAction()">登录</button></div>
-    <div class="set-row"><div class="set-label">记住密码<small class="set-desc">登录态失效时自动重登，不用反复输密码。开启后密码以明文存于本机</small></div><button class="switch" id="rememberPwdSwitch" onclick="toggleRememberPwd()"></button></div>
+    <div class="set-row"><div class="set-label">记住密码<small class="set-desc" id="rememberPwdDesc">登录态失效时自动重登，不用反复输密码。开启后密码以明文存于本机</small></div><button class="switch" id="rememberPwdSwitch" onclick="toggleRememberPwd()"></button></div>
     <div class="set-hint">默认关闭：登录由系统弹窗完成，密码不存进本机，退出后已缓存数据仍可离线看。若常遇到登录失效，可打开「记住密码」——密码会明文保存在本机（仅本机可读），失效时自动重登；公用手机请勿开启。</div>
   </section>
 
@@ -1123,7 +1123,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.19 · V301</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.20 · V302</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

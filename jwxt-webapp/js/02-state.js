@@ -216,7 +216,55 @@ function netList(method, p, body, type) {
   });
 }
 
-function netFetch(method, p, body) {
+/* 教务系统会话失效时不会给 401/302，而是 HTTP 200 直接回登录页（实测约 19KB，
+   含 name="userAccount"）；正常的课表/名录页都是几百 KB 到几 MB。
+   所以只在小响应上做特征匹配，绝不 DOMParser 整页（3MB 解析一次要 190ms）。 */
+function looksLikeAuthPage(body, url) {
+  if (typeof body !== 'string') return false;
+  if (/Logon\.do/i.test(url || '')) return false;
+  if (body.length > 80000) return false;
+  return /name="userAccount"|name=userAccount|userPassword/.test(body);
+}
+
+/* 静默重登：全局只跑一份，避免并发请求把登录接口打爆 */
+var _RELOGIN = null;
+var _RELOGIN_FAIL_AT = 0;   /* 上次静默重登失败的时刻 */
+function reloginSilently() {
+  if (_RELOGIN) return _RELOGIN;
+  var sc = readSavedCreds();
+  if (!rememberPwdOn() || !sc.account || !sc.password) return Promise.resolve(false);
+  /* 失败后冷却 60 秒：密码改过时如果每次请求都试一次登录，
+     连续失败会被教务系统判成撞库并锁账号——宁可不登，也不能把号试死。 */
+  if (_RELOGIN_FAIL_AT && Date.now() - _RELOGIN_FAIL_AT < 60000) return Promise.resolve(false);
+  _RELOGIN = doLogin(sc.account, sc.password).then(function () {
+    _RELOGIN_FAIL_AT = 0;
+    return true;
+  }).catch(function () {
+    _RELOGIN_FAIL_AT = Date.now();
+    return false;
+  });
+  _RELOGIN.then(function () { _RELOGIN = null; }, function () { _RELOGIN = null; });
+  return _RELOGIN;
+}
+
+/* 拿到响应后统一过一道：是登录页就标记失效 → 静默重登 → 重放一次。
+   _noAuthRetry=true 的请求（重登自身、重放）不再触发，防止递归。 */
+function guardAuthResponse(body, url, method, reqBody, noAuthRetry) {
+  if (noAuthRetry || !looksLikeAuthPage(body, url)) return Promise.resolve(body);
+  S.loggedIn = false;
+  try { localStorage.removeItem('jwxt_login'); } catch (e) {}
+  try { refreshAccountUI(); } catch (e) {}
+  return reloginSilently().then(function (ok) {
+    if (!ok) {
+      var err = new Error('登录状态已失效，请重新登录');
+      err.auth = true;
+      throw err;
+    }
+    return netFetch(method, url, reqBody, true);
+  });
+}
+
+function netFetch(method, p, body, noAuthRetry) {
   var url = /^https?:/i.test(p) ? p : BASE + p;
   if (!window.Android || !Android.httpRequest) return Promise.reject(new Error('当前环境不支持教务系统网络请求'));
   if (Android.requestAsync) {
@@ -237,14 +285,14 @@ function netFetch(method, p, body) {
       }
     }).then(function (d) {
       if (typeof d !== 'string') throw new Error('教务系统返回了无效响应');
-      return d;
+      return guardAuthResponse(d, url, method, body, noAuthRetry);
     });
   }
   return new Promise(function (resolve, reject) {
     var result = Android.httpRequest(method, url, body || '');
     if (typeof result !== 'string') { reject(new Error('教务系统返回了无效响应')); return; }
     if (result.indexOf('ERROR:') === 0) { reject(new Error(result.substring(6) || '网络请求失败')); return; }
-    resolve(result);
+    resolve(guardAuthResponse(result, url, method, body, noAuthRetry));
   });
 }
 function netGet(p) { return netFetch('GET', p, ''); }
@@ -279,12 +327,13 @@ async function doLogin(accIn, pwdIn) {
   const acc = String(accIn || '').trim();
   const pwd = String(pwdIn || '');
   if (!acc || !pwd) throw new Error('请输入学号和密码');
-  const data = await netGet('/Logon.do?method=logon&flag=sess');
+  /* noAuthRetry：登录接口自己的响应当然是登录页，不能再触发重登，否则递归 */
+  const data = await netFetch('GET', '/Logon.do?method=logon&flag=sess', '', true);
   if (data.indexOf('#') < 0) throw new Error('获取密钥失败');
   const parts = data.trim().split('#');
   const enc = encodePwd(acc, pwd, parts[0], parts[1]);
-  const html = await netPost('/Logon.do?method=logon',
-    'userAccount=' + encodeURIComponent(acc) + '&userPassword=&encoded=' + encodeURIComponent(enc));
+  const html = await netFetch('POST', '/Logon.do?method=logon',
+    'userAccount=' + encodeURIComponent(acc) + '&userPassword=&encoded=' + encodeURIComponent(enc), true);
   if (typeof html === 'string' && html.indexOf('ERROR:') !== 0 && html.length > 0 && !looksLikeLoginPage(html)) {
     S.loggedIn = true;
     refreshAccountUI();
@@ -372,14 +421,14 @@ function hasNativeLogin() {
 /* 兼容旧调用点（错误卡上的“重新登录”、官网返回等）：
    有系统登录框就走它；浏览器预览没有原生能力，给一句提示。 */
 function showLogin() {
-  if (typeof S !== 'undefined' && S.loggedIn) { return; }
-  /* 开了「记住密码」且本机存有密码：先静默重登，成功就不打扰用户；
-     失败（密码改了/断网）再退回系统框。专治登录态频繁失效。 */
+  /* 不能再用 S.loggedIn 早退：它只是本地的「曾经登录过」标记（jwxt_login），
+     会话早就失效了它也还是 true —— 这正是用户反复要手动登录的根源之一。 */
   var sc = readSavedCreds();
   if (rememberPwdOn() && sc.account && sc.password) {
-    doLogin(sc.account, sc.password).then(function () {
-      try { refreshAccountUI(); } catch (e) {}
-    }).catch(function () { nativeLoginFallback(); });
+    reloginSilently().then(function (ok) {
+      if (ok) { try { refreshAccountUI(); } catch (e) {} }
+      else { nativeLoginFallback(); }
+    });
     return;
   }
   nativeLoginFallback();
@@ -400,15 +449,30 @@ function readSavedCreds() {
 function toggleRememberPwd() {
   var on = !rememberPwdOn();
   try { localStorage.setItem('jwxt_remember_pwd', on ? '1' : '0'); } catch (e) {}
+  var sc = readSavedCreds();
   if (!on) {
-    var sc = readSavedCreds();
     try { localStorage.setItem('jwxt_creds', JSON.stringify({account: sc.account || ''})); } catch (e) {}
+  } else if (!sc.password) {
+    /* 页面上没有密码框，这个开关自己不产生密码：之前是登录完才开开关的人，
+       密码永远补不上，开关就一直是空转。这里直接让他补登一次把密码存下来。 */
+    try { scheduleTip('再登录一次，密码才会被记住'); } catch (e) {}
+    setTimeout(function () { nativeLoginFallback(); }, 350);
   }
   syncRememberPwdUI();
 }
 function syncRememberPwdUI() {
   var sw = document.getElementById('rememberPwdSwitch');
-  if (sw) sw.classList.toggle('on', rememberPwdOn());
+  var on = rememberPwdOn();
+  if (sw) sw.classList.toggle('on', on);
+  /* 老用户常见状态：开关是开的，但当年是先登录后开开关，密码根本没存下来，
+     开关看着正常其实一直空转。这里直接把原因写在设置页上，不用他猜。 */
+  var d = document.getElementById('rememberPwdDesc');
+  if (d) {
+    var hasPwd = !!readSavedCreds().password;
+    d.textContent = !on ? '登录态失效时自动重登，不用反复输密码。开启后密码以明文存于本机'
+      : (hasPwd ? '已开启：登录态失效会自动重登。密码以明文存于本机，公共设备请关闭'
+                : '已开启，但本机还没有密码——再登录一次才会真正生效');
+  }
 }
 
 /* 旧接口保留为空实现：页面级登录卡已删除，调用处不会因此报错 */

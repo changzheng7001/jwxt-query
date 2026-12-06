@@ -52,7 +52,7 @@ async function completeTruncatedTeachers(res, html, sem) {
       budget--;
       try {
         if (!cls) cls = await userClass();
-        var body = 'xnxqh=' + sem + '&kbjcmsid=' + KBJCMSID + '&skyx=&zzdKcSX=&kcid=&kcmc=' + encodeURIComponent(nm) + '&zc1=1&zc2=20&jc1=&jc2=';
+        var body = 'xnxqh=' + sem + '&kbjcmsid=' + KBJCMSID + '&skyx=&zzdKcSX=&kcid=&kcmc=' + encodeURIComponent(nm) + '&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
         var h2 = await netPost('/jsxsd/kbcx/kbxx_kc_ifr', body);
         var blocks = parseKcBlocks(typeof h2 === 'string' ? h2 : '');
         var mine = blocks.filter(function (b) { return cls && b.cls.indexOf(cls) >= 0; });
@@ -144,17 +144,17 @@ async function doQuery(type, params) {
        以前 zc1=zc2=所选周，等于只买一周的数据，看第 6 周还得再发一次请求；
        现在一次拿全学期，切周只在本地按 c.week 过滤，不再逐周下载。 */
     case 'teacher': {
-      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&jszc=&skjsid=&skjs='+encodeURIComponent(params.name||'')+'&zc1=1&zc2=20&jc1=&jc2=';
+      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&jszc=&skjsid=&skjs='+encodeURIComponent(params.name||'')+'&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
       const th = await netPost('/jsxsd/kbcx/kbxx_teacher_ifr', body);
       return markFullSemester(await parseSchedule(th, 'teacher'), sem, params.week);
     }
     case 'classroom': {
-      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&xqid=1&jzwid=&jxlvalue=&skjsid=&skjs='+encodeURIComponent(params.name||'')+'&jsid=&zc1=1&zc2=20&jc1=&jc2=';
+      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&xqid=1&jzwid=&jxlvalue=&skjsid=&skjs='+encodeURIComponent(params.name||'')+'&jsid=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
       const rh = await netPost('/jsxsd/kbcx/kbxx_classroom_ifr', body);
       return markFullSemester(await parseSchedule(rh, 'classroom'), sem, params.week);
     }
     case 'class': {
-      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&sknj=&skzy=&skbjid=&skbj='+encodeURIComponent(params.name||'')+'&zc1=1&zc2=20&jc1=&jc2=';
+      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&sknj=&skzy=&skbjid=&skbj='+encodeURIComponent(params.name||'')+'&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
       const xh = await netPost('/jsxsd/kbcx/kbxx_xzb_ifr', body);
       const res = await parseSchedule(xh, 'class');
       /* skbj 是前缀匹配：输入「2026级」会返回多个班，同格会叠几十门课。
@@ -168,12 +168,12 @@ async function doQuery(type, params) {
       return markFullSemester(res, sem, params.week);
     }
     case 'courselist': {
-      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&zzdKcSX=&kcid=&kcmc='+encodeURIComponent(params.name||'')+'&zc1=1&zc2=20&jc1=&jc2=';
+      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&zzdKcSX=&kcid=&kcmc='+encodeURIComponent(params.name||'')+'&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
       const ch = await netPost('/jsxsd/kbcx/kbxx_kc_ifr', body);
       return await parseSchedule(ch, 'course');
     }
     case 'course': {
-      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&zzdKcSX=&kcid=&kcmc='+encodeURIComponent(params.name||'')+'&zc1=1&zc2=20&jc1=&jc2=';
+      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&zzdKcSX=&kcid=&kcmc='+encodeURIComponent(params.name||'')+'&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
       const ch2 = await netPost('/jsxsd/kbcx/kbxx_kc_ifr', body);
       return markFullSemester(await parseSchedule(ch2, 'course'), sem, params.week);
     }

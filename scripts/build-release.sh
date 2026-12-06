@@ -16,6 +16,9 @@ if [ -f "$ROOT/../certs/system-truststore.jks" ]; then
   export GRADLE_OPTS="-Djavax.net.ssl.trustStore=$ROOT/../certs/system-truststore.jks -Djavax.net.ssl.trustStorePassword=changeit"
 fi
 
+# 三处版本号一致才许出包（#12）
+bash "$ROOT/scripts/check-version.sh"
+
 # 网页源 → 打包 assets（唯一源是 jwxt-webapp/）
 bash "$ROOT/scripts/sync-web-assets.sh"
 

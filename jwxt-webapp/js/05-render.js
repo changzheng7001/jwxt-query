@@ -561,10 +561,10 @@ function renderResultImpl(type, data) {
         h += '</div>';
       }
       // 6 大节 × 5 天
-      var EMPTY_TIMES = [
-        ['08:00','09:40'],['10:00','11:40'],['14:30','16:10'],
-        ['16:20','18:00'],['19:00','20:40'],['21:00','22:40']
-      ];
+      /* #12 单源：大节时间 = 小节表（06-ui SCHEDULE_TIMES）每两节合并，
+         不再手抄第二份。改作息只改 SCHEDULE_TIMES 一处。 */
+      var EMPTY_TIMES = SCHEDULE_TIMES.filter(function(_, i){ return i % 2 === 0; })
+        .map(function(t, i){ return [t[0], SCHEDULE_TIMES[2 * i + 1][1]]; });
       bd.grid.forEach(function(row, si) {
         // 节次列：节次号 + 上下课时间
         h += '<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:13px; font-weight:700; color:var(--ink-light); line-height:1.2;">';

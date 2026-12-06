@@ -83,8 +83,10 @@ function layoutOpenFloats(force) {
   var lastOpen=-1;
   allPanels.forEach(function(el,i){if(el.classList.contains('open'))lastOpen=i;});
   allPanels.forEach(function(el,i){
-    if(lastOpen>=0&&i>lastOpen){ if(el.style.display!=='none') el.style.display='none'; el._hiddenByOpen=true; }
-    else if(el._hiddenByOpen){ el.style.display=''; el._hiddenByOpen=false; }
+    /* 必须用 inline !important：设置页有 `body.show-settings .query-tile{display:block!important}`，
+       普通 inline display:none 顶不过它，于是设置页里展开面板后面的磁贴不让位、直接叠在一起。 */
+    if(lastOpen>=0&&i>lastOpen){ el.style.setProperty('display','none','important'); el._hiddenByOpen=true; }
+    else if(el._hiddenByOpen){ el.style.removeProperty('display'); el._hiddenByOpen=false; }
   });
   var panels=allPanels.filter(function(el){return !el._hiddenByOpen&&el.style.display!=='none'&&!el.classList.contains('panel-off');});
   if(!panels.length)return;
@@ -111,6 +113,8 @@ function layoutOpenFloats(force) {
     var card=el.querySelector('.card');
     if(card&&card.style&&el.classList.contains('open')){
       card.style.overflowY='auto';card.style.webkitOverflowScrolling='touch';card.style.maxHeight=(heights[i]-2)+'px';
+      /* 面板滑到尽头后不要把滚动传给底层页面（设置页里表现为「滑磁贴结果底下设置页跟着跑」） */
+      card.style.overscrollBehaviorY='contain';
       /* 内容超出时底部渐隐，避免“半行被硬裁”的观感 */
       card.style.webkitMaskImage='linear-gradient(180deg,#000 0,#000 calc(100% - 34px),rgba(0,0,0,.45) 100%)';
       card.style.maskImage=card.style.webkitMaskImage;

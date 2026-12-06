@@ -505,6 +505,19 @@ function renderTodayScheduleList(data,w) {
     html+='<button type="button" class="today-list-course" onclick="showCourseByIndex('+item.i+')" style="--course-accent:'+color+'"><div class="today-list-time"><strong>'+esc(start?start[0]:'待定')+'</strong><span>'+esc(end?end[1]:'')+'</span><small>'+esc(span?'第'+span.s+'–'+span.e+'节':c.periodLabel||'节次待确认')+'</small></div><div class="today-list-detail"><h3>'+esc(c.name||'未命名课程')+'</h3><dl><div><dt>教室</dt><dd>'+esc(c.classroom||'待确认')+'</dd></div><div><dt>教师</dt><dd>'+esc(teacherWithTitle(c)||'待确认')+'</dd></div><div><dt>班级</dt><dd>'+esc(c.classes||'待确认')+'</dd></div></dl><span class="today-list-week">'+esc(c.week||'本周')+'</span></div></button>';
   });return html+'</div>';
 }
+/* 周日期条单独抽出来：查询进行中也要显示「当前学期这一周」的真实日期，
+   否则切学期后查询期间还挂着上一个学期的日期（春季配 11 月 30 日）。 */
+function buildWeekHead(w) {
+  const monday = new Date(SEMESTER_START); monday.setDate(monday.getDate() + (w-1)*7);
+  const now = new Date();
+  let h = '<div class="demo-head"><div class="demo-month">'+(monday.getMonth()+1)+'月</div><div class="demo-days">';
+  for (let d=1; d<=7; d++) {
+    const date = new Date(monday); date.setDate(date.getDate()+d-1);
+    const today = date.getFullYear()===now.getFullYear() && date.getMonth()===now.getMonth() && date.getDate()===now.getDate();
+    h += '<div class="demo-day'+(today?' today':'')+'"><div class="wd">'+['一','二','三','四','五','六','日'][d-1]+'</div><div class="dt">'+date.getDate()+'</div></div>';
+  }
+  return h + '</div></div>';
+}
 function buildSchedulePane(data, w, preview, missing) {
   /* 只画这一周真正要上的课，否则 16-17 周、13-14 周的课会叠到别的周上 */
   let courses = (data.courses || []).filter(function (c) {
@@ -514,15 +527,7 @@ function buildSchedulePane(data, w, preview, missing) {
   courses = coalesceCoTeachers(courses, true);
   /* 网格点击的序号必须回指这份过滤后的数组，否则会串到别的课程 */
   S.gridCourses = courses;
-  const monday = new Date(SEMESTER_START); monday.setDate(monday.getDate() + (w-1)*7);
-  const now = new Date();
-  let h = '<div class="demo-pane"><div class="demo-head"><div class="demo-month">'+(monday.getMonth()+1)+'月</div><div class="demo-days">';
-  for (let d=1; d<=7; d++) {
-    const date = new Date(monday); date.setDate(date.getDate()+d-1);
-    const today = date.getFullYear()===now.getFullYear() && date.getMonth()===now.getMonth() && date.getDate()===now.getDate();
-    h += '<div class="demo-day'+(today?' today':'')+'"><div class="wd">'+['一','二','三','四','五','六','日'][d-1]+'</div><div class="dt">'+date.getDate()+'</div></div>';
-  }
-  h += '</div></div><div class="demo-scroll"><div class="demo-periods">';
+  let h = '<div class="demo-pane">' + buildWeekHead(w) + '<div class="demo-scroll"><div class="demo-periods">';
   SCHEDULE_TIMES.forEach((t,i) => { h += '<div class="demo-period"><div class="no">'+(i+1)+'</div><div class="tm">'+t[0]+'<br>'+t[1]+'</div></div>'; });
   h += '</div><div class="demo-grid" style="height:'+SCHEDULE_TIMES.length*78+'px">';
   for (let i=1;i<SCHEDULE_TIMES.length;i++) h += '<div class="demo-line" style="top:'+i*78+'px"></div>';

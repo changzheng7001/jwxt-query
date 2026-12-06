@@ -242,7 +242,7 @@ async function runQuery(forceRefresh) {
 
   // 需要拉新数据
   showView('result', true);
-  document.getElementById('resultContent').innerHTML = '<div style="padding:20px; text-align:center;">查询中... 类型: '+type+'</div>';
+  renderQueryLoading(type);
   /* 原生 httpRequest 是同步阻塞的，先让出一帧，保证上面这句“查询中”真的被画出来 */
   await new Promise(function(r){ setTimeout(r, 0); });
 
@@ -287,6 +287,36 @@ async function runQuery(forceRefresh) {
       '<button onclick="runQuery(true)" style="flex:1;padding:11px;border-radius:10px;border:1px solid rgba(0,0,0,.12);background:transparent;color:inherit;font-size:14px;">重试</button></div>'+
       '<div style="margin-top:10px;font-size:11px;opacity:.55">类型: '+esc(type)+' · 参数: '+esc(JSON.stringify(params))+'</div></div>';
   }
+}
+
+/* 查询进行中的画面：说人话、分阶段，并且日期条按「当前所选学期的这一周」画。
+   以前这里直接把内部类型名摊给用户看（「查询中... 类型: self」），
+   而且顶栏周次和日期条要等查询成功才刷新，切学期后就会自相矛盾。 */
+var SCHEDULE_TYPES = ['self','teacher','classroom','class','course'];
+function renderQueryLoading(type) {
+  var isSched = SCHEDULE_TYPES.indexOf(type) >= 0;
+  if (isSched) {
+    /* 顶栏周次/学期文案立刻对齐，不等数据回来 */
+    try {
+      var w = scheduleWeek();
+      var tb = document.getElementById('tbWeekText');
+      if (tb) tb.textContent = '第 '+w+' 周';
+      updateSemesterText();
+      document.getElementById('resultContent').innerHTML =
+        '<div class="demo-pane">' + buildWeekHead(w) +
+        '<div style="padding:26px 20px;text-align:center;"><div class="loading"><span class="spinner"></span></div>' +
+        '<div id="queryStage" style="margin-top:10px;font-size:13px;opacity:.75;">正在取课表…</div></div></div>';
+      return;
+    } catch (e) {}
+  }
+  document.getElementById('resultContent').innerHTML =
+    '<div style="padding:26px 20px;text-align:center;"><div class="loading"><span class="spinner"></span></div>' +
+    '<div id="queryStage" style="margin-top:10px;font-size:13px;opacity:.75;">正在查询…</div></div>';
+}
+/* 换阶段提示：慢网下让用户知道在等什么，而不是对着一行字干等 */
+function setQueryStage(msg) {
+  var el = document.getElementById('queryStage');
+  if (el) el.textContent = msg;
 }
 
 // ============ 渲染结果 ============

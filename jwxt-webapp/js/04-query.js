@@ -103,17 +103,28 @@ function markFullSemester(res, sem, week) {
 }
 async function doQuery(type, params) {
   const sem = params.semester || selectedSemester();
-  // 解析课表前确保全校教师名单已就绪，教师名拆分才有精确依据
-  if (type === 'self' || type === 'teacher' || type === 'classroom' || type === 'class' || type === 'course' || type === 'courselist') {
+  /* kbxx_* 系列要靠全校教师名单才能把「课程名+教师」拆干净，必须先等名录。
+     但 self 走的学期理论课表（parseTheorySchedule）教师名直接来自 title="教师"，
+     根本不读名录 —— 以前也一起等，等于白等一次 2.7MB 下载（弱网 20~30 秒）。 */
+  if (type === 'teacher' || type === 'classroom' || type === 'class' || type === 'course' || type === 'courselist') {
+    try { setQueryStage('正在取全校教师名录…'); } catch (e) {}
     try { await ensureTeacherSet(); } catch (e) {}
+    try { setQueryStage('正在取课表…'); } catch (e) {}
+  } else if (type === 'self') {
+    /* 名录照样在后台热起来，后面查教师/教室时直接用；只是不让它挡住我的课表 */
+    try { ensureTeacherSet(); } catch (e) {}
   }
   switch(type) {
     case 'self': {
       /* 数据源统一改为「学期理论课表」：任意学期都能取到全量表，
          不再依赖上一份按周接口（它对非当前学期返回空表）。 */
+      try { setQueryStage('正在取你的课表…'); } catch (e) {}
       const html = await netGet('/jsxsd/xskb/xskb_list.do?xnxq01id=' + encodeURIComponent(sem));
       var res = parseTheorySchedule(html);
       if (res.error) {
+        /* 只有退回按周接口这条路才需要名录（它要拆教师名），这里再等 */
+        try { setQueryStage('理论课表没取到，正在改用按周接口…'); } catch (e) {}
+        try { await ensureTeacherSet(); } catch (e) {}
         /* 兜底：理论课表取不到时退回按周的旧接口，至少当前学期还能看 */
         const rq = weekMonday(params.week || '1');
         const h2 = await netGet('/jsxsd/framework/mainV_index_loadkb.htmlx?rq=' + rq + '&sjmsValue=' + KBJCMSID + '&xnxqid=' + sem + '&xswk=false');

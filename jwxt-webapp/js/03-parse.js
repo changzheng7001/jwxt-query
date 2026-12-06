@@ -235,8 +235,108 @@ function parseSchedule(html, type) {
   return parseExclusive(function () { return parseScheduleInner(html, type); });
 }
 
-async function parseScheduleInner(html, type) {
-  _LOWCONF = 0;
+/* ===== kbxx 课表解析（#10 拆分）=====
+   原 249 行巨型函数按「取矩阵 / 逐格解析 / 合并去重」拆成三段 + 顶层工具函数。
+   纯机械搬移：逻辑逐行未动，5384 条黄金基线护栏盯着。 */
+
+/* SUR_ALL：教师名拆分兜底专用百家姓（仅 matchTeacherFromName 尾兜底用）。
+   主判定是全校名录精确匹配；此表只在名录缺位/匹配不上时兜底，命中标低置信。
+   ⚠ 与 01-foundation 的 SURNAMES（拼音分组专用）角色禁止互换。 */
+const SUR_ALL = '赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜戚谢邹喻柏水窦章云苏潘葛奚范彭郎鲁韦昌马苗凤花方俞任袁柳酆鲍史唐费廉岑薛雷贺倪汤滕殷罗毕郝邬安常乐于时傅皮卞齐康伍余元卜顾孟平黄和穆萧尹姚邵湛汪祁毛禹狄米贝明臧计伏成戴谈宋茅庞熊纪舒屈项祝董梁杜阮蓝闵席季麻强贾路娄危江童颜郭梅盛林刁钟徐邱骆高夏蔡田樊胡凌霍虞万支柯昝管卢莫经房裘缪干解应宗丁宣贲邓郁单杭洪包诸左石崔吉钮龚程嵇邢滑裴陆荣翁荀羊於惠甄曲家封芮羿储靳汲邴糜松井段富巫乌焦巴弓牧隗山谷车侯宓蓬全郗班仰秋仲伊宫宁仇栾暴甘厉戎祖武符刘景詹束龙叶幸司韶郜黎蓟薄印宿白怀蒲邰从鄂索咸籍赖卓蔺屠蒙池乔阴郁胥能苍双闻莘党翟谭贡劳逄姬申扶堵冉宰郦雍卻璩桑桂濮牛寿通边扈燕冀郏浦尚农温别庄晏柴瞿阎充慕连茹习宦艾鱼容向古易慎戈廖庾终暨居衡步都耿满弘匡国文寇广禄阙东欧殳沃利蔚越夔隆师巩厍聂晁勾敖融冷訾辛阚那简饶空曾毋沙乜养鞠须丰巢关蒯相查后荆红游竺权逯盖益桓';
+
+// 从课程名尾部匹配教师名：优先真实教师名单（最长优先），否则百家姓兜底
+function matchTeacherFromName(name) {
+  if (TEACHER_SET) {
+    for (var ln = Math.min(4, name.length); ln >= 2; ln--) {
+      var tail = name.slice(-ln);
+      if (TEACHER_SET.has(tail) && name.length - ln >= 2) return tail;
+    }
+  }
+  for (var tn = 3; tn >= 2; tn--) {
+    var tail2 = name.slice(-tn);
+    if (/^[\u4e00-\u9fa5]{2,3}$/.test(tail2) && SUR_ALL.indexOf(tail2.charAt(0)) >= 0 && name.length - tn >= 2) {
+      if (TEACHER_SET) _LOWCONF++;   /* 名录在场却匹配不上，兜底拆名 = 低置信 */
+      return tail2;
+    }
+  }
+  return '';
+}
+
+/* 课表查询接口（kbxx_*_ifr）里每个课程是独立的 div.kbcontent1，
+   块内用 <br> 分行。外层 <nobr> 会让 innerText 丢掉换行，把
+   「课程名/班级/教师/周次/教室」粘成一串，所以必须按块 + 按 <br> 取行。 */
+function brLines(el) {
+  var out = [], cur = '';
+  (function walk(node) {
+    var kids = node.childNodes || [];
+    for (var i = 0; i < kids.length; i++) {
+      var n = kids[i];
+      if (n.nodeType === 3) { cur += n.nodeValue; continue; }
+      if (n.nodeType !== 1) continue;
+      var tag = n.tagName.toLowerCase();
+      if (tag === 'br') { out.push(cur); cur = ''; continue; }
+      if (tag === 'script' || tag === 'style') continue;
+      walk(n);
+    }
+  })(el);
+  out.push(cur);
+  /* 源码文本节点里还夹杂真实换行（<br> 之外），一并当行分隔处理 */
+  var flat = [];
+  out.forEach(function (s) {
+    String(s).split(/\r?\n/).forEach(function (x) {
+      var v = String(x).replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').trim();
+      if (v) flat.push(v);
+    });
+  });
+  return flat;
+}
+function blocksOf(td) {
+  var bs = td.querySelectorAll('div.kbcontent1, div.kbcontent');
+  if (bs.length) return Array.prototype.map.call(bs, brLines);
+  return [brLines(td)];
+}
+function looksWeek(L) {
+  if (!/周/.test(L) || L.length > 26) return false;
+  return /^[（(]?\s*[\d０-９,，、\-—~～至\/]+\s*[)）]?/.test(L);
+}
+function looksRoom(L) {
+  if (/周/.test(L)) return false;
+  /* 纯括号行是课程简称/分组（如 (26A法学一)），不是教室 */
+  if (/^[（(].*[)）]$/.test(L) && !/楼|馆|教室|实验室|机房|操场|场地|基地/.test(L)) return false;
+  if (/楼|馆|教室|实验室|机房|操场|场地|场馆|基地|中心|室|厅/.test(L)) return true;
+  /* 「语五（4-310）」「语音三室(C4)」「多功能室（3C1）」这类语音室/多功能室 */
+  if (/[（(][\dA-Z]+[\-－][\dA-Z]+[)）]/.test(L)) return true;
+  /* 教室编码：2-301 / y-108 / 3C5 / 4-303（25信息安全班） */
+  if (/^[（(]?[A-Za-z]{0,2}\d{1,2}(?:[-－]|[A-Za-z])\d*/.test(L)) return true;
+  /* 「2026级法学班（一、二区队）」这类以年份开头的班级名，不能当成教室 */
+  if (/班|级|队|专业|学院|系/.test(L)) return false;
+  return /^[（(]?[\dA-Za-z一二三四五六七八九十]/.test(L);
+}
+function looksClass(L) {
+  if (looksRoom(L)) return false;
+  /* 纯括号行是课程分组标记（如 (改革开放史2班)），不是班级 */
+  if (/^[（(].*[)）]$/.test(L)) return false;
+  /* 班级行有明确形态：…班23 / …队 / 2026级… / …（一、二区队）；
+     不能只因子串含「专业」就把「专业外语」这类课程名当班级 */
+  if (/(?:班|队)\s*\d{0,6}$/.test(L)) return true;
+  if (/^\d{4}级/.test(L)) return true;
+  if (/（[一二三四五六七八九十、]+区队）$/.test(L)) return true;
+  return false;
+}
+function looksTeacher(L) {
+  var t = String(L).replace(/^教师\s*[:：]?\s*/, '').trim();
+  if (!t || t.length > 24) return false;
+  if (isTeacherLine(t)) return true;
+  if (TEACHER_SET && TEACHER_SET.has(t)) return true;
+  if (!/^[\u4e00-\u9fa5·]{2,4}$/.test(t)) return false;
+  /* 首字是常见姓氏只是弱信号，不能单独定教师：
+     「经济法」的「经」就在百家姓里，会整门课被当成教师、教师名反过来被当成课程名。
+     姓氏兜底交给调用点的位置判断（后一行是周次/教室/班级才算教师）。 */
+  return false;
+}
+
+/* 段1：取矩阵——DOM 解析 + 表头偏移判定 */
+async function kbMatrix(html) {
   /* DOMParser 解 2MB 页面要 700ms 且无法切片：先让出一次，
      让加载动画画出来、排队的点击先处理掉，再进这段长活。 */
   await yieldToUI();
@@ -252,104 +352,12 @@ async function parseScheduleInner(html, type) {
     for (let i = 1; i < c2.length; i++) { if (!/^\d{2,4}$/.test(c2[i].textContent.trim())) { allP = false; break; } }
     if (allP) start = 2;
   }
-  const courses = [];
-  // 百家姓（用于拆出误并入课程名的教师名；不用 SURNAMES，因其含大量非姓常用字会误拆）
-  /* SUR_ALL：教师名拆分兜底专用百家姓（仅 matchTeacherFromName 尾兜底用）。
-     主判定是全校名录精确匹配；此表只在名录缺位/匹配不上时兜底，命中标低置信。
-     ⚠ 与 01-foundation 的 SURNAMES（拼音分组专用）角色禁止互换。 */
-  const SUR_ALL = '赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜戚谢邹喻柏水窦章云苏潘葛奚范彭郎鲁韦昌马苗凤花方俞任袁柳酆鲍史唐费廉岑薛雷贺倪汤滕殷罗毕郝邬安常乐于时傅皮卞齐康伍余元卜顾孟平黄和穆萧尹姚邵湛汪祁毛禹狄米贝明臧计伏成戴谈宋茅庞熊纪舒屈项祝董梁杜阮蓝闵席季麻强贾路娄危江童颜郭梅盛林刁钟徐邱骆高夏蔡田樊胡凌霍虞万支柯昝管卢莫经房裘缪干解应宗丁宣贲邓郁单杭洪包诸左石崔吉钮龚程嵇邢滑裴陆荣翁荀羊於惠甄曲家封芮羿储靳汲邴糜松井段富巫乌焦巴弓牧隗山谷车侯宓蓬全郗班仰秋仲伊宫宁仇栾暴甘厉戎祖武符刘景詹束龙叶幸司韶郜黎蓟薄印宿白怀蒲邰从鄂索咸籍赖卓蔺屠蒙池乔阴郁胥能苍双闻莘党翟谭贡劳逄姬申扶堵冉宰郦雍卻璩桑桂濮牛寿通边扈燕冀郏浦尚农温别庄晏柴瞿阎充慕连茹习宦艾鱼容向古易慎戈廖庾终暨居衡步都耿满弘匡国文寇广禄阙东欧殳沃利蔚越夔隆师巩厍聂晁勾敖融冷訾辛阚那简饶空曾毋沙乜养鞠须丰巢关蒯相查后荆红游竺权逯盖益桓';
-  // 真实全校教师名单（有缓存时用于精确匹配教师名，比百家姓更准）
-  if (!TEACHER_SET) loadTeacherSetFromCache();
-  // 从课程名尾部匹配教师名：优先真实教师名单（最长优先），否则百家姓兜底
-  function matchTeacherFromName(name) {
-    if (TEACHER_SET) {
-      for (var ln = Math.min(4, name.length); ln >= 2; ln--) {
-        var tail = name.slice(-ln);
-        if (TEACHER_SET.has(tail) && name.length - ln >= 2) return tail;
-      }
-    }
-    for (var tn = 3; tn >= 2; tn--) {
-      var tail2 = name.slice(-tn);
-      if (/^[\u4e00-\u9fa5]{2,3}$/.test(tail2) && SUR_ALL.indexOf(tail2.charAt(0)) >= 0 && name.length - tn >= 2) {
-        if (TEACHER_SET) _LOWCONF++;   /* 名录在场却匹配不上，兜底拆名 = 低置信 */
-        return tail2;
-      }
-    }
-    return '';
-  }
-  /* 课表查询接口（kbxx_*_ifr）里每个课程是独立的 div.kbcontent1，
-     块内用 <br> 分行。外层 <nobr> 会让 innerText 丢掉换行，把
-     「课程名/班级/教师/周次/教室」粘成一串，所以必须按块 + 按 <br> 取行。 */
-  function brLines(el) {
-    var out = [], cur = '';
-    (function walk(node) {
-      var kids = node.childNodes || [];
-      for (var i = 0; i < kids.length; i++) {
-        var n = kids[i];
-        if (n.nodeType === 3) { cur += n.nodeValue; continue; }
-        if (n.nodeType !== 1) continue;
-        var tag = n.tagName.toLowerCase();
-        if (tag === 'br') { out.push(cur); cur = ''; continue; }
-        if (tag === 'script' || tag === 'style') continue;
-        walk(n);
-      }
-    })(el);
-    out.push(cur);
-    /* 源码文本节点里还夹杂真实换行（<br> 之外），一并当行分隔处理 */
-    var flat = [];
-    out.forEach(function (s) {
-      String(s).split(/\r?\n/).forEach(function (x) {
-        var v = String(x).replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').trim();
-        if (v) flat.push(v);
-      });
-    });
-    return flat;
-  }
-  function blocksOf(td) {
-    var bs = td.querySelectorAll('div.kbcontent1, div.kbcontent');
-    if (bs.length) return Array.prototype.map.call(bs, brLines);
-    return [brLines(td)];
-  }
-  function looksWeek(L) {
-    if (!/周/.test(L) || L.length > 26) return false;
-    return /^[（(]?\s*[\d０-９,，、\-—~～至\/]+\s*[)）]?/.test(L);
-  }
-  function looksRoom(L) {
-    if (/周/.test(L)) return false;
-    /* 纯括号行是课程简称/分组（如 (26A法学一)），不是教室 */
-    if (/^[（(].*[)）]$/.test(L) && !/楼|馆|教室|实验室|机房|操场|场地|基地/.test(L)) return false;
-    if (/楼|馆|教室|实验室|机房|操场|场地|场馆|基地|中心|室|厅/.test(L)) return true;
-    /* 「语五（4-310）」「语音三室(C4)」「多功能室（3C1）」这类语音室/多功能室 */
-    if (/[（(][\dA-Z]+[\-－][\dA-Z]+[)）]/.test(L)) return true;
-    /* 教室编码：2-301 / y-108 / 3C5 / 4-303（25信息安全班） */
-    if (/^[（(]?[A-Za-z]{0,2}\d{1,2}(?:[-－]|[A-Za-z])\d*/.test(L)) return true;
-    /* 「2026级法学班（一、二区队）」这类以年份开头的班级名，不能当成教室 */
-    if (/班|级|队|专业|学院|系/.test(L)) return false;
-    return /^[（(]?[\dA-Za-z一二三四五六七八九十]/.test(L);
-  }
-  function looksClass(L) {
-    if (looksRoom(L)) return false;
-    /* 纯括号行是课程分组标记（如 (改革开放史2班)），不是班级 */
-    if (/^[（(].*[)）]$/.test(L)) return false;
-    /* 班级行有明确形态：…班23 / …队 / 2026级… / …（一、二区队）；
-       不能只因子串含「专业」就把「专业外语」这类课程名当班级 */
-    if (/(?:班|队)\s*\d{0,6}$/.test(L)) return true;
-    if (/^\d{4}级/.test(L)) return true;
-    if (/（[一二三四五六七八九十、]+区队）$/.test(L)) return true;
-    return false;
-  }
-  function looksTeacher(L) {
-    var t = String(L).replace(/^教师\s*[:：]?\s*/, '').trim();
-    if (!t || t.length > 24) return false;
-    if (isTeacherLine(t)) return true;
-    if (TEACHER_SET && TEACHER_SET.has(t)) return true;
-    if (!/^[\u4e00-\u9fa5·]{2,4}$/.test(t)) return false;
-    /* 首字是常见姓氏只是弱信号，不能单独定教师：
-       「经济法」的「经」就在百家姓里，会整门课被当成教师、教师名反过来被当成课程名。
-       姓氏兜底交给调用点的位置判断（后一行是周次/教室/班级才算教师）。 */
-    return false;
-  }
+  return {rows: rows, start: start};
+}
 
+/* 段2：逐格解析——每 40 行让出一次主线程 */
+async function parseKbRows(rows, start, type) {
+  const courses = [];
   for (let ri = start; ri < rows.length; ri++) {
     if ((ri - start) % 40 === 39) await yieldToUI();
     const cells = rows[ri].querySelectorAll('td');
@@ -423,6 +431,11 @@ async function parseScheduleInner(html, type) {
       }
     }
   }
+  return courses;
+}
+
+/* 段3a：去重 + 班级列教师修正 */
+function dedupeKbCourses(courses) {
   // 过滤伪条目：课表格子偶发把"教室名"当作独立课程重复渲染（name===classroom），并按 星期+时段+课程 去重
   const uniq = [];
   const seenK = new Set();
@@ -445,8 +458,11 @@ async function parseScheduleInner(html, type) {
       if (/^[\u4e00-\u9fa5·]{2,4}$/.test(t)) { c.teacher = t; c.classes = ''; }
     }
   });
+  return uniq;
+}
+
   /* 交叉补齐：同一门课/同一位教师只要在别的块里解析完整，就用来补缺失字段 */
-  (function fillMissing(list) {
+  function fillMissingFields(list) {
     var teacherByName = {}, nameByTeacherClass = {}, nameByTeacherRoom = {};
     list.forEach(function (c) {
       if (c.name && c.teacher) {
@@ -480,7 +496,17 @@ async function parseScheduleInner(html, type) {
       if (!c.name) c.name = '';
       if (!c.teacher) c.teacher = '';
     });
-  })(uniq);
+}
+
+async function parseScheduleInner(html, type) {
+  _LOWCONF = 0;
+  const m = await kbMatrix(html);
+  if (m.error) return {courses: [], error: m.error};
+  // 真实全校教师名单（有缓存时用于精确匹配教师名，比百家姓更准）
+  if (!TEACHER_SET) loadTeacherSetFromCache();
+  const courses = await parseKbRows(m.rows, m.start, type);
+  const uniq = dedupeKbCourses(courses);
+  fillMissingFields(uniq);
   var merged = mergeSameCourse(uniq, type);
   return {courses: merged, count: merged.length};
 }

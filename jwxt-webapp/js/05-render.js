@@ -365,6 +365,206 @@ function renderResult(type, data) {
     try { if (typeof scheduleTip === 'function') scheduleTip('渲染出错，已回到可用状态，可点「重新加载」'); } catch (_) {}
   }
 }
+/* ===== 各查询类型的内容面板（#10 拆分）=====
+   从 renderResultImpl 逐分支机械搬出，逻辑未动；renderResultImpl 只剩
+   「画外壳（顶栏/周次/学期行）+ 按类型分发 + 兜底空态」。 */
+function renderScorePane(el, data) {
+  if (!data.courses || !data.courses.length) { el.innerHTML = '<div class="empty-text">无成绩</div>'; return; }
+  let h = '<div class="table-wrap"><table><thead><tr><th>课程</th><th>成绩</th><th>学分</th><th>绩点</th><th>性质</th><th>学期</th></tr></thead><tbody>';
+  data.courses.forEach(c => {
+    const fail = !isPass(c.grade);
+    h += '<tr><td style="'+(fail?'color:var(--pink-deep);':'')+'">'+esc(c.name)+'</td>';
+    h += '<td class="'+(fail?'failed':'')+'">'+esc(c.grade)+'</td>';
+    h += '<td>'+c.credit+'</td><td>'+(c.gpa||'—')+'</td>';
+    h += '<td style="font-size:11px;">'+esc(c.courseNature||'')+'</td>';
+    h += '<td style="font-size:11px; color:var(--ink-light);">'+esc(c.semester ? semesterLabel(c.semester) : '')+'</td></tr>';
+  });
+  el.innerHTML = h + '</tbody></table></div>';
+}
+
+function renderGpaPane(el, data) {
+  const f = data.failedCourses || [];
+  let h = '<div class="gpa-hero"><div class="label">GPA</div><div class="value">'+data.gpa.toFixed(2)+'</div><div class="sub">加权均分 '+(data.weightedAvg||'—')+'</div></div>';
+  h += '<div class="stats-row">';
+  h += '<div class="stat-box pink"><div class="label">已修学分</div><div class="value">'+data.passedCredits+'</div></div>';
+  h += '<div class="stat-box green"><div class="label">总学分</div><div class="value">'+data.totalCredits+'</div></div>';
+  h += '<div class="stat-box cream"><div class="label">挂科</div><div class="value" style="color:'+(data.failedCount?'var(--pink-deep)':'var(--green)')+'">'+data.failedCount+'</div></div>';
+  h += '</div>';
+  if (f.length) {
+    h += '<div class="card card-pink" style="padding:10px;"><div class="card-header"><span class="mono">不及格</span></div>';
+    f.forEach(c => { h += '<p style="color:var(--pink-deep); font-size:12px; padding:3px 0;">⚠ '+esc(c.name)+' ('+esc(c.grade)+')</p>'; });
+    h += '</div>';
+  }
+  el.innerHTML = h;
+}
+
+function renderProgressPane(el, data) {
+  if (!data.rows || !data.rows.length) {
+    var errMsg = data.error || '无进度数据';
+    if (data.raw) errMsg += diagFold('排查信息（原始返回）', data.raw);
+    el.innerHTML = '<div class="empty-text">' + errMsg + '</div>';
+    return;
+  }
+  // 先显示表格形式，确保能看到数据
+  var headers = Object.keys(data.rows[0]);
+  var h = '<div class="table-wrap"><table><thead><tr>';
+  headers.forEach(function(hd) { h += '<th>'+esc(hd)+'</th>'; });
+  h += '</tr></thead><tbody>';
+  data.rows.forEach(function(r) {
+    h += '<tr>';
+    headers.forEach(function(hd) { h += '<td>'+esc(r[hd])+'</td>'; });
+    h += '</tr>';
+  });
+  el.innerHTML = h + '</tbody></table></div>';
+}
+
+function renderExamPane(el, data) {
+  if (!data.exams || !data.exams.length) { el.innerHTML = '<div class="empty-text">'+esc(data.error||'无考试安排')+'</div>'; return; }
+  const headers = Object.keys(data.exams[0]);
+  let h = '<div class="table-wrap"><table><thead><tr>';
+  headers.forEach(hd => h += '<th>'+esc(hd)+'</th>');
+  h += '</tr></thead><tbody>';
+  data.exams.forEach(e => {
+    h += '<tr>';
+    headers.forEach(hd => h += '<td>'+esc(e[hd])+'</td>');
+    h += '</tr>';
+  });
+  el.innerHTML = h + '</tbody></table></div>';
+}
+
+function renderProfilePane(el, data) {
+  var keys = Object.keys(data);
+  if (!keys.length) { el.innerHTML = '<div class="empty-text">无学籍信息</div>'; return; }
+  var highlightKeys = ['姓名', '学号', '班级'];
+  var h = '<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">';
+  keys.forEach(function(k) {
+    var isHighlight = false;
+    for (var hi = 0; hi < highlightKeys.length; hi++) {
+      if (k.indexOf(highlightKeys[hi]) >= 0 || highlightKeys[hi].indexOf(k) >= 0) {
+        isHighlight = true; break;
+      }
+    }
+    if (isHighlight) {
+      h += '<div style="background:var(--green); border:2px solid var(--green); border-radius:6px; padding:12px;">';
+      h += '<div style="font-size:11px; color:var(--pink); font-family:monospace;">' + esc(k) + '</div>';
+      h += '<div style="font-size:15px; color:var(--cream); margin-top:4px;">' + esc(data[k] || '—') + '</div>';
+      h += '</div>';
+    } else {
+      h += '<div style="background:var(--cream-2); border:2px solid var(--green); border-radius:6px; padding:12px;">';
+      h += '<div style="font-size:11px; color:var(--green); font-family:monospace;">' + esc(k) + '</div>';
+      h += '<div style="font-size:15px; color:var(--ink); margin-top:4px;">' + esc(data[k] || '—') + '</div>';
+      h += '</div>';
+    }
+  });
+  el.innerHTML = h + '</div>';
+}
+
+function renderElectivesPane(el, data) {
+  if (!data.electives || !data.electives.length) {
+    var errMsg = data.error || '无选课结果';
+    if (data.raw) errMsg += diagFold('排查信息（原始返回）', data.raw);
+    el.innerHTML = '<div class="empty-text">' + errMsg + '</div>';
+    return;
+  }
+  // 先显示表格形式，确保能看到数据
+  var headers = Object.keys(data.electives[0]);
+  var h = '<div class="table-wrap"><table><thead><tr>';
+  headers.forEach(function(hd) { h += '<th>'+esc(hd)+'</th>'; });
+  h += '</tr></thead><tbody>';
+  data.electives.forEach(function(row) {
+    h += '<tr>';
+    headers.forEach(function(hd) { h += '<td>'+esc(row[hd])+'</td>'; });
+    h += '</tr>';
+  });
+  el.innerHTML = h + '</tbody></table></div>';
+}
+
+function renderEmptyPane(el, data) {
+  if (!data.buildings || !data.buildings.length) {
+    el.innerHTML = '<div class="empty-text">无空教室数据<br><br>请先登录并查询一次「全校教室」，让 App 拿到教室名单后再看空教室</div>';
+    return;
+  }
+  var SLOT_LABEL = ['第1-2节','第3-4节','第5-6节','第7-8节','第9-10节','第11-12节'];
+  var DAY_LABELS = ['周一','周二','周三','周四','周五'];
+  if (S.emptyBuilding === undefined || !data.buildings.find(function(b){return b.building===S.emptyBuilding;})) {
+    S.emptyBuilding = data.buildings[0].building;
+  }
+  var h = '<div class="empty-pane-inner"><div style="padding:4px 2px 8px; font-size:12px; color:var(--ink-light);">第'+data.week+'周 · 周一至周五 · 点击格子查看具体空教室</div>';
+  // 教学楼选择器（横向标签）
+  h += '<div style="display:flex; gap:6px; overflow-x:auto; padding:4px 0 12px; -webkit-overflow-scrolling:touch;">';
+  data.buildings.forEach(function(bd) {
+    var active = bd.building === S.emptyBuilding;
+    h += '<button onclick="selectEmptyBuilding(\''+bd.building+'\')" style="flex-shrink:0; padding:6px 14px; border-radius:16px; border:1px solid '+(active?'var(--accent)':'var(--border)')+'; background:'+(active?'var(--accent)':'transparent')+'; color:'+(active?'#fff':'var(--ink)')+'; font-size:13px; font-weight:600;">'+esc(bd.label)+'</button>';
+  });
+  h += '</div>';
+  // 只显示选中教学楼的矩阵：复刻易校园真实课表样式
+  var bd = data.buildings.find(function(b){return b.building===S.emptyBuilding;});
+  if (bd) {
+    var todayDow = new Date().getDay(); todayDow = todayDow===0?7:todayDow;
+    // 计算本周一~周五的日期
+    var now = new Date();
+    var dow = (now.getDay()+6)%7; // 周一=0
+    var monday = new Date(now); monday.setDate(now.getDate()-dow);
+    h += '<div style="margin:4px 0 16px;">';
+    h += '<div style="font-weight:700; font-size:16px; margin:4px 0 2px;">'+esc(bd.label)+'</div>';
+    h += '<div style="font-size:11px; color:var(--ink-light); margin-bottom:12px;">共 '+bd.rooms.length+' 间 · 点击格子查看</div>';
+    // Grid 容器：1 节次列(40px) + 5 天列，格子间有间距
+    h += '<div style="display:grid; grid-template-columns:40px repeat(5,1fr); gap:4px; padding:4px;">';
+    // 左上角角格（月份）
+    h += '<div style="display:flex; align-items:flex-end; justify-content:center; padding-bottom:8px; font-size:11px; color:var(--ink-light); font-weight:600;">'+(monday.getMonth()+1)+'月</div>';
+    // 表头：星期几 + 日期，今天用胶囊高亮
+    for (var di=0; di<5; di++) {
+      var ddate = new Date(monday); ddate.setDate(monday.getDate()+di);
+      var isToday = (di+1)===todayDow;
+      var DAY_CH = ['一','二','三','四','五'];
+      h += '<div style="text-align:center; padding:4px 0 8px;">';
+      h += '<div style="font-size:12px; color:var(--ink-light); font-weight:600; margin-bottom:2px;">周'+DAY_CH[di]+'</div>';
+      if (isToday) {
+        h += '<div style="display:inline-block; width:26px; height:26px; line-height:26px; border-radius:50%; background:var(--accent); color:#fff; font-size:13px; font-weight:700;">'+ddate.getDate()+'</div>';
+      } else {
+        h += '<div style="font-size:13px; color:var(--ink); font-weight:600;">'+ddate.getDate()+'</div>';
+      }
+      h += '</div>';
+    }
+    // 6 大节 × 5 天
+    /* #12 单源：大节时间 = 小节表（06-ui SCHEDULE_TIMES）每两节合并，
+       不再手抄第二份。改作息只改 SCHEDULE_TIMES 一处。 */
+    var EMPTY_TIMES = SCHEDULE_TIMES.filter(function(_, i){ return i % 2 === 0; })
+      .map(function(t, i){ return [t[0], SCHEDULE_TIMES[2 * i + 1][1]]; });
+    bd.grid.forEach(function(row, si) {
+      // 节次列：节次号 + 上下课时间
+      h += '<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:13px; font-weight:700; color:var(--ink-light); line-height:1.2;">';
+      h += '<span>'+(si+1)+'</span>';
+      h += '<span style="font-size:8px; font-weight:400; color:var(--ink-light); margin-top:2px;">'+EMPTY_TIMES[si][0]+'<br>'+EMPTY_TIMES[si][1]+'</span>';
+      h += '</div>';
+      row.forEach(function(free, di) {
+        var n = free.length;
+        var isToday = (di+1)===todayDow;
+        if (n > 0) {
+          h += '<div onclick="showEmptyDetail(\''+bd.building+'\','+di+','+si+')" style="border-radius:10px; padding:10px 4px; text-align:center; cursor:pointer; min-height:48px; display:flex; flex-direction:column; align-items:center; justify-content:center; background:'+(isToday?'color-mix(in srgb, var(--accent) 15%, transparent)':'color-mix(in srgb, var(--accent) 7%, transparent)')+';">';
+          h += '<b style="font-size:17px; color:var(--accent); line-height:1.1;">'+n+'</b>';
+          h += '<div style="font-size:9px; color:var(--ink-light); margin-top:2px;">间空</div>';
+          h += '</div>';
+        } else {
+          h += '<div style="border-radius:10px; min-height:48px; background:transparent;"></div>';
+        }
+      });
+    });
+    h += '</div></div>';
+  }
+  h += '</div>';
+  el.innerHTML = h;
+  // 弹窗容器
+  if (!document.getElementById('emptyModal')) {
+    var m = document.createElement('div');
+    m.id = 'emptyModal';
+    m.style.cssText = 'display:none; position:fixed; top:0; left:0; right:0; bottom:0; z-index:9999; background:rgba(0,0,0,.4);';
+    m.onclick = function(e){ if(e.target===m) m.style.display='none'; };
+    m.innerHTML = '<div style="position:absolute; bottom:0; left:0; right:0; max-height:70vh; overflow-y:auto; background:var(--sheet-bg); border-radius:16px 16px 0 0; padding:16px; box-sizing:border-box; border-top:1px solid var(--line);;"></div>';
+    document.body.appendChild(m);
+  }
+}
+
 function renderResultImpl(type, data) {
   const el = document.getElementById('resultContent');
   S.lastType = type;
@@ -408,201 +608,15 @@ function renderResultImpl(type, data) {
   if (block) block.style.display = (hasWeek || hasSem) ? '' : 'none';
   if (hasSem) updateSemesterText();
 
-  if (type === 'score') {
-    if (!data.courses || !data.courses.length) { el.innerHTML = '<div class="empty-text">无成绩</div>'; return; }
-    let h = '<div class="table-wrap"><table><thead><tr><th>课程</th><th>成绩</th><th>学分</th><th>绩点</th><th>性质</th><th>学期</th></tr></thead><tbody>';
-    data.courses.forEach(c => {
-      const fail = !isPass(c.grade);
-      h += '<tr><td style="'+(fail?'color:var(--pink-deep);':'')+'">'+esc(c.name)+'</td>';
-      h += '<td class="'+(fail?'failed':'')+'">'+esc(c.grade)+'</td>';
-      h += '<td>'+c.credit+'</td><td>'+(c.gpa||'—')+'</td>';
-      h += '<td style="font-size:11px;">'+esc(c.courseNature||'')+'</td>';
-      h += '<td style="font-size:11px; color:var(--ink-light);">'+esc(c.semester ? semesterLabel(c.semester) : '')+'</td></tr>';
-    });
-    el.innerHTML = h + '</tbody></table></div>';
-
-  } else if (type === 'gpa') {
-    const f = data.failedCourses || [];
-    let h = '<div class="gpa-hero"><div class="label">GPA</div><div class="value">'+data.gpa.toFixed(2)+'</div><div class="sub">加权均分 '+(data.weightedAvg||'—')+'</div></div>';
-    h += '<div class="stats-row">';
-    h += '<div class="stat-box pink"><div class="label">已修学分</div><div class="value">'+data.passedCredits+'</div></div>';
-    h += '<div class="stat-box green"><div class="label">总学分</div><div class="value">'+data.totalCredits+'</div></div>';
-    h += '<div class="stat-box cream"><div class="label">挂科</div><div class="value" style="color:'+(data.failedCount?'var(--pink-deep)':'var(--green)')+'">'+data.failedCount+'</div></div>';
-    h += '</div>';
-    if (f.length) {
-      h += '<div class="card card-pink" style="padding:10px;"><div class="card-header"><span class="mono">不及格</span></div>';
-      f.forEach(c => { h += '<p style="color:var(--pink-deep); font-size:12px; padding:3px 0;">⚠ '+esc(c.name)+' ('+esc(c.grade)+')</p>'; });
-      h += '</div>';
-    }
-    el.innerHTML = h;
-
-  } else if (type === 'progress') {
-    if (!data.rows || !data.rows.length) {
-      var errMsg = data.error || '无进度数据';
-      if (data.raw) errMsg += diagFold('排查信息（原始返回）', data.raw);
-      el.innerHTML = '<div class="empty-text">' + errMsg + '</div>';
-      return;
-    }
-    // 先显示表格形式，确保能看到数据
-    var headers = Object.keys(data.rows[0]);
-    var h = '<div class="table-wrap"><table><thead><tr>';
-    headers.forEach(function(hd) { h += '<th>'+esc(hd)+'</th>'; });
-    h += '</tr></thead><tbody>';
-    data.rows.forEach(function(r) {
-      h += '<tr>';
-      headers.forEach(function(hd) { h += '<td>'+esc(r[hd])+'</td>'; });
-      h += '</tr>';
-    });
-    el.innerHTML = h + '</tbody></table></div>';
-
-  } else if (type === 'exam') {
-    if (!data.exams || !data.exams.length) { el.innerHTML = '<div class="empty-text">'+esc(data.error||'无考试安排')+'</div>'; return; }
-    const headers = Object.keys(data.exams[0]);
-    let h = '<div class="table-wrap"><table><thead><tr>';
-    headers.forEach(hd => h += '<th>'+esc(hd)+'</th>');
-    h += '</tr></thead><tbody>';
-    data.exams.forEach(e => {
-      h += '<tr>';
-      headers.forEach(hd => h += '<td>'+esc(e[hd])+'</td>');
-      h += '</tr>';
-    });
-    el.innerHTML = h + '</tbody></table></div>';
-
-  } else if (type === 'profile') {
-    var keys = Object.keys(data);
-    if (!keys.length) { el.innerHTML = '<div class="empty-text">无学籍信息</div>'; return; }
-    var highlightKeys = ['姓名', '学号', '班级'];
-    var h = '<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">';
-    keys.forEach(function(k) {
-      var isHighlight = false;
-      for (var hi = 0; hi < highlightKeys.length; hi++) {
-        if (k.indexOf(highlightKeys[hi]) >= 0 || highlightKeys[hi].indexOf(k) >= 0) {
-          isHighlight = true; break;
-        }
-      }
-      if (isHighlight) {
-        h += '<div style="background:var(--green); border:2px solid var(--green); border-radius:6px; padding:12px;">';
-        h += '<div style="font-size:11px; color:var(--pink); font-family:monospace;">' + esc(k) + '</div>';
-        h += '<div style="font-size:15px; color:var(--cream); margin-top:4px;">' + esc(data[k] || '—') + '</div>';
-        h += '</div>';
-      } else {
-        h += '<div style="background:var(--cream-2); border:2px solid var(--green); border-radius:6px; padding:12px;">';
-        h += '<div style="font-size:11px; color:var(--green); font-family:monospace;">' + esc(k) + '</div>';
-        h += '<div style="font-size:15px; color:var(--ink); margin-top:4px;">' + esc(data[k] || '—') + '</div>';
-        h += '</div>';
-      }
-    });
-    el.innerHTML = h + '</div>';
-
-  } else if (type === 'electives') {
-    if (!data.electives || !data.electives.length) {
-      var errMsg = data.error || '无选课结果';
-      if (data.raw) errMsg += diagFold('排查信息（原始返回）', data.raw);
-      el.innerHTML = '<div class="empty-text">' + errMsg + '</div>';
-      return;
-    }
-    // 先显示表格形式，确保能看到数据
-    var headers = Object.keys(data.electives[0]);
-    var h = '<div class="table-wrap"><table><thead><tr>';
-    headers.forEach(function(hd) { h += '<th>'+esc(hd)+'</th>'; });
-    h += '</tr></thead><tbody>';
-    data.electives.forEach(function(row) {
-      h += '<tr>';
-      headers.forEach(function(hd) { h += '<td>'+esc(row[hd])+'</td>'; });
-      h += '</tr>';
-    });
-    el.innerHTML = h + '</tbody></table></div>';
-
-  } else if (type === 'empty') {
-    if (!data.buildings || !data.buildings.length) {
-      el.innerHTML = '<div class="empty-text">无空教室数据<br><br>请先登录并查询一次「全校教室」，让 App 拿到教室名单后再看空教室</div>';
-      return;
-    }
-    var SLOT_LABEL = ['第1-2节','第3-4节','第5-6节','第7-8节','第9-10节','第11-12节'];
-    var DAY_LABELS = ['周一','周二','周三','周四','周五'];
-    if (S.emptyBuilding === undefined || !data.buildings.find(function(b){return b.building===S.emptyBuilding;})) {
-      S.emptyBuilding = data.buildings[0].building;
-    }
-    var h = '<div class="empty-pane-inner"><div style="padding:4px 2px 8px; font-size:12px; color:var(--ink-light);">第'+data.week+'周 · 周一至周五 · 点击格子查看具体空教室</div>';
-    // 教学楼选择器（横向标签）
-    h += '<div style="display:flex; gap:6px; overflow-x:auto; padding:4px 0 12px; -webkit-overflow-scrolling:touch;">';
-    data.buildings.forEach(function(bd) {
-      var active = bd.building === S.emptyBuilding;
-      h += '<button onclick="selectEmptyBuilding(\''+bd.building+'\')" style="flex-shrink:0; padding:6px 14px; border-radius:16px; border:1px solid '+(active?'var(--accent)':'var(--border)')+'; background:'+(active?'var(--accent)':'transparent')+'; color:'+(active?'#fff':'var(--ink)')+'; font-size:13px; font-weight:600;">'+esc(bd.label)+'</button>';
-    });
-    h += '</div>';
-    // 只显示选中教学楼的矩阵：复刻易校园真实课表样式
-    var bd = data.buildings.find(function(b){return b.building===S.emptyBuilding;});
-    if (bd) {
-      var todayDow = new Date().getDay(); todayDow = todayDow===0?7:todayDow;
-      // 计算本周一~周五的日期
-      var now = new Date();
-      var dow = (now.getDay()+6)%7; // 周一=0
-      var monday = new Date(now); monday.setDate(now.getDate()-dow);
-      h += '<div style="margin:4px 0 16px;">';
-      h += '<div style="font-weight:700; font-size:16px; margin:4px 0 2px;">'+esc(bd.label)+'</div>';
-      h += '<div style="font-size:11px; color:var(--ink-light); margin-bottom:12px;">共 '+bd.rooms.length+' 间 · 点击格子查看</div>';
-      // Grid 容器：1 节次列(40px) + 5 天列，格子间有间距
-      h += '<div style="display:grid; grid-template-columns:40px repeat(5,1fr); gap:4px; padding:4px;">';
-      // 左上角角格（月份）
-      h += '<div style="display:flex; align-items:flex-end; justify-content:center; padding-bottom:8px; font-size:11px; color:var(--ink-light); font-weight:600;">'+(monday.getMonth()+1)+'月</div>';
-      // 表头：星期几 + 日期，今天用胶囊高亮
-      for (var di=0; di<5; di++) {
-        var ddate = new Date(monday); ddate.setDate(monday.getDate()+di);
-        var isToday = (di+1)===todayDow;
-        var DAY_CH = ['一','二','三','四','五'];
-        h += '<div style="text-align:center; padding:4px 0 8px;">';
-        h += '<div style="font-size:12px; color:var(--ink-light); font-weight:600; margin-bottom:2px;">周'+DAY_CH[di]+'</div>';
-        if (isToday) {
-          h += '<div style="display:inline-block; width:26px; height:26px; line-height:26px; border-radius:50%; background:var(--accent); color:#fff; font-size:13px; font-weight:700;">'+ddate.getDate()+'</div>';
-        } else {
-          h += '<div style="font-size:13px; color:var(--ink); font-weight:600;">'+ddate.getDate()+'</div>';
-        }
-        h += '</div>';
-      }
-      // 6 大节 × 5 天
-      /* #12 单源：大节时间 = 小节表（06-ui SCHEDULE_TIMES）每两节合并，
-         不再手抄第二份。改作息只改 SCHEDULE_TIMES 一处。 */
-      var EMPTY_TIMES = SCHEDULE_TIMES.filter(function(_, i){ return i % 2 === 0; })
-        .map(function(t, i){ return [t[0], SCHEDULE_TIMES[2 * i + 1][1]]; });
-      bd.grid.forEach(function(row, si) {
-        // 节次列：节次号 + 上下课时间
-        h += '<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:13px; font-weight:700; color:var(--ink-light); line-height:1.2;">';
-        h += '<span>'+(si+1)+'</span>';
-        h += '<span style="font-size:8px; font-weight:400; color:var(--ink-light); margin-top:2px;">'+EMPTY_TIMES[si][0]+'<br>'+EMPTY_TIMES[si][1]+'</span>';
-        h += '</div>';
-        row.forEach(function(free, di) {
-          var n = free.length;
-          var isToday = (di+1)===todayDow;
-          if (n > 0) {
-            h += '<div onclick="showEmptyDetail(\''+bd.building+'\','+di+','+si+')" style="border-radius:10px; padding:10px 4px; text-align:center; cursor:pointer; min-height:48px; display:flex; flex-direction:column; align-items:center; justify-content:center; background:'+(isToday?'color-mix(in srgb, var(--accent) 15%, transparent)':'color-mix(in srgb, var(--accent) 7%, transparent)')+';">';
-            h += '<b style="font-size:17px; color:var(--accent); line-height:1.1;">'+n+'</b>';
-            h += '<div style="font-size:9px; color:var(--ink-light); margin-top:2px;">间空</div>';
-            h += '</div>';
-          } else {
-            h += '<div style="border-radius:10px; min-height:48px; background:transparent;"></div>';
-          }
-        });
-      });
-      h += '</div></div>';
-    }
-    h += '</div>';
-    el.innerHTML = h;
-    // 弹窗容器
-    if (!document.getElementById('emptyModal')) {
-      var m = document.createElement('div');
-      m.id = 'emptyModal';
-      m.style.cssText = 'display:none; position:fixed; top:0; left:0; right:0; bottom:0; z-index:9999; background:rgba(0,0,0,.4);';
-      m.onclick = function(e){ if(e.target===m) m.style.display='none'; };
-      m.innerHTML = '<div style="position:absolute; bottom:0; left:0; right:0; max-height:70vh; overflow-y:auto; background:var(--sheet-bg); border-radius:16px 16px 0 0; padding:16px; box-sizing:border-box; border-top:1px solid var(--line);;"></div>';
-      document.body.appendChild(m);
-    }
-
-  } else if (type === 'courselist') {
-    renderCourseList(data);
-  } else {
-    renderScheduleResult(type, data);
-  }
+  if (type === 'score') renderScorePane(el, data);
+  else if (type === 'gpa') renderGpaPane(el, data);
+  else if (type === 'progress') renderProgressPane(el, data);
+  else if (type === 'exam') renderExamPane(el, data);
+  else if (type === 'profile') renderProfilePane(el, data);
+  else if (type === 'electives') renderElectivesPane(el, data);
+  else if (type === 'empty') renderEmptyPane(el, data);
+  else if (type === 'courselist') renderCourseList(data);
+  else renderScheduleResult(type, data);
   /* 走到这里还是一片空白，说明某个分支静默没画出内容：补一张最小空态 */
   if (el && !el.innerHTML.trim()) {
     el.innerHTML = '<div class="empty-text">暂无数据<br><br>点右上刷新重试</div>';

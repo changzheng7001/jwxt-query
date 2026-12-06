@@ -98,7 +98,11 @@ async function completeTruncatedTeachers(res, html, sem) {
 /* 课表类结果统一打标记：数据覆盖整学期，渲染时按 c.week 自行过滤周次。
    week 只用来让结果页记住“用户当时看的是第几周”。 */
 function markFullSemester(res, sem, week) {
-  if (res && !res.error) { res.semester = sem; res.allWeeks = true; if (week) res.week = week; }
+  if (res && !res.error) {
+    res.semester = sem; res.allWeeks = true; if (week) res.week = week;
+    /* #5：本次解析的低置信拆名数随结果入缓存，渲染层按比例告警 */
+    try { res.lowConf = takeLowConf(); } catch (e) {}
+  }
   return res;
 }
 async function doQuery(type, params) {
@@ -473,6 +477,8 @@ function getCache(k) {
     if (_CACHE_MEM[key] !== undefined) return _CACHE_MEM[key];
     try{
       var item=JSON.parse(localStorage.getItem(CK+key)||'null');
+      /* #7：解析器版本不符（含无 pv 的旧缓存）直接丢弃并清掉，强制回源重解析 */
+      if(item&&item.pv!==PARSER_VER){try{localStorage.removeItem(CK+key);}catch(e){}return null;}
       var ok=item&&item.data!=null&&!item.data.error?item:null;
       if(ok)_CACHE_MEM[key]=ok;
       return ok;
@@ -493,7 +499,7 @@ function getCache(k) {
 function semesterForDate(date){var y=date.getMonth()>=7?date.getFullYear():date.getFullYear()-1;return y+'-'+(y+1)+'-'+(date.getMonth()>=7?'1':'2');}
 function setCache(k, v) {
   if(v==null||v.error)return false;
-  var payload=JSON.stringify({data:v,t:Date.now()});
+  var payload=JSON.stringify({data:v,t:Date.now(),pv:PARSER_VER});
   try {localStorage.setItem(CK+k,payload);_CACHE_MEM[k]={data:v,t:JSON.parse(payload).t};return true;}
   catch(e){
     /* 整学期课表一份就是几百 KB，写满时不能只是弹个提示就丢数据。

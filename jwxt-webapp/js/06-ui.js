@@ -563,6 +563,16 @@ function renderScheduleResult(type, data) {
      这里在渲染前再并一次，保证格子/列表/详情都只看到一门课。 */
   if (data && Array.isArray(data.courses)) data.courses = coalesceCoTeachers(data.courses);
   const courses = data.courses || []; S.lastCourses = courses;
+  /* #6 失配检测：只对真实解析产物（allWeeks 标记）检查；未登录空态不查。
+     只挂警告条，不改数据、不自动修。 */
+  var sanityHtml = '';
+  if (data.allWeeks && typeof parseSanity === 'function') {
+    var san = parseSanity(courses, data.lowConf || 0);
+    if (!san.ok) {
+      sanityHtml = '<div class="demo-unplaced" style="border-left:3px solid #c0392b;padding-left:8px">本表可能解析异常，请与教务系统核对' +
+        diagFold('排查信息', san.reasons.join('；')) + '</div>';
+    }
+  }
   const w = scheduleWeek();
   document.getElementById('tbWeekText').textContent = '第 '+w+' 周';
   /* 非当前学期没有“本周”概念：不做红字提示，也不给“回到本周” */
@@ -576,6 +586,7 @@ function renderScheduleResult(type, data) {
   const el = document.getElementById('resultContent');
   if (S.scheduleForm !== 'list') {
     el.innerHTML = buildSchedulePane(data,w,false,!!data.emptyWeek);
+    if (sanityHtml) el.querySelector('.demo-head').insertAdjacentHTML('afterend', sanityHtml);
     const unplaced = courses.filter(c => !courseSpan(c));
     if (S.gridOverflow > 0) {
       const tip = document.createElement('div'); tip.className = 'demo-unplaced demo-overflow-tip';
@@ -589,7 +600,7 @@ function renderScheduleResult(type, data) {
     }
     return;
   }
-  el.innerHTML = renderTodayScheduleList(data,w);
+  el.innerHTML = sanityHtml + renderTodayScheduleList(data,w);
 }
 
 /* 启动流程：每一步单独兜住异常，任何一步出错都不能把后面的初始化一起掐掉。

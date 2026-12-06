@@ -179,6 +179,10 @@ function esc(s) { return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&a
 // 真实全校教师名单：优先用缓存，缓存缺失时由 ensureTeacherSet 自动空参预拉一次
 var TEACHER_SET = null;
 var _teacherSetLoading = false;
+/* 低置信拆名计数（#5）：名录已就绪但尾部名字不在名录里、靠 SUR_ALL 兜底拆出的，
+   每次 +1。markFullSemester 取走并清零，随结果存进缓存，渲染层按比例挂警告。 */
+var _LOWCONF = 0;
+function takeLowConf() { var v = _LOWCONF; _LOWCONF = 0; return v; }
 
 function loadTeacherSetFromCache() {
   try {
@@ -232,6 +236,7 @@ function parseSchedule(html, type) {
 }
 
 async function parseScheduleInner(html, type) {
+  _LOWCONF = 0;
   /* DOMParser 解 2MB 页面要 700ms 且无法切片：先让出一次，
      让加载动画画出来、排队的点击先处理掉，再进这段长活。 */
   await yieldToUI();
@@ -249,6 +254,9 @@ async function parseScheduleInner(html, type) {
   }
   const courses = [];
   // 百家姓（用于拆出误并入课程名的教师名；不用 SURNAMES，因其含大量非姓常用字会误拆）
+  /* SUR_ALL：教师名拆分兜底专用百家姓（仅 matchTeacherFromName 尾兜底用）。
+     主判定是全校名录精确匹配；此表只在名录缺位/匹配不上时兜底，命中标低置信。
+     ⚠ 与 01-foundation 的 SURNAMES（拼音分组专用）角色禁止互换。 */
   const SUR_ALL = '赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜戚谢邹喻柏水窦章云苏潘葛奚范彭郎鲁韦昌马苗凤花方俞任袁柳酆鲍史唐费廉岑薛雷贺倪汤滕殷罗毕郝邬安常乐于时傅皮卞齐康伍余元卜顾孟平黄和穆萧尹姚邵湛汪祁毛禹狄米贝明臧计伏成戴谈宋茅庞熊纪舒屈项祝董梁杜阮蓝闵席季麻强贾路娄危江童颜郭梅盛林刁钟徐邱骆高夏蔡田樊胡凌霍虞万支柯昝管卢莫经房裘缪干解应宗丁宣贲邓郁单杭洪包诸左石崔吉钮龚程嵇邢滑裴陆荣翁荀羊於惠甄曲家封芮羿储靳汲邴糜松井段富巫乌焦巴弓牧隗山谷车侯宓蓬全郗班仰秋仲伊宫宁仇栾暴甘厉戎祖武符刘景詹束龙叶幸司韶郜黎蓟薄印宿白怀蒲邰从鄂索咸籍赖卓蔺屠蒙池乔阴郁胥能苍双闻莘党翟谭贡劳逄姬申扶堵冉宰郦雍卻璩桑桂濮牛寿通边扈燕冀郏浦尚农温别庄晏柴瞿阎充慕连茹习宦艾鱼容向古易慎戈廖庾终暨居衡步都耿满弘匡国文寇广禄阙东欧殳沃利蔚越夔隆师巩厍聂晁勾敖融冷訾辛阚那简饶空曾毋沙乜养鞠须丰巢关蒯相查后荆红游竺权逯盖益桓';
   // 真实全校教师名单（有缓存时用于精确匹配教师名，比百家姓更准）
   if (!TEACHER_SET) loadTeacherSetFromCache();
@@ -262,7 +270,10 @@ async function parseScheduleInner(html, type) {
     }
     for (var tn = 3; tn >= 2; tn--) {
       var tail2 = name.slice(-tn);
-      if (/^[\u4e00-\u9fa5]{2,3}$/.test(tail2) && SUR_ALL.indexOf(tail2.charAt(0)) >= 0 && name.length - tn >= 2) return tail2;
+      if (/^[\u4e00-\u9fa5]{2,3}$/.test(tail2) && SUR_ALL.indexOf(tail2.charAt(0)) >= 0 && name.length - tn >= 2) {
+        if (TEACHER_SET) _LOWCONF++;   /* 名录在场却匹配不上，兜底拆名 = 低置信 */
+        return tail2;
+      }
     }
     return '';
   }
@@ -969,3 +980,30 @@ function roomKey(s) {
 }
 
 // 「课程课表」接口能列出某门课所有班级/教师/周次；用它补全被服务器截断的教师名
+
+/* ===== 失配检测（#6）=====
+   教务改一次 HTML 结构，解析会静默出错——画出一张看着正常实际错位的课表。
+   这里对解析产物算空列比例，越阈值就返回原因，渲染层挂「请与教务系统核对」。
+   只警告，不自动修。阈值按黄金基线校准（5384 条：teacher 空 0%、week 空 0.15%、
+   classroom 空 1.4%、name/period 空 0%），留了一个数量级余量，正常样本零误报。 */
+function parseSanity(courses, lowConf) {
+  var reasons = [];
+  var n = (courses || []).length;
+  if (!n) { reasons.push('课表页有表格但一条都没解析出来'); return { ok: false, reasons: reasons }; }
+  var noName = 0, noTime = 0, noTeacher = 0, noWeek = 0, noRoom = 0;
+  for (var i = 0; i < n; i++) {
+    var c = courses[i];
+    if (!c.name) noName++;
+    if (!(c.weekday > 0) || !(c.period || c.periodLabel)) noTime++;
+    if (!c.teacher) noTeacher++;
+    if (!c.week) noWeek++;
+    if (!c.classroom) noRoom++;
+  }
+  if (noName / n > 0.02) reasons.push('课程名缺失 ' + noName + '/' + n);
+  if (noTime / n > 0.10) reasons.push('星期/节次缺失 ' + noTime + '/' + n);
+  if (noTeacher / n > 0.25) reasons.push('教师名缺失 ' + noTeacher + '/' + n);
+  if (noWeek / n > 0.25) reasons.push('周次缺失 ' + noWeek + '/' + n);
+  if (noRoom / n > 0.40) reasons.push('教室缺失 ' + noRoom + '/' + n);
+  if (lowConf && lowConf / n > 0.30) reasons.push('低置信拆名 ' + lowConf + '/' + n + '（教师名靠百家姓兜底拆出，名录匹配不上）');
+  return { ok: !reasons.length, reasons: reasons };
+}

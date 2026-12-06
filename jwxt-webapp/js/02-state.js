@@ -309,6 +309,15 @@ function checkedHttpRequest(method, p, body) {
 function httpGet(p) { return checkedHttpRequest('GET', p, ''); }
 function httpPost(p, body) { return checkedHttpRequest('POST', p, body); }
 
+/* ===== 登录口令编码（协议兼容，不是安全加密）=====
+ * 来源：强智教务系统（jwxt.cicp.edu.cn）登录页前端 JS 的逆向复刻，2026-09 抓包核对。
+ * 流程：先 GET /Logon.do?method=logon&flag=sess，服务端下发一个 "scode#sxh" 串：
+ *   - scode：本次登录专用的一次性随机填充串（密钥由服务端下发，客户端不持有长期密钥）
+ *   - sxh  ：数字序列，第 i 位表示在明文第 i 个字符后插入多少个 scode 字符
+ * 编码：明文 = 账号 + '%%%' + 密码；前 20 个字符逐位穿插 scode 片段，其余原样拼接。
+ * 提交：userPassword 置空，编码结果放 encoded 字段。服务端按同一 sess 逆推校验。
+ * 性质：可逆的混淆编码，只为兼容教务协议；不提供任何保密性（https 才是保密层）。
+ * ⚠️ 禁改：这是全工程唯一「改了必登录失败」的函数。要动它必须先抓真实登录包比对。 */
 function encodePwd(acc, pwd, scode, sxh) {
   const code = acc + '%%%' + pwd;
   let out = '', rem = scode;
@@ -337,7 +346,8 @@ async function doLogin(accIn, pwdIn) {
   if (typeof html === 'string' && html.indexOf('ERROR:') !== 0 && html.length > 0 && !looksLikeLoginPage(html)) {
     S.loggedIn = true;
     refreshAccountUI();
-    // 只存账号方便下次回填，绝不保存明文密码；会话由原生 CookieManager 保持
+    // 账号必存（下次回填）；密码只在用户打开「记住密码」开关时明文存本机（V302 起，
+    // 设置页有明示文案）。开关关闭时这里绝不写 password 字段——有回归断言盯着。
     localStorage.setItem('jwxt_creds', JSON.stringify(rememberPwdOn() ? {account: acc, password: pwd} : {account: acc}));
     localStorage.setItem('jwxt_login', '1');
     localStorage.setItem('jwxt_active_account', accountScope(acc));

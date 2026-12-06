@@ -50,15 +50,25 @@ INJECT = """
     if (u.indexOf('xskb_list') >= 0) return 'theory';
     return '';
   }
+  var __decWorker = new Worker(URL.createObjectURL(new Blob([
+    'self.onmessage=function(e){var t=new TextDecoder("utf-8").decode(e.data.buf);self.postMessage({id:e.data.id,t:t});};'
+  ], { type: 'text/javascript' })));
+  __decWorker.onmessage = function (e) {
+    window.__perfNet.bytes += e.data.t.length;
+    window.__perfRecvAt = performance.now();
+    window.__netDone(e.data.id, '', e.data.t);
+  };
   window.__perfNet = { calls: 0, bytes: 0 };
   window.Android = {
     requestAsync: function (id, method, url, body) {
       var k = fixtureKey(url, body);
       window.__perfNet.calls++;
       if (!k) { setTimeout(function(){ window.__netDone(id, '', '<html><body></body></html>'); }, 0); return; }
-      fetch('/fixture?k=' + k).then(function (r) { return r.text(); }).then(function (t) {
-        window.__perfNet.bytes += t.length;
-        window.__netDone(id, '', t);
+      /* 口径对齐真机：Android 侧是在 Java 后台线程下载+解码，JS 主线程只负责接过成品字符串。
+         所以这里 fetch 仍走页面（受同一网络限速），但把 3MB 的 UTF-8 解码放进 Worker，
+         不让「本不该记在 JS 主线程头上」的解码时间冒充成界面冻结。 */
+      fetch('/fixture?k=' + k).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
+        __decWorker.postMessage({ id: id, buf: buf }, [buf]);
       }).catch(function (e) { window.__netDone(id, String(e && e.message || e), ''); });
     },
     httpRequest: function (method, url, body) { return '<html><body></body></html>'; },

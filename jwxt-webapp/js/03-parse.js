@@ -800,7 +800,99 @@ function calcGPA(scoreData) {
 }
 
 // 列表
+/* ===== 闪电：名录快路径 =====
+   全校名录只要每行第一个 <td> 里的名字，而 3MB 页面里 99% 的字节是课表格子。
+   实测（Chromium CPU×4）DOMParser 建整棵 DOM 要 190ms，行循环只要 0.5~5ms。
+   所以这里不建 DOM，直接按标签扫名字；结构一旦不规整就退回 DOM 路径。
+   必须保持同步函数：parseList 改 async 会产生「教师+教室被当成课名」的脏数据（已两次验证）。 */
+function decodeEntities(t) {
+  if (t.indexOf('&') < 0) return t;
+  return t.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, function (m, g) {
+    if (g.charAt(0) === '#') {
+      var code = (g.charAt(1) === 'x' || g.charAt(1) === 'X')
+        ? parseInt(g.slice(2), 16) : parseInt(g.slice(1), 10);
+      return (isFinite(code) && code > 0 && code <= 0x10ffff) ? String.fromCodePoint(code) : m;
+    }
+    var map = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
+    return Object.prototype.hasOwnProperty.call(map, g) ? map[g] : m;
+  });
+}
+/* 单元格文本 = 去掉标签 + 解实体，等价于 DOM 的 textContent */
+function cellText(frag) {
+  return decodeEntities(frag.replace(/<[^>]*>/g, '')).trim();
+}
+/* 返回 null 表示「不敢走快路径」，调用方退回 DOMParser */
+function scanListNames(html, type) {
+  if (typeof html !== 'string' || !html) return null;
+  var m = /<table[\s>]/i.exec(html);
+  if (!m) return null;
+  var bodyStart = m.index + m[0].length;
+  var close = html.indexOf('</table', bodyStart);
+  if (close < 0) return null;
+  /* 嵌套表格会让「行」的归属变复杂，注释里可能藏假标签：这两种一律退回 */
+  if (/<table[\s>]/i.test(html.slice(bodyStart, close))) return null;
+  var region = html.slice(bodyStart, close);
+  if (region.indexOf('<!--') >= 0) return null;
+
+  var rowRe = /<tr[\s>]/gi, starts = [], mm;
+  while ((mm = rowRe.exec(region)) !== null) { var gt = region.indexOf('>', mm.index); if (gt < 0) return null; starts.push(gt + 1); rowRe.lastIndex = gt + 1; }
+  if (starts.length < 2) return null;   /* 空表/异常表交给 DOM 路径给错误文案 */
+
+  /* 每行的边界 = 下一个 <tr 之前；只取该行第一个 <td> */
+  function firstTd(i) {
+    var end = (i + 1 < starts.length) ? starts[i + 1] : region.length;
+    var seg = region.slice(starts[i], end);
+    var o = /<td[\s>]/i.exec(seg);
+    if (!o) return null;
+    var from = seg.indexOf('>', o.index) + 1;
+    if (from <= 0) return null;
+    var c = seg.indexOf('</td', from);
+    if (c < 0) return null;
+    return cellText(seg.slice(from, c));
+  }
+  /* 第二行若从第 2 格起全是 2~4 位数字（节次表头），数据从第三行开始 */
+  var start = 1;
+  var seg1 = region.slice(starts[1], (2 < starts.length) ? starts[2] : region.length);
+  var cellRe = /<(td|th)[\s>]/gi, cells = [], cm;
+  while ((cm = cellRe.exec(seg1)) !== null) {
+    var f = seg1.indexOf('>', cm.index) + 1;
+    if (f <= 0) { cells = null; break; }
+    var cl = seg1.indexOf('</' + cm[1].toLowerCase(), f);
+    if (cl < 0) { cells = null; break; }
+    cells.push(cellText(seg1.slice(f, cl)));
+    cellRe.lastIndex = cl;
+  }
+  if (cells) {
+    var allP = true;
+    for (var i = 1; i < cells.length; i++) { if (!/^\d{2,4}$/.test(cells[i])) { allP = false; break; } }
+    if (allP) start = 2;
+  }
+
+  var names = new Set();
+  for (var ri = start; ri < starts.length; ri++) {
+    var n = firstTd(ri);
+    if (n === null) continue;
+    if (!n || n === '\u00a0') continue;
+    if (type === 'teacher') {
+      if (n.length >= 2 && n.length <= 15 && /^[\u4e00-\u9fa5·\s]+$/.test(n)) names.add(n);
+    } else if (type === 'class') {
+      if (n.length >= 2 && n.length <= 40 && n.indexOf('班') >= 0) names.add(n);
+    } else if (type === 'course') {
+      if (n.length >= 2 && n.length <= 40 && !/^\d+$/.test(n)) names.add(n);
+    } else {
+      if (n.length >= 2 && n.length <= 30 && /[\d楼馆室教\-]/.test(n)) names.add(n);
+    }
+  }
+  var arr = Array.from(names).sort(function (a, b) { return a.localeCompare(b, 'zh-CN'); });
+  if (type === 'teacher') return { teachers: arr };
+  if (type === 'class') return { classes: arr.map(function (n) { return { name: n, grade: (n.match(/(\d{2})/) || ['', ''])[1] }; }) };
+  if (type === 'course') return { courses: arr };
+  return { classrooms: arr };
+}
+
 function parseList(html, type) {
+  var fast = scanListNames(html, type);
+  if (fast) return fast;
   const doc = parseHTML(html);
   const table = firstTable(doc);
   if (!table) return {error: '未找到表格'};

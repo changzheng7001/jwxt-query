@@ -737,6 +737,8 @@ function init() {
     /* 先回收重复的老缓存，再算今日课程：否则算到一半还会读到即将被删掉的那批 */
     try { pruneLegacyWeekCaches(); } catch (e) {}
     try { renderTodayCourses(); refreshOngoing(); } catch (e) {}
+    /* 名录排序要用的中文排序器在这里先热起来，别让用户点开名录时才付这 50ms */
+    try { warmZhCollator(); } catch (e) {}
   };
   if (window.requestIdleCallback) requestIdleCallback(_deferBoot, {timeout: 900});
   else setTimeout(_deferBoot, 200);

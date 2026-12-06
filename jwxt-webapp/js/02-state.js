@@ -160,6 +160,62 @@ window.__netDone = function (id, err, data) {
   if (err) w.reject(new Error(err)); else w.resolve(data);
 };
 
+/* ===== 名录专用取数：整份 HTML 不进主线程 =====
+   原生 requestListAsync 在 Java 线程池里下载并扫完标签，只回几百个名字（约 10KB）。
+   实测（Chromium CPU×4）光是把 3MB 字符串接进主线程就要 110ms 左右，
+   真机走 evaluateJavascript 的字符串字面量只会更贵，所以这一下必须省掉。
+   老包没有这个接口、或原生扫不出来（SCAN_FALLBACK）时，当次退回 netFetch 全量解析。 */
+var _LIST_WAIT = Object.create(null);
+window.__listDone = function (id, err, payload) {
+  var w = _LIST_WAIT[id];
+  if (!w) return;
+  delete _LIST_WAIT[id];
+  try { clearTimeout(w.timer); } catch (e) {}
+  if (err && err !== 'SCAN_FALLBACK') { w.reject(new Error(err)); return; }
+  if (err === 'SCAN_FALLBACK' || !payload) { w.resolve(null); return; }   /* null = 请走老路径 */
+  w.resolve(payload);
+};
+
+/* 返回 {scan} 或 {html}：scan 是后台扫好的名字原料，html 是退回老路径时的整份页面 */
+function netListFetch(method, p, body, type) {
+  var url = /^https?:/i.test(p) ? p : BASE + p;
+  if (!window.Android || !Android.requestListAsync) {
+    return netFetch(method, p, body).then(function (html) { return { html: html }; });
+  }
+  return new Promise(function (resolve, reject) {
+    var id = 'L' + (++_NET_SEQ);
+    var timer = setTimeout(function () {
+      if (_LIST_WAIT[id]) { delete _LIST_WAIT[id]; reject(new Error('网络请求超时')); }
+    }, _NET_TIMEOUT);
+    _LIST_WAIT[id] = { resolve: resolve, reject: reject, timer: timer };
+    try {
+      Android.requestListAsync(id, method, url, body || '');
+    } catch (e) {
+      delete _LIST_WAIT[id];
+      clearTimeout(timer);
+      reject(e);
+    }
+  }).then(function (payload) {
+    if (payload === null) return netFetch(method, p, body).then(function (html) { return { html: html }; });
+    return { scan: payload };
+  }).catch(function () {
+    /* 名录通道任何异常都不让功能断掉：退回整份 HTML 的老路径 */
+    return netFetch(method, p, body).then(function (html) { return { html: html }; });
+  });
+}
+
+/* 统一的名录解析入口：后台扫过就只补语义，否则整份解析 */
+function netList(method, p, body, type) {
+  return netListFetch(method, p, body, type).then(function (r) {
+    if (r.scan) {
+      var out = parseListFromScan(r.scan, type);
+      if (out) return out;
+      return netFetch(method, p, body).then(function (html) { return parseList(html, type); });
+    }
+    return parseList(r.html, type);
+  });
+}
+
 function netFetch(method, p, body) {
   var url = /^https?:/i.test(p) ? p : BASE + p;
   if (!window.Android || !Android.httpRequest) return Promise.reject(new Error('当前环境不支持教务系统网络请求'));

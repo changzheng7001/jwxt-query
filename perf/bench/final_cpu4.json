@@ -1,0 +1,436 @@
+{
+ "started": "2026-12-06 17:07:54",
+ "finished": "2026-12-06 17:11:40",
+ "config": {
+  "runs": 10,
+  "profile": "fast4g",
+  "cpu": 4,
+  "type": "teacher",
+  "width": 412,
+  "height": 915
+ },
+ "ready_expr": "document.getElementById('browseCount') && /\\d/.test(document.getElementById('browseCount').textContent) && document.getElementById('browseContent').querySelectorAll('.teacher-item, .class-item, .classroom-item, .course-item').length > 0 && document.getElementById('browseSearch') && document.getElementById('browseSearch').offsetParent !== null",
+ "paired": true,
+ "results": {
+  "A": {
+   "url": "http://127.0.0.1:8124/",
+   "summary": {
+    "n": 10,
+    "n_ok": 10,
+    "freeze": {
+     "p50": 320.8,
+     "p75": 342.3,
+     "p95": 383.6
+    },
+    "e2e": {
+     "p50": 6117.1,
+     "p75": 6143.1,
+     "p95": 6167.1
+    },
+    "full": {
+     "p50": 6138.0,
+     "p75": 6159.1,
+     "p95": 6189.5
+    },
+    "longtask": {
+     "p50": 560.5,
+     "p75": 572.0,
+     "p95": 903.0
+    },
+    "calls": {
+     "p50": 2.0,
+     "p75": 2.0,
+     "p95": 2.0
+    },
+    "bytes": {
+     "p50": 2950060.0,
+     "p75": 2950060.0,
+     "p95": 2950060.0
+    },
+    "requests": {
+     "p50": 16.0,
+     "p75": 16.0,
+     "p95": 16.6
+    },
+    "items": {
+     "p50": 319.0,
+     "p75": 319.0,
+     "p95": 319.0
+    }
+   },
+   "runs": [
+    {
+     "url": "http://127.0.0.1:8124/",
+     "ok": true,
+     "full": 6185.799999999814,
+     "type_check": true,
+     "freeze": 388.5,
+     "e2e": 6161.4000000003725,
+     "calls": 2,
+     "bytes": 2950060,
+     "longtask": 1119,
+     "requests": 17,
+     "bytes_total": 1126879,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8124/",
+     "ok": true,
+     "full": 6105.799999999814,
+     "type_check": true,
+     "freeze": 314.90000000037253,
+     "e2e": 6091.200000000186,
+     "calls": 2,
+     "bytes": 2950060,
+     "longtask": 542,
+     "requests": 16,
+     "bytes_total": 1126249,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8124/",
+     "ok": true,
+     "full": 6110.200000000186,
+     "type_check": true,
+     "freeze": 321.79999999981374,
+     "e2e": 6091.9000000003725,
+     "calls": 2,
+     "bytes": 2950060,
+     "longtask": 571,
+     "requests": 16,
+     "bytes_total": 1126249,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8124/",
+     "ok": true,
+     "full": 6160.699999999255,
+     "type_check": true,
+     "freeze": 344.6000000005588,
+     "e2e": 6145.0999999996275,
+     "calls": 2,
+     "bytes": 2950060,
+     "longtask": 540,
+     "requests": 16,
+     "bytes_total": 1126249,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8124/",
+     "ok": true,
+     "full": 6110,
+     "type_check": true,
+     "freeze": 314.70000000018626,
+     "e2e": 6082.4000000003725,
+     "calls": 2,
+     "bytes": 2950060,
+     "longtask": 526,
+     "requests": 16,
+     "bytes_total": 1126249,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8124/",
+     "ok": true,
+     "full": 6127.299999999814,
+     "type_check": true,
+     "freeze": 319.70000000018626,
+     "e2e": 6104.700000000186,
+     "calls": 2,
+     "bytes": 2950060,
+     "longtask": 550,
+     "requests": 16,
+     "bytes_total": 1126249,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8124/",
+     "ok": true,
+     "full": 6091.0999999996275,
+     "type_check": true,
+     "freeze": 297.20000000018626,
+     "e2e": 6069.5,
+     "calls": 2,
+     "bytes": 2950060,
+     "longtask": 479,
+     "requests": 16,
+     "bytes_total": 1126249,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8124/",
+     "ok": true,
+     "full": 6154.4000000003725,
+     "type_check": true,
+     "freeze": 335.20000000018626,
+     "e2e": 6137,
+     "calls": 2,
+     "bytes": 2950060,
+     "longtask": 572,
+     "requests": 16,
+     "bytes_total": 1126249,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8124/",
+     "ok": true,
+     "full": 6192.5999999996275,
+     "type_check": true,
+     "freeze": 377.5,
+     "e2e": 6171.700000000186,
+     "calls": 2,
+     "bytes": 2950060,
+     "longtask": 639,
+     "requests": 16,
+     "bytes_total": 1126249,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8124/",
+     "ok": true,
+     "full": 6148.799999999814,
+     "type_check": true,
+     "freeze": 318.69999999925494,
+     "e2e": 6129.5,
+     "calls": 2,
+     "bytes": 2950060,
+     "longtask": 572,
+     "requests": 16,
+     "bytes_total": 1126249,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    }
+   ]
+  },
+  "B": {
+   "url": "http://127.0.0.1:8123/",
+   "summary": {
+    "n": 10,
+    "n_ok": 10,
+    "freeze": {
+     "p50": 54.7,
+     "p75": 60.5,
+     "p95": 306.3
+    },
+    "e2e": {
+     "p50": 5852.7,
+     "p75": 5870.0,
+     "p95": 6150.2
+    },
+    "full": {
+     "p50": 6110.9,
+     "p75": 6126.5,
+     "p95": 6457.4
+    },
+    "longtask": {
+     "p50": 282.0,
+     "p75": 294.0,
+     "p95": 849.0
+    },
+    "calls": {
+     "p50": 2.0,
+     "p75": 2.0,
+     "p95": 2.0
+    },
+    "bytes": {
+     "p50": 193292.0,
+     "p75": 193292.0,
+     "p95": 193292.0
+    },
+    "requests": {
+     "p50": 16.0,
+     "p75": 16.0,
+     "p95": 16.6
+    },
+    "items": {
+     "p50": 319.0,
+     "p75": 319.0,
+     "p95": 319.0
+    }
+   },
+   "runs": [
+    {
+     "url": "http://127.0.0.1:8123/",
+     "ok": true,
+     "full": 6130,
+     "type_check": true,
+     "freeze": 60.69999999925494,
+     "e2e": 5849.799999999814,
+     "calls": 2,
+     "bytes": 193292,
+     "longtask": 263,
+     "requests": 17,
+     "bytes_total": 1137340,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8123/",
+     "ok": true,
+     "full": 6720.799999999814,
+     "type_check": true,
+     "freeze": 505.90000000037253,
+     "e2e": 6368.799999999814,
+     "calls": 2,
+     "bytes": 193292,
+     "longtask": 1295,
+     "requests": 16,
+     "bytes_total": 1136710,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8123/",
+     "ok": true,
+     "full": 6090.600000000559,
+     "type_check": true,
+     "freeze": 51.700000000186265,
+     "e2e": 5850.800000000745,
+     "calls": 2,
+     "bytes": 193292,
+     "longtask": 276,
+     "requests": 16,
+     "bytes_total": 1136710,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8123/",
+     "ok": true,
+     "full": 6081.899999999441,
+     "type_check": true,
+     "freeze": 54.60000000055879,
+     "e2e": 5843.200000000186,
+     "calls": 2,
+     "bytes": 193292,
+     "longtask": 304,
+     "requests": 16,
+     "bytes_total": 1136710,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8123/",
+     "ok": true,
+     "full": 6105.700000000186,
+     "type_check": true,
+     "freeze": 51,
+     "e2e": 5847.600000000559,
+     "calls": 2,
+     "bytes": 193292,
+     "longtask": 278,
+     "requests": 16,
+     "bytes_total": 1136710,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8123/",
+     "ok": true,
+     "full": 6135.399999999441,
+     "type_check": true,
+     "freeze": 62.40000000037253,
+     "e2e": 5883,
+     "calls": 2,
+     "bytes": 193292,
+     "longtask": 259,
+     "requests": 16,
+     "bytes_total": 1136710,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8123/",
+     "ok": true,
+     "full": 6108.100000000559,
+     "type_check": true,
+     "freeze": 44.89999999944121,
+     "e2e": 5856.9000000003725,
+     "calls": 2,
+     "bytes": 193292,
+     "longtask": 286,
+     "requests": 16,
+     "bytes_total": 1136710,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8123/",
+     "ok": true,
+     "full": 6093.899999999441,
+     "type_check": true,
+     "freeze": 54.700000000186265,
+     "e2e": 5854.5999999996275,
+     "calls": 2,
+     "bytes": 193292,
+     "longtask": 291,
+     "requests": 16,
+     "bytes_total": 1136710,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8123/",
+     "ok": true,
+     "full": 6113.700000000186,
+     "type_check": true,
+     "freeze": 45.09999999962747,
+     "e2e": 5874.4000000003725,
+     "calls": 2,
+     "bytes": 193292,
+     "longtask": 230,
+     "requests": 16,
+     "bytes_total": 1136710,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    },
+    {
+     "url": "http://127.0.0.1:8123/",
+     "ok": true,
+     "full": 6115.9000000003725,
+     "type_check": true,
+     "freeze": 60.10000000055879,
+     "e2e": 5847,
+     "calls": 2,
+     "bytes": 193292,
+     "longtask": 295,
+     "requests": 16,
+     "bytes_total": 1136710,
+     "items": 319,
+     "count_text": "319 人",
+     "err": null
+    }
+   ]
+  }
+ },
+ "freeze_p75_reduction": 0.8233,
+ "e2e_p75_reduction": 0.0445
+}

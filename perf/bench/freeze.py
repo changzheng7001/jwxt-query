@@ -98,8 +98,19 @@ async def once(browser, url, args):
     try:
         await page.goto(url + "?perf=browse&type=" + args.type, wait_until="commit", timeout=args.timeout * 1000)
         await page.wait_for_function("window.__perfReadyAt != null", timeout=args.timeout * 1000, polling=50)
-        # 条目数必须在打字前取：搜索框输入 Z 会把名录过滤成 0 条
-        pre = await page.evaluate("() => ({items: document.getElementById('browseContent').querySelectorAll('.teacher-item, .class-item, .classroom-item, .course-item').length, count_text: (document.getElementById('browseCount')||{}).textContent||''})")
+        # 渐进出表：能用 ≠ 全部出齐。两个都记，别拿「头两组画完」冒充「全表好了」
+        full_t = await page.evaluate("""async () => {
+          const want = parseInt((document.getElementById('browseCount').textContent||'0'), 10);
+          const sel = '.teacher-item, .class-chip, .room-item';
+          const t0 = performance.now();
+          while (performance.now() - t0 < 15000) {
+            if (document.getElementById('browseContent').querySelectorAll(sel).length >= want) break;
+            await new Promise(r => setTimeout(r, 30));
+          }
+          return window.__perfT0 != null ? performance.now() - window.__perfT0 : null;
+        }""")
+        pre = await page.evaluate("() => ({items: document.getElementById('browseContent').querySelectorAll('.teacher-item, .class-chip, .room-item').length, count_text: (document.getElementById('browseCount')||{}).textContent||''})")
+        out["full"] = full_t
         # 真能用校验：往搜索框打一个字，确认字进去了
         await page.click("#browseSearch")
         await page.keyboard.type("Z")
@@ -121,7 +132,7 @@ async def once(browser, url, args):
 def summarize(runs):
     good = [r for r in runs if r.get("ok")]
     s = {"n": len(runs), "n_ok": len(good)}
-    for k in ("freeze", "e2e", "longtask", "calls", "bytes", "requests", "items"):
+    for k in ("freeze", "e2e", "full", "longtask", "calls", "bytes", "requests", "items"):
         vals = [r.get(k) for r in good]
         s[k] = {"p50": pct(vals, 50), "p75": pct(vals, 75), "p95": pct(vals, 95)}
     return s
@@ -157,7 +168,7 @@ async def main():
                 r = await once(browser, urls[k], args)
                 runs[k].append(r)
                 print(f"[{i+1}/{args.runs}] {k} freeze={r.get('freeze') and round(r['freeze'])}ms "
-                      f"e2e={r.get('e2e') and round(r['e2e'])}ms items={r.get('items')}"
+                      f"e2e={r.get('e2e') and round(r['e2e'])}ms full={r.get('full') and round(r['full'])}ms items={r.get('items')}"
                       + ("" if r.get("ok") else "  失败:" + str(r.get('error') or '打字校验未过')), file=sys.stderr)
         await browser.close()
 

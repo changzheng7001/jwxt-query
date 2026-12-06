@@ -219,6 +219,57 @@ public class MainActivity extends Activity {
             }
         }
 
+        /**
+         * 名录专用异步通道：下载 + 扫标签都在后台线程做完，只把名字数组交给前端。
+         * 整份 3MB HTML 不再进 JS 主线程（实测那一下就要 100ms 以上）。
+         * 扫不出来时回空串，前端当次退回 requestAsync + 全量解析。
+         */
+        @JavascriptInterface
+        public void requestListAsync(final String id, final String method, final String url, final String body) {
+            try {
+                netPool().execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        String payload = "";
+                        String err = "";
+                        try {
+                            String data = followRequest(method, url, body, 0);
+                            if (data != null && data.startsWith("ERROR:")) {
+                                err = data.substring(6);
+                            } else {
+                                payload = NameScan.scan(data);
+                                if (payload.isEmpty() && err.isEmpty()) err = "SCAN_FALLBACK";
+                            }
+                        } catch (Throwable t) {
+                            err = t.getMessage() == null ? t.toString() : t.getMessage();
+                        }
+                        reportListAsync(id, err, payload);
+                    }
+                });
+            } catch (Throwable t) {
+                reportListAsync(id, "异步通道不可用：" + (t.getMessage() == null ? t.toString() : t.getMessage()), "");
+            }
+        }
+
+        private void reportListAsync(final String id, final String err, final String payload) {
+            final String js = "window.__listDone&&window.__listDone("
+                    + JSONObject.quote(id == null ? "" : id) + ","
+                    + JSONObject.quote(err == null ? "" : err) + ","
+                    + JSONObject.quote(payload == null ? "" : payload) + ")";
+            try {
+                if (webView != null) webView.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            if (webView != null) webView.evaluateJavascript(js, null);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                });
+            } catch (Throwable ignored) {
+            }
+        }
+
         private void startAsync(final String id, final String method, final String url, final String body) {
             netPool().execute(new Runnable() {
                 @Override

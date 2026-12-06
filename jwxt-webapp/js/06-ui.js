@@ -102,16 +102,16 @@ async function openBrowse(type, forceRefresh) {
     let data;
     if (type === 'teacher') {
       const body = 'xnxqh='+selectedSemester()+'&kbjcmsid='+KBJCMSID+'&skyx=&jszc=&skjsid=&skjs=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
-      data = parseList(await netPost('/jsxsd/kbcx/kbxx_teacher_ifr', body), 'teacher');
+      data = await netList('POST', '/jsxsd/kbcx/kbxx_teacher_ifr', body, 'teacher');
     } else if (type === 'class') {
       const body = 'xnxqh='+selectedSemester()+'&kbjcmsid='+KBJCMSID+'&skyx=&sknj=&skzy=&skbjid=&skbj=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
-      data = parseList(await netPost('/jsxsd/kbcx/kbxx_xzb_ifr', body), 'class');
+      data = await netList('POST', '/jsxsd/kbcx/kbxx_xzb_ifr', body, 'class');
     } else if (type === 'course') {
       const body = 'xnxqh='+selectedSemester()+'&kbjcmsid='+KBJCMSID+'&skyx=&zzdKcSX=&kcid=&kcmc=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
-      data = parseList(await netPost('/jsxsd/kbcx/kbxx_kc_ifr', body), 'course');
+      data = await netList('POST', '/jsxsd/kbcx/kbxx_kc_ifr', body, 'course');
     } else {
       const body = 'xnxqh='+selectedSemester()+'&kbjcmsid='+KBJCMSID+'&skyx=&xqid=1&jzwid=&jxlvalue=&skjsid=&skjs=&jsid=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
-      data = parseList(await netPost('/jsxsd/kbcx/kbxx_classroom_ifr', body), 'classroom');
+      data = await netList('POST', '/jsxsd/kbcx/kbxx_classroom_ifr', body, 'classroom');
     }
     // 只在实际解析到内容时才写入缓存，避免把空/失败结果污染缓存
     const list = data && (data.teachers || data.classes || data.classrooms || data.courses);
@@ -134,6 +134,47 @@ async function openBrowse(type, forceRefresh) {
       document.getElementById('browseContent').innerHTML = '<div class="error-box">'+esc(e.message)+'</div>';
     }
   }
+}
+
+/* ===== 闪电：名录渐进出表 =====
+   实测（Chromium CPU×4）JS 只花 10ms，但 319 个格子一次性进 DOM 后，
+   样式重算+布局在主线程上连排 80~90ms 一段，用户这时按什么都没反应。
+   这里先画够第一屏，剩下的每帧补一点；搜索/字母跳转前会把没画完的部分补齐。 */
+var _browsePaint = null;
+function flushBrowsePaint() {
+  if (_browsePaint && _browsePaint.flush) _browsePaint.flush();
+}
+function paintBrowse(el, parts, first, chunk, wrapHtml) {
+  if (_browsePaint && _browsePaint.cancel) _browsePaint.cancel();
+  _browsePaint = null;
+  el.innerHTML = wrapHtml || '';
+  var target = wrapHtml ? el.firstElementChild : el;
+  if (!target) target = el;
+  var i = 0, raf = 0, state = {};
+  function put(n) {
+    for (var k = 0; k < n && i < parts.length; k++, i++) {
+      var p = parts[i];
+      if (typeof p === 'string') { target.insertAdjacentHTML('beforeend', p); continue; }
+      /* {into:'元素id', html:'...'}：往已经画出来的容器里续画，避免大分组一次性排版 */
+      var box = p.into ? document.getElementById(p.into) : target;
+      if (box) box.insertAdjacentHTML('beforeend', p.html);
+    }
+  }
+  function step() {
+    put(chunk);
+    if (i >= parts.length) { if (_browsePaint === state) _browsePaint = null; return; }
+    raf = requestAnimationFrame(step);
+  }
+  state.cancel = function () { try { cancelAnimationFrame(raf); } catch (e) {} };
+  state.flush = function () {
+    state.cancel();
+    put(parts.length - i);
+    if (_browsePaint === state) _browsePaint = null;
+  };
+  _browsePaint = state;
+  put(first);
+  if (i < parts.length) raf = requestAnimationFrame(step);
+  else _browsePaint = null;
 }
 
 function renderBrowse() {
@@ -173,16 +214,20 @@ function renderBrowse() {
     });
     document.getElementById('letterNavContainer').innerHTML = '<div class="letter-nav">' + navH + '</div>';
     // 内容区只放分组
-    let h = '';
+    let parts = [];
+    const BATCH = 8;   /* 一帧最多排 8 个格子：实测 25 人的分组整块排要 50ms */
     ALPHABET.forEach(l => {
       if (!groups[l]) return;
-      h += '<div class="teacher-group" id="group_'+l+'"><div class="teacher-group-title">'+l+' <span style="font-size:11px; color:var(--pink-deep); margin-left:8px;">'+groups[l].length+' 人</span></div><div class="teacher-grid">';
-      groups[l].forEach(t => {
-        h += '<div class="teacher-item" onclick="pickValue(\''+esc(t)+'\')">'+esc(t)+'</div>';
-      });
+      const item = t => '<div class="teacher-item" onclick="pickValue(\''+esc(t)+'\')">'+esc(t)+'</div>';
+      let h = '<div class="teacher-group" id="group_'+l+'"><div class="teacher-group-title">'+l+' <span style="font-size:11px; color:var(--pink-deep); margin-left:8px;">'+groups[l].length+' 人</span></div><div class="teacher-grid" id="grid_'+l+'">';
+      h += groups[l].slice(0, BATCH).map(item).join('');
       h += '</div></div>';
+      parts.push(h);
+      for (var k = BATCH; k < groups[l].length; k += BATCH) {
+        parts.push({ into: 'grid_'+l, html: groups[l].slice(k, k + BATCH).map(item).join('') });
+      }
     });
-    el.innerHTML = h;
+    paintBrowse(el, parts, 3, 3);
 
   } else if (S.browseType === 'class') {
     const classes = data.classes || [];
@@ -190,24 +235,25 @@ function renderBrowse() {
     const grades = {};
     classes.forEach(c => { (grades[c.grade || '其他'] = grades[c.grade || '其他'] || []).push(c); });
     const keys = Object.keys(grades).sort((a,b) => b.localeCompare(a));
-    let h = '';
+    let parts = [];
     keys.forEach(g => {
-      h += '<div class="grade-group"><div class="grade-title" onclick="this.classList.toggle(\'open\'); this.nextElementSibling.classList.toggle(\'hidden\')"><span>'+(g==='其他'?'其他':g+'级')+'</span><span class="caret"></span></div><div class="class-chips">';
+      let h = '<div class="grade-group"><div class="grade-title" onclick="this.classList.toggle(\'open\'); this.nextElementSibling.classList.toggle(\'hidden\')"><span>'+(g==='其他'?'其他':g+'级')+'</span><span class="caret"></span></div><div class="class-chips">';
       grades[g].forEach(c => {
         h += '<div class="class-chip" onclick="pickValue(\''+esc(c.name)+'\')">'+esc(c.name)+'</div>';
       });
       h += '</div></div>';
+      parts.push(h);
     });
-    el.innerHTML = h;
+    paintBrowse(el, parts, 1, 1);
 
   } else if (S.browseType === 'course') {
     const courses = data.courses || [];
     document.getElementById('browseCount').textContent = courses.length + ' 门';
-    let h = '<div class="class-chips" style="padding:4px 0;">';
+    let parts = [];
     courses.forEach(function (n) {
-      h += '<div class="class-chip" onclick="pickValue(\'' + esc(n) + '\')">' + esc(n) + '</div>';
+      parts.push('<div class="class-chip" onclick="pickValue(\'' + esc(n) + '\')">' + esc(n) + '</div>');
     });
-    el.innerHTML = h + '</div>';
+    paintBrowse(el, parts, 16, 16, '<div class="class-chips" style="padding:4px 0;"></div>');
 
   } else {
     const rooms = data.classrooms || [];
@@ -221,17 +267,18 @@ function renderBrowse() {
       if (ai === -1) return 1; if (bi === -1) return -1;
       return ai - bi;
     });
-    let h = '';
+    let parts = [];
     keys.forEach((b, i) => {
-      h += '<div class="building-item"><button class="building-head'+(i===0?' open':'')+'" onclick="this.classList.toggle(\'open\'); this.nextElementSibling.classList.toggle(\'open\')">';
+      let h = '<div class="building-item"><button class="building-head'+(i===0?' open':'')+'" onclick="this.classList.toggle(\'open\'); this.nextElementSibling.classList.toggle(\'open\')">';
       h += '<span>'+b+'</span><span style="display:flex; align-items:center; gap:6px;"><span class="caret"></span>'+buildings[b].length+' 间</span></button>';
       h += '<div class="building-body'+(i===0?' open':'')+'"><div class="room-grid">';
       buildings[b].forEach(r => {
         h += '<div class="room-item" onclick="pickValue(\''+esc(r)+'\')">'+esc(r)+'</div>';
       });
       h += '</div></div></div>';
+      parts.push(h);
     });
-    el.innerHTML = h;
+    paintBrowse(el, parts, 1, 1);
   }
   } catch(e) {
     try { document.getElementById('browseContent').innerHTML = '<div class="error-box">列表渲染出错：'+esc(e.message||'未知错误')+'</div>'; } catch(e2) {}
@@ -263,6 +310,7 @@ function pickValue(v) {
   goBack();
 }
 function scrollToGroup(l) {
+  flushBrowsePaint();
   var el = document.getElementById('group_'+l);
   if (!el) return;
   var content = document.getElementById('browseContent');

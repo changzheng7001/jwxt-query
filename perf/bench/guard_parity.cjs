@@ -22,6 +22,7 @@ const WRITE = !!arg('write', false);
 const BOOT = path.join(GOLDEN, 'boot.cjs');
 if (!fs.existsSync(BOOT)) { console.error('找不到 jsdom 台: ' + BOOT); process.exit(2); }
 const { boot, FIX } = require(BOOT);
+const LIST_BRIDGE = !!arg('list-bridge', false);
 
 const LIST_CASES = [
   ['teacher', 'kbxx-teacher-all.html'],
@@ -42,7 +43,8 @@ function listOf(r, type) {
 }
 
 (async () => {
-  const { w, close } = await boot();
+  const { w, close } = await boot({ listBridge: LIST_BRIDGE });
+  console.log('名录桥: ' + (LIST_BRIDGE ? '开（走后台扫描新路径）' : '关（走整份HTML老路径）'));
   let fail = 0;
 
   // ---- 名录层 ----

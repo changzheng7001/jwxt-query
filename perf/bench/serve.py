@@ -50,10 +50,29 @@ INJECT = """
     if (u.indexOf('xskb_list') >= 0) return 'theory';
     return '';
   }
-  var __decWorker = new Worker(URL.createObjectURL(new Blob([
-    'self.onmessage=function(e){var t=new TextDecoder("utf-8").decode(e.data.buf);self.postMessage({id:e.data.id,t:t});};'
-  ], { type: 'text/javascript' })));
+  /* __SCAN_ROWS__ 由服务端从被测 js/03-parse.js 里原样抽出后替换进来，
+     保证测速台后台线程用的扫描逻辑与 App 完全同源。 */
+  var __workerSrc = '__SCAN_ROWS__' +
+    'self.onmessage=function(e){' +
+    'fetch(e.data.href).then(function(r){return r.arrayBuffer();}).then(function(buf){' +
+    'var t=new TextDecoder("utf-8").decode(buf);' +
+    'if(e.data.list){var s=(typeof scanRows==="function")?scanRows(t):null;' +
+    'self.postMessage({id:e.data.id,list:true,payload:s?JSON.stringify(s):""});}' +
+    'else{self.postMessage({id:e.data.id,t:t});}' +
+    '}).catch(function(err){self.postMessage({id:e.data.id,list:e.data.list,err:String(err&&err.message||err)});});};';
+  var __decWorker = new Worker(URL.createObjectURL(new Blob([__workerSrc], { type: 'text/javascript' })));
   __decWorker.onmessage = function (e) {
+    if (e.data.err) {
+      if (e.data.list) window.__listDone(e.data.id, e.data.err, '');
+      else window.__netDone(e.data.id, e.data.err, '');
+      return;
+    }
+    if (e.data.list) {
+      window.__perfNet.bytes += (e.data.payload || '').length;
+      window.__perfRecvAt = performance.now();
+      window.__listDone(e.data.id, e.data.payload ? '' : 'SCAN_FALLBACK', e.data.payload || '');
+      return;
+    }
     window.__perfNet.bytes += e.data.t.length;
     window.__perfRecvAt = performance.now();
     window.__netDone(e.data.id, '', e.data.t);
@@ -67,9 +86,13 @@ INJECT = """
       /* 口径对齐真机：Android 侧是在 Java 后台线程下载+解码，JS 主线程只负责接过成品字符串。
          所以这里 fetch 仍走页面（受同一网络限速），但把 3MB 的 UTF-8 解码放进 Worker，
          不让「本不该记在 JS 主线程头上」的解码时间冒充成界面冻结。 */
-      fetch('/fixture?k=' + k).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
-        __decWorker.postMessage({ id: id, buf: buf }, [buf]);
-      }).catch(function (e) { window.__netDone(id, String(e && e.message || e), ''); });
+      __decWorker.postMessage({ id: id, href: location.origin + '/fixture?k=' + k });
+    },
+    requestListAsync: function (id, method, url, body) {
+      var k = fixtureKey(url, body);
+      window.__perfNet.calls++;
+      if (!k) { setTimeout(function () { window.__listDone(id, 'SCAN_FALLBACK', ''); }, 0); return; }
+      __decWorker.postMessage({ id: id, href: location.origin + '/fixture?k=' + k, list: true });
     },
     httpRequest: function (method, url, body) { return '<html><body></body></html>'; },
     getStatusBarHeight: function () { return 84; },
@@ -92,7 +115,8 @@ INJECT = """
         window.__perfFreeze = { maxGap: 0, last: performance.now(), beats: 0 };
         try { openBrowse(Q.get('type') || 'teacher', true); } catch (e) { window.__perfErr = String(e); }
       }
-    }, 120);
+    }, 1500);   /* 真机上用户是看完首屏几秒后才点名录，不是加载完 120ms 就点；
+                   这里留出空闲预热的窗口，A/B 双方一致 */
   });
 })();
 </script>
@@ -129,7 +153,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         data = p.read_bytes()
         if rel == 'index.html':
             text = data.decode('utf-8')
-            text = text.replace('</head>', INJECT + '</head>', 1)
+            src = ''
+            try:
+                js = (self.web / 'js' / '03-parse.js').read_text(encoding='utf-8')
+                a = js.index('function scanRows(html) {')
+                b = js.index('\n}\n', a) + 3
+                src = js[a:b].replace('\\', '\\\\').replace("'", "\\'").replace('\n', '\\n')
+            except Exception:
+                src = ''
+            text = text.replace('</head>', INJECT.replace('__SCAN_ROWS__', src) + '</head>', 1)
             data = text.encode('utf-8')
         ctype = 'text/html; charset=utf-8'
         if rel.endswith('.js'):

@@ -200,7 +200,7 @@ async function ensureTeacherSet() {
     // 空参枚举：教师名留空 + 周次 1~总周数，可一次拿到全校教师课表，表格首列即教师名
     var body = 'xnxqh=' + selectedSemester() + '&kbjcmsid=' + KBJCMSID +
       '&skyx=&jszc=&skjsid=&skjs=&zc1=1&zc2=' + semesterWeekCount() + '&jc1=&jc2=';
-    var data = parseList(await netPost('/jsxsd/kbcx/kbxx_teacher_ifr', body), 'teacher');
+    var data = await netList('POST', '/jsxsd/kbcx/kbxx_teacher_ifr', body, 'teacher');
     var list = data && data.teachers;
     if (list && list.length) {
       TEACHER_SET = new Set(list);
@@ -805,6 +805,15 @@ function calcGPA(scoreData) {
    实测（Chromium CPU×4）DOMParser 建整棵 DOM 要 190ms，行循环只要 0.5~5ms。
    所以这里不建 DOM，直接按标签扫名字；结构一旦不规整就退回 DOM 路径。
    必须保持同步函数：parseList 改 async 会产生「教师+教室被当成课名」的脏数据（已两次验证）。 */
+/* 中文排序器：Intl 首次构造要 ~50ms（Chromium CPU×4 实测），
+   以前这笔钱正好花在用户点开名录的那一下。这里缓存实例，并在空闲时先预热。 */
+var _ZH_COLLATOR = null;
+function zhCompare(a, b) {
+  if (!_ZH_COLLATOR) { try { _ZH_COLLATOR = new Intl.Collator('zh-CN'); } catch (e) { return a.localeCompare(b, 'zh-CN'); } }
+  return _ZH_COLLATOR.compare(a, b);
+}
+function warmZhCollator() { try { zhCompare('张', '李'); zhCompare('安', '白'); } catch (e) {} }
+
 function decodeEntities(t) {
   if (t.indexOf('&') < 0) return t;
   return t.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, function (m, g) {
@@ -821,57 +830,69 @@ function decodeEntities(t) {
 function cellText(frag) {
   return decodeEntities(frag.replace(/<[^>]*>/g, '')).trim();
 }
-/* 返回 null 表示「不敢走快路径」，调用方退回 DOMParser */
-function scanListNames(html, type) {
+/* 机械扫描：只找出「每行第一个 <td> 的原始内容」和「第二行的各格原始内容」。
+   不做任何语义判断——过滤、去重、排序、结构组装全在 listFromScan 里，
+   这样后台线程（Java / Worker）只需要复刻这一段找标签的动作，语义永远只有一份。
+   返回 null = 结构不规整，调用方退回 DOMParser 全量解析。 */
+function scanRows(html) {
   if (typeof html !== 'string' || !html) return null;
   var m = /<table[\s>]/i.exec(html);
   if (!m) return null;
-  var bodyStart = m.index + m[0].length;
+  var bodyStart = html.indexOf('>', m.index) + 1;
+  if (bodyStart <= 0) return null;
   var close = html.indexOf('</table', bodyStart);
   if (close < 0) return null;
-  /* 嵌套表格会让「行」的归属变复杂，注释里可能藏假标签：这两种一律退回 */
   if (/<table[\s>]/i.test(html.slice(bodyStart, close))) return null;
   var region = html.slice(bodyStart, close);
   if (region.indexOf('<!--') >= 0) return null;
 
   var rowRe = /<tr[\s>]/gi, starts = [], mm;
-  while ((mm = rowRe.exec(region)) !== null) { var gt = region.indexOf('>', mm.index); if (gt < 0) return null; starts.push(gt + 1); rowRe.lastIndex = gt + 1; }
-  if (starts.length < 2) return null;   /* 空表/异常表交给 DOM 路径给错误文案 */
+  while ((mm = rowRe.exec(region)) !== null) {
+    var gt = region.indexOf('>', mm.index);
+    if (gt < 0) return null;
+    starts.push(gt + 1); rowRe.lastIndex = gt + 1;
+  }
+  if (starts.length < 2) return null;
 
-  /* 每行的边界 = 下一个 <tr 之前；只取该行第一个 <td> */
-  function firstTd(i) {
-    var end = (i + 1 < starts.length) ? starts[i + 1] : region.length;
-    var seg = region.slice(starts[i], end);
+  var rows = [];
+  for (var i = 0; i < starts.length; i++) {
+    var end2 = (i + 1 < starts.length) ? starts[i + 1] : region.length;
+    var seg = region.slice(starts[i], end2);
     var o = /<td[\s>]/i.exec(seg);
-    if (!o) return null;
+    if (!o) { rows.push(null); continue; }
     var from = seg.indexOf('>', o.index) + 1;
     if (from <= 0) return null;
     var c = seg.indexOf('</td', from);
-    if (c < 0) return null;
-    return cellText(seg.slice(from, c));
+    if (c < 0) { rows.push(null); continue; }
+    rows.push(seg.slice(from, c));
   }
-  /* 第二行若从第 2 格起全是 2~4 位数字（节次表头），数据从第三行开始 */
-  var start = 1;
   var seg1 = region.slice(starts[1], (2 < starts.length) ? starts[2] : region.length);
-  var cellRe = /<(td|th)[\s>]/gi, cells = [], cm;
+  var cellRe = /<(td|th)[\s>]/gi, header = [], cm;
   while ((cm = cellRe.exec(seg1)) !== null) {
     var f = seg1.indexOf('>', cm.index) + 1;
-    if (f <= 0) { cells = null; break; }
+    if (f <= 0) { header = null; break; }
     var cl = seg1.indexOf('</' + cm[1].toLowerCase(), f);
-    if (cl < 0) { cells = null; break; }
-    cells.push(cellText(seg1.slice(f, cl)));
+    if (cl < 0) { header = null; break; }
+    header.push(seg1.slice(f, cl));
     cellRe.lastIndex = cl;
   }
-  if (cells) {
+  return { rows: rows, header: header };
+}
+
+/* 语义判定：与原 DOM 版 parseList 一字不差的那套规则 */
+function listFromScan(scan, type) {
+  if (!scan || !scan.rows || scan.rows.length < 2) return null;
+  var start = 1;
+  if (scan.header) {
+    var cells = scan.header.map(cellText);
     var allP = true;
     for (var i = 1; i < cells.length; i++) { if (!/^\d{2,4}$/.test(cells[i])) { allP = false; break; } }
     if (allP) start = 2;
   }
-
   var names = new Set();
-  for (var ri = start; ri < starts.length; ri++) {
-    var n = firstTd(ri);
-    if (n === null) continue;
+  for (var ri = start; ri < scan.rows.length; ri++) {
+    if (scan.rows[ri] === null) continue;
+    var n = cellText(scan.rows[ri]);
     if (!n || n === '\u00a0') continue;
     if (type === 'teacher') {
       if (n.length >= 2 && n.length <= 15 && /^[\u4e00-\u9fa5·\s]+$/.test(n)) names.add(n);
@@ -883,11 +904,22 @@ function scanListNames(html, type) {
       if (n.length >= 2 && n.length <= 30 && /[\d楼馆室教\-]/.test(n)) names.add(n);
     }
   }
-  var arr = Array.from(names).sort(function (a, b) { return a.localeCompare(b, 'zh-CN'); });
+  var arr = Array.from(names).sort(zhCompare);
   if (type === 'teacher') return { teachers: arr };
   if (type === 'class') return { classes: arr.map(function (n) { return { name: n, grade: (n.match(/(\d{2})/) || ['', ''])[1] }; }) };
   if (type === 'course') return { courses: arr };
   return { classrooms: arr };
+}
+
+function scanListNames(html, type) {
+  return listFromScan(scanRows(html), type);
+}
+
+/* 后台线程已经把标签扫完，这里只补语义 */
+function parseListFromScan(payload, type) {
+  var scan = payload;
+  if (typeof payload === 'string') { try { scan = JSON.parse(payload); } catch (e) { return null; } }
+  return listFromScan(scan, type);
 }
 
 function parseList(html, type) {

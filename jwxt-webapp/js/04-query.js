@@ -718,7 +718,7 @@ function init() {
   /* 恢复上次选中的学期 */
   try { S.semester = selectedSemester(); } catch (e) {}
   var _semEl = document.getElementById('tbSemText');
-  if (_semEl) _semEl.textContent = semesterLabel(selectedSemester());
+  if (_semEl) _semEl.textContent = semesterLongLabel(selectedSemester());
 
   const semSel = document.getElementById('querySemester');
   /* 与「选择学期」面板共用同一份官网学期列表（jxzl 页下拉），
@@ -896,7 +896,7 @@ function restoreReturnState(st){
       try{
         var semSel = document.getElementById('querySemester'); if(semSel) semSel.value = st.semester;
         var tb = document.getElementById('tbSemText');
-        if(tb && typeof semesterLabel === 'function') tb.textContent = semesterLabel(st.semester);
+        if(tb && typeof semesterLongLabel === 'function') tb.textContent = semesterLongLabel(st.semester);
       }catch(e){}
     }
     if(st.form) S.scheduleForm = st.form;

@@ -131,7 +131,7 @@ html[data-style="classic"] html::before{ background-image: none; background-colo
   box-shadow: 0 2px 10px rgba(0,0,0,0.08), inset 0 1px 0 var(--glass-hi);
   transition: transform .1s ease, opacity .2s, box-shadow .2s; }button:active{ transform: scale(0.96); }button:disabled{ opacity: 0.5; }button.outline{ background: var(--glass); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: var(--green); }button.small{ min-height: 34px; padding: 0 10px; font-size: 11px; }.btn-group{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }.btn-chip{ min-height: 32px; padding: 0 4px; background: transparent; color: var(--green); border: 2px solid var(--green); font-size: 11px; white-space: nowrap; }/* === 查询结果全屏模式 === */
 body.in-result main{ max-width:100%; padding:0; }body.in-result #resultContent{ padding:0; }body.in-result #resultSection > .card{ background:transparent; border:none; box-shadow:none; }body.in-result #resultSection .card-header,body.in-result #resultSection .cache-notice{ display:none; }/* 结果页顶栏：更高、三栏布局 */
-body.in-result #mainTopbar{ padding: calc(8px + var(--sb, 0px)) 10px 8px; min-height: 88px; align-items: flex-start; }body.in-result #loginBtn,body.in-result #logoutBtn,body.in-result #statusDot,body.in-result #statusText{ display:none !important; }body.in-result .tb-result-wrap{ display:flex !important; align-items:flex-start; justify-content:space-between; gap:8px; }.tb-result-wrap{ display:none; width:100%; position:relative; min-height:56px; }.tb-col{ display:flex; align-items:flex-start; gap:8px; }.tb-col-center{ flex:1; justify-content:center; text-align:center; }.tb-col-right{ align-items:center; gap:6px; }.tb-week-block{ display:flex; flex-direction:column; gap:1px; }.tb-r-week{ display:flex; align-items:center; gap:3px; cursor:pointer; font-size:15px; font-weight:800; color:var(--ink); line-height:1.2; }.tb-r-arrow{ font-size:9px; color:var(--ink-light); }.tb-r-sem{ font-size:10px; color:var(--ink-light); line-height:1.2; }.tb-r-title{ font-size:16px; font-weight:800; color:var(--ink); line-height:1.3; }.tb-r-range{ font-size:10px; color:var(--ink-light); margin-top:1px; }.tb-icon-btn{ width:26px; height:24px; border-radius:5px; border:1px solid var(--line); background:transparent; color:var(--ink); display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0; }.back-btn{ display:block; padding:0; width:26px; height:24px; font-size:14px; line-height:24px; text-align:center; border-radius:5px; border:1px solid var(--line); background:transparent; color:var(--ink); cursor:pointer; }/* === 查询参数面板 + 浏览列表：结果页变成可拖动浮窗 === */
+body.in-result #mainTopbar{ padding: var(--sb, 0px) 15px 0; height: calc(84px + var(--sb, 0px)); min-height: 0; align-items: flex-start; }body.in-result #loginBtn,body.in-result #logoutBtn,body.in-result #statusDot,body.in-result #statusText{ display:none !important; }body.in-result .tb-result-wrap{ display:flex !important; align-items:flex-start; justify-content:space-between; gap:8px; }.tb-result-wrap{ display:none; width:100%; position:relative; min-height:56px; }.tb-col{ display:flex; align-items:flex-start; gap:8px; }.tb-col-center{ flex:1; justify-content:center; text-align:center; }.tb-col-right{ align-items:center; gap:6px; }.tb-week-block{ display:flex; flex-direction:column; gap:1px; }.tb-r-week{ display:flex; align-items:center; gap:3px; cursor:pointer; font-size:15px; font-weight:800; color:var(--ink); line-height:1.2; }.tb-r-arrow{ font-size:9px; color:var(--ink-light); }.tb-r-sem{ font-size:10px; color:var(--ink-light); line-height:1.2; }.tb-r-title{ font-size:16px; font-weight:800; color:var(--ink); line-height:1.3; }.tb-r-range{ font-size:10px; color:var(--ink-light); margin-top:1px; }.tb-icon-btn{ width:26px; height:24px; border-radius:5px; border:1px solid var(--line); background:transparent; color:var(--ink); display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0; }.back-btn{ display:block; padding:0; width:26px; height:24px; font-size:14px; line-height:24px; text-align:center; border-radius:5px; border:1px solid var(--line); background:transparent; color:var(--ink); cursor:pointer; }/* === 查询参数面板 + 浏览列表：结果页变成可拖动浮窗 === */
 body.in-result #querySection,body.in-result #browseNav{
   position: fixed; z-index: 160; right: 0; width: 22px; height: 70px; overflow: hidden;
   border:1px solid rgba(255,255,255,.68); border-right:0; border-radius:8px 0 0 8px;
@@ -283,14 +283,19 @@ body.show-settings .panel-floating:not(.open){ opacity:.92; }
 }html,body,body *{ -webkit-user-select:none; -moz-user-select:none; -ms-user-select:none; user-select:none; -webkit-touch-callout:none; -webkit-user-drag:none; }input,textarea,[contenteditable="true"]{ -webkit-user-select:text; user-select:text; }.panel-lift{ z-index:200 !important; }
 /* 长按拖动的手感：磁贴抬起放大 + 投影加强，给明确的“拿起来了”反馈 */
 .panel-floating.is-dragging{ z-index:280 !important; }
+/* 抬起时必须让容器溢出可见：app.css 给 .panel-floating 写了 overflow:hidden!important，
+   放大后的磁贴会被裁回 23px 宽，肉眼只剩“字好像大了一点”。 */
+html body .panel-floating.is-dragging{ overflow:visible !important; }
 /* 被拿起的那一块变实一点，和还贴在边上的磁贴形成对比，手感更明确 */
 html:not([data-theme="dark"]) .panel-floating.is-dragging{ background:rgba(255,252,246,.62) !important; }
 html[data-theme="dark"] .panel-floating.is-dragging{ background:rgba(24,28,22,.66) !important; }
 .panel-floating.is-dragging > .fd-tab{
-  /* 必须压过 #siteSection.panel-lift / #settingsTile.panel-lift 那两条 ID 级 1.06 抬起规则 */
-  transform:scale(1.36) !important;
+  /* 放大改由 JS 写进 inline transform：整块磁贴一起放大、原点贴停靠边往屏幕里长，
+     手指盖不住。这里不能再给子元素单独 scale——父级 1.5 叠子级 1.36 会变成 2 倍。
+     保留描边与投影，它们跟着父级一起放大，正好充当“拿起来了”的外圈。 */
+  transform:none !important;
   box-shadow:0 18px 38px rgba(25,37,28,.34),0 6px 14px rgba(25,37,28,.20),0 0 0 1.5px rgba(255,255,255,.9),0 0 0 6px rgba(112,145,101,.12) !important;
-  transition:transform .14s cubic-bezier(.2,.9,.3,1.3),box-shadow .14s ease !important;
+  transition:box-shadow .14s ease !important;
 }
 .panel-floating.is-dragging > .card{ box-shadow:0 24px 50px rgba(25,37,28,.32) !important; }
 .panel-floating > .fd-tab{ transition:transform .3s ease, box-shadow .3s ease; }.panel-lift > .card{ transform: scale(1.04); box-shadow: 0 16px 40px rgba(25,37,28,.26); border-radius:14px; transition: transform .45s cubic-bezier(.22,.61,.36,1), box-shadow .45s ease; }.bottomnav::before{
@@ -465,14 +470,19 @@ body.in-result:not(.schedule-result) #statusDotResult{ display:none !important; 
 /* 非课表查询（成绩/绩点/考试/学籍/周历…）：顶栏左上角的“第几周/学期”没有意义，
    直接收掉；中栏改成绝对定位居中，标题才是屏幕正中，而不是夹在左右两段之间。
    课表态不适用（它有自己的绝对布局）。 */
-body.in-result:not(.schedule-result) .tb-result-wrap{ display:block !important; position:relative; min-height:56px; }
-/* 左侧周次/学期两行由 renderResult 按查询类型逐行控制显隐，这里不再整块隐藏 */
-body.in-result:not(.schedule-result) .tb-col-left,
-body.in-result:not(.schedule-result) .tb-col-center,
-body.in-result:not(.schedule-result) .tb-col-right{ position:absolute; top:50%; transform:translateY(-50%); }
-body.in-result:not(.schedule-result) .tb-col-left{ left:0; gap:10px; }body.in-result:not(.schedule-result) .tb-week-block{ margin-left:2px; }body.in-result:not(.schedule-result) .tb-r-sem{ font-size:12px; }
-body.in-result:not(.schedule-result) .tb-col-right{ right:0; }
-body.in-result:not(.schedule-result) .tb-col-center{ left:0; right:0; padding:0; justify-content:center; pointer-events:none; }
+body.in-result:not(.schedule-result) .tb-result-wrap{ display:block !important; position:relative; height:84px; min-height:0; }
+/* 顶栏统一（V306）：非课表结果页与课表态共用同一套三栏绝对定位——
+   左栏 top:30px、中栏 top:0 高 84px padding-top:24px、右栏 top:39px。
+   以前这里用 min-height:88px + top:50% 居中，课表态是 84px 固定高，
+   两类页面来回切时整条顶栏会上下跳 4px、标题和周次跟着挪。现在同一套坐标。 */
+body.in-result:not(.schedule-result) .tb-col-left{ position:absolute; left:0; top:30px; gap:10px; }
+body.in-result:not(.schedule-result) .tb-week-block{ gap:6px; }body.in-result:not(.schedule-result) .tb-r-sem{ font-size:12px; }
+body.in-result:not(.schedule-result) .tb-col-right{ position:absolute; right:0; top:39px; }
+body.in-result:not(.schedule-result) .tb-col-center{ position:absolute; left:0; right:0; top:0; height:84px; padding-top:24px; box-sizing:border-box;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; pointer-events:none; }
+/* 左侧周次/学期两行由 renderResult 按查询类型逐行控制显隐，这里不再整块隐藏。
+   旧的「三栏 top:50% 垂直居中」已由上面 V306 的统一坐标取代，整段删除，
+   否则它排在后面会把 top:30px / top:39px 覆盖回去。 */
 
 /* ===== 深色模式：课表页顶栏 / 状态栏 / 表头 ===== */
 html[data-theme="dark"] body.schedule-result{ color:#e9e4d8; background:transparent; }
@@ -899,7 +909,7 @@ window.__JSLOG = [];
           <span class="tb-r-arrow">▾</span>
         </div>
         <div class="tb-r-sem" id="tbSemRow" onclick="showSemesterPicker()">
-          <span id="tbSemText">2026-2027 第1学期</span>
+          <span id="tbSemText">2026-2027学年 第1学期</span>
           <span class="tb-r-arrow tb-r-arrow-sm">▾</span>
         </div>
       </div>
@@ -1070,7 +1080,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V305</span>
+    <span class="settings-version" id="appVNum">V306</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1140,7 +1150,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.23 · V305</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.24 · V306</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

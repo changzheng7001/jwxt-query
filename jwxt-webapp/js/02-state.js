@@ -598,6 +598,14 @@ function semesterLabel(sem) {
   /* 教务系统的叫法：秋季算学年开头那年，春季算后一年。2025-2026-2 就是“2026-春季” */
   return (m[3] === '1' ? m[1] : m[2]) + (m[3] === '1' ? '-秋季' : '-春季');
 }
+/* 顶栏左上角用的长格式：2026-2027学年 第1学期。
+   短格式 semesterLabel 适合选择器与提示（窄、扫一眼就懂），长格式适合顶栏当标题用
+   ——学年跨度写全，才不会把“2026-秋季”和“2026-2027 第1学期”看成两个东西。 */
+function semesterLongLabel(sem) {
+  var m = String(sem || '').match(/^(\d{4})-(\d{4})-([12])$/);
+  if (!m) return semesterLabel(sem);
+  return m[1] + '-' + m[2] + '学年 第' + m[3] + '学期';
+}
 function fetchSemesterList(cb) {
   /* v3：学期列表以「我的课表」页（xskb_list.do）的下拉为准——那里只有本人上过的学期，
      和官网查询弹窗完全一致。v2 用的教学周历页含全校所有学期（11 个），口径不对，弃用。 */

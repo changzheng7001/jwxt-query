@@ -896,7 +896,7 @@ function pickSemester(v) {
 }
 function updateSemesterText() {
   var el = document.getElementById('tbSemText');
-  if (el) el.textContent = semesterLabel(selectedSemester());
+  if (el) el.textContent = semesterLongLabel(selectedSemester());
 }
 
 // 结果区"查询"按钮：读 resWeek/resWeekday，写回主表单，读缓存重渲染

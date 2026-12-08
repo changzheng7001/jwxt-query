@@ -422,19 +422,32 @@ function bindFloatDrag(el, id) {
   if (!el || el._dragBound) return;
   el._dragBound = true;
   var sx = 0, sy = 0, ox = 0, oy = 0, dragging = false, moved = false;
-  var holdTimer = null, holdOk = false;
+  var holdTimer = null, holdOk = false, origTransform = '';
   function clearHold() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } }
   function liftOn() { el.classList.add('panel-lift', 'is-dragging'); }
   function liftOff() { el.classList.remove('panel-lift', 'is-dragging'); }
-  function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate([12, 26, 16]); } catch (e) {} }
+  /* 震动优先走原生桥：WebView 里 navigator.vibrate 经常静默失败（V305 真机无震感），
+     MainActivity.vibrate(ms) 直接调系统 Vibrator，不依赖 WebView 的实现。 */
+  function buzz(ms) {
+    try { if (window.Android && Android.vibrate) { Android.vibrate(ms); return; } } catch (e) {}
+    try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {}
+  }
+  /* 抬起反馈：整块磁贴放大 1.5 倍。放大必须和位移写在同一个 inline transform 里——
+     拖动时 inline transform 负责跟手，样式表里的 !important transform 会把它整个盖掉。
+     原点贴停靠边，磁贴往屏幕里长，手指按在边上不会把它盖住。 */
+  var LIFT_SCALE = 1.5;
+  function liftTransform(tx, ty) { return 'translate(' + tx + 'px,' + ty + 'px) scale(' + LIFT_SCALE + ')'; }
   function beginDrag(x, y) {
     holdOk = true; dragging = true; moved = false; sx = x; sy = y;
     el.style.transition = 'none';
-    var tr = el.style.transform || '';
-    var m2 = tr.match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)/);
+    origTransform = el.style.transform || '';
+    var m2 = origTransform.match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)/);
     ox = m2 ? parseFloat(m2[1]) : 0;
     oy = m2 ? parseFloat(m2[2]) : 0;
-    liftOn(); buzz(16);
+    var onLeft = el.classList.contains('dock-left') || el.classList.contains('avoid-left');
+    el.style.transformOrigin = onLeft ? 'left center' : 'right center';
+    el.style.transform = liftTransform(ox, oy);
+    liftOn(); buzz(18);
   }
   function holdStart(x, y, delay) {
     holdOk = false; clearHold(); sx = x; sy = y;
@@ -476,7 +489,7 @@ function bindFloatDrag(el, id) {
     var dx = x - sx, dy = y - sy;
     if (Math.abs(dx) > 3 || Math.abs(dy) > 3) { moved = true; el._justDragged = true; }
     if (!moved) return;
-    el.style.transform = 'translate(' + (ox + dx) + 'px,' + (oy + dy) + 'px)';
+    el.style.transform = liftTransform(ox + dx, oy + dy);
     if (e && e.cancelable) e.preventDefault();
   }
   function end() {
@@ -484,7 +497,14 @@ function bindFloatDrag(el, id) {
     liftOff();
     if (!dragging) return;
     dragging = false;
-    if (!moved) { el.style.transition = ''; return; }
+    if (!moved) {
+      /* 只是长按没拖：缩回去，位置回到长按前的样子（不能直接清空，布局可能正靠 transform 定位） */
+      el.style.transition = 'transform .2s ease';
+      el.style.transform = origTransform;
+      el.style.transformOrigin = '';
+      return;
+    }
+    buzz(10);
     setTimeout(function () { el._justDragged = false; }, 460);
     el.style.transition = 'transform .34s cubic-bezier(.22,.9,.24,1)';
     var isResult = el.classList.contains('panel-floating');
@@ -499,14 +519,14 @@ function bindFloatDrag(el, id) {
       _floatLayoutSig = '';
       requestAnimationFrame(function () {
         layoutOpenFloats();
-        requestAnimationFrame(function () { el.style.transform = ''; });
+        requestAnimationFrame(function () { el.style.transform = ''; el.style.transformOrigin = ''; });
       });
     } else {
       // 一次性磁贴：弹回布局位
       requestAnimationFrame(function () {
         _floatLayoutSig = '';
         layoutOpenFloats();
-        requestAnimationFrame(function () { el.style.transform = ''; });
+        requestAnimationFrame(function () { el.style.transform = ''; el.style.transformOrigin = ''; });
       });
     }
   }

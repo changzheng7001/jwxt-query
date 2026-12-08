@@ -13,6 +13,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -490,6 +492,21 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void showNativeLogin() {
             NativeLogin.show(MainActivity.this);
+        }
+
+        /* 磁贴长按抬起时的震动反馈。WebView 的 navigator.vibrate 在真机上常常静默失败，
+           这里直接调系统 Vibrator，调用方（01-foundation.js buzz）优先走这个桥。 */
+        @JavascriptInterface
+        public void vibrate(int ms) {
+            try {
+                Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                if (v == null) return;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+                } else {
+                    v.vibrate(ms);
+                }
+            } catch (Exception e) { }
         }
     }
 }

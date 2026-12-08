@@ -960,13 +960,14 @@ html[data-theme] body #todaySection.panel-floating.open[class],
 html[data-theme] body #querySection.panel-floating.open[class],
 html[data-theme] body #browseNav.panel-floating.open[class],
 html[data-theme] body #cacheInfoSection.panel-floating.open[class]{
-  width:min(258px,calc(100vw - 44px)) !important;
-  background:rgba(255,255,255,.26) !important;
+  width:258px !important;
+  max-width:calc(100vw - 44px) !important;
+  background:rgba(255,255,255,.18) !important;
   border:1px solid rgba(255,255,255,.85) !important;
   border-radius:28px !important;
   box-shadow:0 26px 64px rgba(22,34,24,.28),inset 0 1px 0 rgba(255,255,255,.95) !important;
-  backdrop-filter:blur(30px) saturate(175%) !important;
-  -webkit-backdrop-filter:blur(30px) saturate(175%) !important;
+  backdrop-filter:blur(34px) saturate(190%) !important;
+  -webkit-backdrop-filter:blur(34px) saturate(190%) !important;
 }
 html[data-theme] body #todaySection.panel-floating.open.edge-r[class],
 html[data-theme] body #querySection.panel-floating.open.edge-r[class],
@@ -984,44 +985,32 @@ html[data-theme="dark"] body #todaySection.panel-floating.open[class],
 html[data-theme="dark"] body #querySection.panel-floating.open[class],
 html[data-theme="dark"] body #browseNav.panel-floating.open[class],
 html[data-theme="dark"] body #cacheInfoSection.panel-floating.open[class]{
-  background:rgba(30,36,30,.46) !important;
+  background:rgba(30,36,30,.38) !important;
   border-color:rgba(255,255,255,.18) !important;
   box-shadow:0 26px 64px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.10) !important;
   color:#efe9db !important;
 }
 
-/* 标题：原来是一条不透明米色渐变带（sticky 时为了不露底），玻璃风格下改成半透明 + 自己的模糊 */
+/* 标题：真机反馈「标题区多出一条透明长条，浅色深色都有」。
+   原因是标题自己带 backdrop-filter（V312 给它加了和面板同款的模糊）+ sticky：
+   在已经模糊过的面板里再叠一层滤镜，桌面 Chromium 几乎看不出，真机 WebView 会显出一条
+   比面板亮/暗一档的矩形带。改成不 sticky、不加滤镜，只留一条发丝线。 */
 html[data-theme] body #todaySection.panel-floating.open[class] .card > .card-header,
 html[data-theme] body #querySection.panel-floating.open[class] .card > .card-header,
 html[data-theme] body #browseNav.panel-floating.open[class] .card > .card-header,
 html[data-theme] body #cacheInfoSection.panel-floating.open[class] .card > .card-header{
+  position:static !important;
   background:transparent !important;
+  backdrop-filter:none !important;
+  -webkit-backdrop-filter:none !important;
   border-bottom:1px solid rgba(40,50,40,.10) !important;
   padding:0 0 8px !important;
   margin-bottom:11px !important;
-}
-/* 只有面板真的能滚动时，sticky 标题才需要自己的底（否则内容会从标题下面穿过去）。
-   平时保持透明：玻璃面板里给标题单独加底/模糊会多出一条比面板亮一档的矩形带。 */
-html[data-theme] body #todaySection.panel-floating.open[class] .card.is-scrollable > .card-header,
-html[data-theme] body #querySection.panel-floating.open[class] .card.is-scrollable > .card-header,
-html[data-theme] body #browseNav.panel-floating.open[class] .card.is-scrollable > .card-header,
-html[data-theme] body #cacheInfoSection.panel-floating.open[class] .card.is-scrollable > .card-header{
-  background:rgba(255,255,255,.30) !important;
-  backdrop-filter:blur(22px) saturate(170%);
-  -webkit-backdrop-filter:blur(22px) saturate(170%);
-}
-/* 面板圆角 28px：卡片底部留够内边距，否则最下面那排按钮的圆角会被面板圆角切掉一块 */
-html[data-theme] body #todaySection.panel-floating.open[class] > .card,
-html[data-theme] body #querySection.panel-floating.open[class] > .card,
-html[data-theme] body #browseNav.panel-floating.open[class] > .card,
-html[data-theme] body #cacheInfoSection.panel-floating.open[class] > .card{
-  padding:13px 13px 22px !important;
 }
 html[data-theme="dark"] body #todaySection.panel-floating.open[class] .card > .card-header,
 html[data-theme="dark"] body #querySection.panel-floating.open[class] .card > .card-header,
 html[data-theme="dark"] body #browseNav.panel-floating.open[class] .card > .card-header,
 html[data-theme="dark"] body #cacheInfoSection.panel-floating.open[class] .card > .card-header{
-  background:transparent !important;
   border-bottom-color:rgba(255,255,255,.12) !important;
 }
 html[data-theme] body #todaySection.panel-floating.open[class] .card-header .mono,
@@ -1098,6 +1087,24 @@ html[data-theme="dark"] body #todaySection.panel-floating.open[class] .today-cou
   background:rgba(255,255,255,.08) !important; border-color:rgba(255,255,255,.16) !important; color:#f0eadc !important;
 }
 html[data-theme="dark"] body #todaySection.panel-floating.open[class] .today-course-chip .tc-meta{ color:rgba(240,234,220,.62) !important; }
+
+/* 真机反馈「展开先偏宽、点一下闪一下才变成对的宽度」：
+   面板挂着的 width .3s 过渡在部分 WebView 上会先按旧规则（app.css 的 272px）插值，
+   动画结束才跳到 258px。宽度过渡整个关掉，展开/收起直接到位，不再有中间态。
+   高度和位置由 01-foundation.js 直接写、不走过渡，所以收起也不会出现“宽矮块”。 */
+html[data-theme] body .panel-floating[class]{ transition:box-shadow .25s ease !important; }
+
+/* 设备不支持 backdrop-filter 时，18% 白会把底图直接透出来、字压不住：给一档更实的底 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+  html[data-theme] body #todaySection.panel-floating.open[class],
+  html[data-theme] body #querySection.panel-floating.open[class],
+  html[data-theme] body #browseNav.panel-floating.open[class],
+  html[data-theme] body #cacheInfoSection.panel-floating.open[class]{ background:rgba(252,250,244,.62) !important; }
+  html[data-theme="dark"] body #todaySection.panel-floating.open[class],
+  html[data-theme="dark"] body #querySection.panel-floating.open[class],
+  html[data-theme="dark"] body #browseNav.panel-floating.open[class],
+  html[data-theme="dark"] body #cacheInfoSection.panel-floating.open[class]{ background:rgba(28,34,29,.72) !important; }
+}
 
 /* ==== V312：单日课表（列表视图）压缩 ====
    原来每张卡 150px+、一屏只放得下 3.5 张，右侧磁贴还压住卡片右缘和「N 门」角标。
@@ -1375,7 +1382,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V312</span>
+    <span class="settings-version" id="appVNum">V313</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1447,7 +1454,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.30 · V312</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.31 · V313</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

@@ -182,9 +182,7 @@ function layoutOpenFloats(force) {
       var overflows = card.scrollHeight > card.clientHeight + 1;
       card.style.webkitMaskImage = overflows ? 'linear-gradient(180deg,#000 0,#000 calc(100% - 34px),rgba(0,0,0,.45) 100%)' : '';
       card.style.maskImage = card.style.webkitMaskImage;
-      /* 标题 sticky 只有在真的能滚时才需要底：否则玻璃面板里会多出一条比面板亮一档的矩形带。
-         可滚动时给 .is-scrollable，样式在 index.html 末尾的 V312 块里。 */
-      card.classList.toggle('is-scrollable', overflows);
+
     }
   });
   syncFloatEdges();

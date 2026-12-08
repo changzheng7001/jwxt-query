@@ -1382,7 +1382,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V314</span>
+    <span class="settings-version" id="appVNum">V315</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1396,8 +1396,8 @@ window.__JSLOG = [];
     <div class="settings-section-head"><span class="settings-icon">◈</span><div><h3>外观</h3><p>主题与显示方式</p></div></div>
     <div class="set-row appearance-row"><div class="set-label">外观模式<small class="set-desc">自动随安卓系统切换</small></div><div class="seg appearance-seg" role="group" aria-label="外观模式"><button type="button" id="theme-system" onclick="setThemeMode('system')">自动</button><button type="button" id="theme-light" onclick="setThemeMode('light')">浅色</button><button type="button" id="theme-dark" onclick="setThemeMode('dark')">深色</button></div></div>
     <div class="set-row"><div class="set-label">界面音效<small class="set-desc">关闭后 App 内的点按不再触发系统提示音</small></div><button class="switch on" id="soundSwitch" onclick="toggleSound()"></button></div>
-    <div class="set-row"><div class="set-label">通知音效<small class="set-desc">系统「今日课程」通知是否发出提示音；默认关闭</small></div><button class="switch" id="notifySoundSwitch" onclick="toggleNotifySound()"></button></div>
-    <div class="set-hint">「界面音效」管的是点按：WebView 把点按转成系统「触摸提示音」，关掉后系统不再收到。启动那一声不来自这里——以前是系统「今日课程」常驻通知带的声音（V311 起已静音）。现在由「通知音效」决定该通知是否出声：默认关，且冷启动时那条通知始终静音，只有后续内容更新才可能响。</div>
+    <div class="set-row"><div class="set-label">通知音效<small class="set-desc">系统「今日课程」通知是否出声，含启动那一次；默认关闭</small></div><button class="switch" id="notifySoundSwitch" onclick="toggleNotifySound()"></button></div>
+    <div class="set-hint">「界面音效」管的是点按：WebView 把点按转成系统「触摸提示音」，关掉后系统不再收到。启动那一声不来自这里——以前是系统「今日课程」常驻通知带的声音（V311 起已静音）。现在由「通知音效」决定该通知是否出声：默认关；打开后启动那一次也会响，关掉则全程无声。</div>
     <!-- 启动页固定为课表，不提供选项 -->
   </section>
 
@@ -1455,7 +1455,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.32 · V314</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.33 · V315</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

@@ -446,11 +446,12 @@ public class MainActivity extends Activity {
                 if (nm == null) return false;
                 /* 渠道的 sound 一旦创建就改不了（Android 8+ 的硬限制），所以想「能选有声/无声」
                    必须准备两个固定渠道按用户偏好挑一个，不能在同一个渠道上改设置。
-                   另外进程起来后的第一条通知永远走静音渠道：冷启动时把今日课表挂到通知栏是自动行为，
-                   不是提醒，不该出声——这一声就是 V311 之前那个「启动音效」。 */
-                boolean firstInProcess = !notifiedOnce;
+                   出不出声完全听设置页的「通知音效」开关，包括冷启动把今日课表挂到通知栏那一次。 */
+                /* 冷启动首帧要让它响：进程重启后通知栏里已有同 id 的旧通知，系统会当成「更新」，
+                   带 setOnlyAlertOnce 就不出声了。所以首帧不带，之后再带。 */
+                boolean firstAlert = !notifiedOnce;
                 notifiedOnce = true;
-                boolean wantSound = notifySoundOn && !firstInProcess;
+                boolean wantSound = notifySoundOn;
                 if (Build.VERSION.SDK_INT >= 26) ensureNotifyChannels(nm);
                 Intent i = new Intent(MainActivity.this, MainActivity.class);
                 i.putExtra("goto", "schedule");
@@ -469,7 +470,7 @@ public class MainActivity extends Activity {
                         .setContentText(text)
                         .setContentIntent(pi)
                         .setOngoing(ongoing)
-                        .setOnlyAlertOnce(true)  /* 内容更新不重复提醒 */
+                        .setOnlyAlertOnce(!firstAlert)  /* 首帧允许出声，之后内容更新不重复提醒 */
                         .setStyle(new Notification.BigTextStyle().bigText(text));
                 nm.notify(1, b.build());
                 return true;

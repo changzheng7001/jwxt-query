@@ -424,7 +424,7 @@ function toggleSound() {
 // 系统「今日课程」常驻通知是否出声。默认关。
 // Android 8+ 的渠道声音创建后改不了，原生侧为此准备了两个固定渠道（jwxt_today_silent / jwxt_today_sound），
 // 这里只负责把偏好告诉原生层（MainActivity.setNotifySound），由它按偏好挑渠道。
-// 另外原生层保证「进程起来后的第一条通知」总是静音，所以开这个开关也不会让冷启动响一声。
+// 出不出声完全由这个开关决定，冷启动把课表挂到通知栏那一次也在内。
 var NOTIFY_SOUND_KEY = 'jwxt_notify_sound';
 function notifySoundEnabled() {
   try { return localStorage.getItem(NOTIFY_SOUND_KEY) === 'on'; } catch (e) { return false; }

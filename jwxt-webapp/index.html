@@ -564,7 +564,7 @@ html[data-theme="dark"] .today-list-head h2{ color:#f4efe2 !important; }
 html[data-theme="dark"] .today-list-head p{ color:#cbc5b6 !important; }
 html[data-theme="dark"] .today-list-head .eyebrow{ color:#a7ae9c !important; }
 html[data-theme="dark"] .today-list-count{ color:#efe9db !important; border-color:rgba(255,255,255,.2) !important; }
-html[data-theme="dark"] body.schedule-result .tb-r-week.other-week{ color:#f0e3cf !important; }
+/* 深色下“非本周”原本被这条改成米白，等于没有提示；V307 起保留红色，规则移到文件末统一处理 */
 /* 回到本周 FAB：亮红上白字太飘，深一档 */
 html[data-theme="dark"] .demo-back-week{ background:#c73535 !important; }
 body.schedule-result .demo-back-week{ background:#d93838; }
@@ -856,7 +856,9 @@ html body #mainTopbar .tb-r-week{
   color:var(--tb-week-ink);
 }
 html body #mainTopbar .tb-r-sem{
-  font-size:13px; line-height:1; width:fit-content; align-self:flex-start;
+  /* 回到原来的 10px：13px 时“2026-2027学年 第1学期”宽约 155px，右缘越过左栏撞进中间标题区。
+     10px 时约 120px，留得下。两态仍统一用这一个值。 */
+  font-size:10px; line-height:1; width:fit-content; align-self:flex-start;
   color:var(--tb-sem-ink);
 }
 /* 颜色也统一：以前课表态写死 #383838 / #3a2c1e，其他结果页走 var(--ink) / var(--ink-light)，
@@ -874,6 +876,20 @@ html body #mainTopbar .tb-r-arrow-sm svg{ width:9px; height:9px; }
 /* 全 App 不要斜体：.empty-text 原本带斜体（“无成绩”“暂无数据”那几个字），这里统一拉平 */
 html body .empty-text{ font-style:normal; }
 html body em, html body i{ font-style:normal; }
+
+/* 顶栏的 mask（.topbar 上的 linear-gradient(#000 85%, transparent)）原本是让顶栏底部
+   跟页面背景柔和过渡，但它作用在整块元素上，文字一起被渐隐：
+   #mainTopbar 高 98px，学期行底在 93.6px = 95.5%，正好落在 85%~100% 这条带里，
+   底部只剩三成不透明度，看着就是“被糊掉了”。
+   去掉 mask：顶栏底色与页面底色本就接近，边界不会硬切（浅/深、唐韵/纯色都验过）。
+   注意不要用“把学期行往上挪”来躲，那是治标。 */
+html body #mainTopbar{ -webkit-mask-image:none !important; mask-image:none !important; }
+
+/* “非本周”标红，所有结果页（原来只写了 body.schedule-result，空教室等页面不生效；
+   而且我上面那条 #mainTopbar .tb-r-week 带 ID 特异性，把原本的红字压回了墨色）。
+   这里用 ID + !important 盖在最后，浅/深各一档。 */
+html body #mainTopbar .tb-r-week.other-week{ color:#ff5959 !important; }
+html[data-theme="dark"] body #mainTopbar .tb-r-week.other-week{ color:#ff8b8b !important; }
 </style>
 </head>
 <script>
@@ -1122,7 +1138,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V307</span>
+    <span class="settings-version" id="appVNum">V308</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1192,7 +1208,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.25 · V307</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.26 · V308</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

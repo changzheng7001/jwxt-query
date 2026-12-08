@@ -17,6 +17,7 @@ import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -43,6 +44,11 @@ import java.util.Map;
  * httpRequest 手动跟随重定向、解析 Set-Cookie，登录态跨启动保留。
  */
 public class MainActivity extends Activity {
+    private static final String CH_SILENT = "jwxt_today_silent";
+    private static final String CH_SOUND = "jwxt_today_sound";
+    /* 通知是否出声，由 Web 层设置页写入；默认关。进程内第一条通知始终静音，见 showNotification。 */
+    private static volatile boolean notifySoundOn = false;
+    private static volatile boolean notifiedOnce = false;
 
     private StringBuilder cookieStore = new StringBuilder();
     private WebView webView;
@@ -438,27 +444,24 @@ public class MainActivity extends Activity {
                 }
                 NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                 if (nm == null) return false;
-                if (Build.VERSION.SDK_INT >= 26) {
-                    /* 换新渠道 id：渠道的 sound 一旦创建就改不了，老装的 jwxt_high 仍然是带声音的。
-                       常驻「今日课程」条本来就不该出声——冷启动那一声就是这里来的（V311）。
-                       IMPORTANCE_LOW：状态栏和通知栏照常显示，不弹横幅、不出声、不振动。 */
-                    NotificationChannel ch = new NotificationChannel(
-                            "jwxt_today_silent", "CICP教务提醒", NotificationManager.IMPORTANCE_LOW);
-                    ch.setSound(null, null);
-                    ch.enableVibration(false);
-                    ch.setShowBadge(false);
-                    nm.createNotificationChannel(ch);
-                }
+                /* 渠道的 sound 一旦创建就改不了（Android 8+ 的硬限制），所以想「能选有声/无声」
+                   必须准备两个固定渠道按用户偏好挑一个，不能在同一个渠道上改设置。
+                   另外进程起来后的第一条通知永远走静音渠道：冷启动时把今日课表挂到通知栏是自动行为，
+                   不是提醒，不该出声——这一声就是 V311 之前那个「启动音效」。 */
+                boolean firstInProcess = !notifiedOnce;
+                notifiedOnce = true;
+                boolean wantSound = notifySoundOn && !firstInProcess;
+                if (Build.VERSION.SDK_INT >= 26) ensureNotifyChannels(nm);
                 Intent i = new Intent(MainActivity.this, MainActivity.class);
                 i.putExtra("goto", "schedule");
                 PendingIntent pi = PendingIntent.getActivity(MainActivity.this,
                         0x4000000, i, 0x4000000);
                 Notification.Builder b;
                 if (Build.VERSION.SDK_INT >= 26) {
-                    b = new Notification.Builder(MainActivity.this, "jwxt_today_silent");
+                    b = new Notification.Builder(MainActivity.this, wantSound ? CH_SOUND : CH_SILENT);
                 } else {
                     b = new Notification.Builder(MainActivity.this);
-                    b.setSound(null);          /* API 24/25 没有渠道，单独静音 */
+                    b.setSound(wantSound ? Settings.System.DEFAULT_NOTIFICATION_URI : null);
                     b.setDefaults(0);
                 }
                 b.setSmallIcon(android.R.drawable.ic_menu_agenda)
@@ -473,6 +476,25 @@ public class MainActivity extends Activity {
             } catch (Throwable t) {
                 return false;
             }
+        }
+
+        @JavascriptInterface
+        public void setNotifySound(boolean on) {
+            notifySoundOn = on;
+        }
+
+        private void ensureNotifyChannels(NotificationManager nm) {
+            NotificationChannel silent = new NotificationChannel(CH_SILENT,
+                    "CICP教务提醒（静音）", NotificationManager.IMPORTANCE_LOW);
+            silent.setSound(null, null);
+            silent.enableVibration(false);
+            silent.setShowBadge(false);
+            nm.createNotificationChannel(silent);
+            NotificationChannel sound = new NotificationChannel(CH_SOUND,
+                    "CICP教务提醒（提示音）", NotificationManager.IMPORTANCE_DEFAULT);
+            sound.enableVibration(false);
+            sound.setShowBadge(false);
+            nm.createNotificationChannel(sound);
         }
 
         @JavascriptInterface

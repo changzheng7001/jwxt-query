@@ -76,6 +76,7 @@ async function boot(opts = {}) {
         },
         showNativeLogin() {},
         showNotification() {},
+        setNotifySound() {},
         openBrowser() {},
         openInApp() {},
         getDeviceInfo() { return '{}'; },

@@ -420,6 +420,31 @@ function toggleSound() {
   if (typeof scheduleTip === 'function') scheduleTip(on ? '界面音效已开启' : '界面音效已关闭');
 }
 
+// ==== 通知音效 ====
+// 系统「今日课程」常驻通知是否出声。默认关。
+// Android 8+ 的渠道声音创建后改不了，原生侧为此准备了两个固定渠道（jwxt_today_silent / jwxt_today_sound），
+// 这里只负责把偏好告诉原生层（MainActivity.setNotifySound），由它按偏好挑渠道。
+// 另外原生层保证「进程起来后的第一条通知」总是静音，所以开这个开关也不会让冷启动响一声。
+var NOTIFY_SOUND_KEY = 'jwxt_notify_sound';
+function notifySoundEnabled() {
+  try { return localStorage.getItem(NOTIFY_SOUND_KEY) === 'on'; } catch (e) { return false; }
+}
+function syncNotifySoundSwitch() {
+  var b = document.getElementById('notifySoundSwitch');
+  if (b) b.classList.toggle('on', notifySoundEnabled());
+}
+function applyNotifySoundPref() {
+  var on = notifySoundEnabled();
+  try { if (window.Android && Android.setNotifySound) Android.setNotifySound(on); } catch (e) {}
+  syncNotifySoundSwitch();
+}
+function toggleNotifySound() {
+  var on = !notifySoundEnabled();
+  try { localStorage.setItem(NOTIFY_SOUND_KEY, on ? 'on' : 'off'); } catch (e) {}
+  applyNotifySoundPref();
+  if (typeof scheduleTip === 'function') scheduleTip(on ? '通知音效已开启' : '通知音效已关闭');
+}
+
 // ==== 悬浮面板开关 ====
 var PANEL_TOGGLES = ['todaySection','querySection','browseNav','cacheInfoSection'];
 function loadHiddenPanels() {
@@ -472,6 +497,7 @@ window.addEventListener('DOMContentLoaded', function() {
   new MutationObserver(queueFloatLayout).observe(document.body, {attributes:true,attributeFilter:['class']});
   applyHiddenPanels();
   try { applySoundPref(); } catch (e) {}
+  try { applyNotifySoundPref(); } catch (e) {}
   try { applyHomeTiles(); } catch (e) {}
   layoutOpenFloats();
 });

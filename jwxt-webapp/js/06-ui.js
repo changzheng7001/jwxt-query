@@ -235,6 +235,12 @@ function renderBrowse() {
     const grades = {};
     classes.forEach(c => { (grades[c.grade || '其他'] = grades[c.grade || '其他'] || []).push(c); });
     const keys = Object.keys(grades).sort((a,b) => b.localeCompare(a));
+    /* 老缓存里的班级是按拼音排的（一班排到五班后面），渲染前按数值重排一次 */
+    Object.keys(grades).forEach(function (g) {
+      grades[g].sort(function (a, b) {
+        return typeof naturalCompare === 'function' ? naturalCompare(a.name, b.name) : a.name.localeCompare(b.name, 'zh-CN');
+      });
+    });
     let parts = [];
     keys.forEach(g => {
       let h = '<div class="grade-group"><div class="grade-title" onclick="this.classList.toggle(\'open\'); this.nextElementSibling.classList.toggle(\'hidden\')"><span>'+(g==='其他'?'其他':g+'级')+'</span><span class="caret"></span></div><div class="class-chips">';

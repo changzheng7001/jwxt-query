@@ -439,8 +439,15 @@ public class MainActivity extends Activity {
                 NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                 if (nm == null) return false;
                 if (Build.VERSION.SDK_INT >= 26) {
-                    nm.createNotificationChannel(new NotificationChannel(
-                            "jwxt_high", "CICP教务提醒", NotificationManager.IMPORTANCE_HIGH));
+                    /* 换新渠道 id：渠道的 sound 一旦创建就改不了，老装的 jwxt_high 仍然是带声音的。
+                       常驻「今日课程」条本来就不该出声——冷启动那一声就是这里来的（V311）。
+                       IMPORTANCE_LOW：状态栏和通知栏照常显示，不弹横幅、不出声、不振动。 */
+                    NotificationChannel ch = new NotificationChannel(
+                            "jwxt_today_silent", "CICP教务提醒", NotificationManager.IMPORTANCE_LOW);
+                    ch.setSound(null, null);
+                    ch.enableVibration(false);
+                    ch.setShowBadge(false);
+                    nm.createNotificationChannel(ch);
                 }
                 Intent i = new Intent(MainActivity.this, MainActivity.class);
                 i.putExtra("goto", "schedule");
@@ -448,15 +455,18 @@ public class MainActivity extends Activity {
                         0x4000000, i, 0x4000000);
                 Notification.Builder b;
                 if (Build.VERSION.SDK_INT >= 26) {
-                    b = new Notification.Builder(MainActivity.this, "jwxt_high");
+                    b = new Notification.Builder(MainActivity.this, "jwxt_today_silent");
                 } else {
                     b = new Notification.Builder(MainActivity.this);
+                    b.setSound(null);          /* API 24/25 没有渠道，单独静音 */
+                    b.setDefaults(0);
                 }
                 b.setSmallIcon(android.R.drawable.ic_menu_agenda)
                         .setContentTitle(title)
                         .setContentText(text)
                         .setContentIntent(pi)
                         .setOngoing(ongoing)
+                        .setOnlyAlertOnce(true)  /* 内容更新不重复提醒 */
                         .setStyle(new Notification.BigTextStyle().bigText(text));
                 nm.notify(1, b.build());
                 return true;

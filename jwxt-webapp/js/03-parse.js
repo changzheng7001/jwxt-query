@@ -851,6 +851,60 @@ function zhCompare(a, b) {
 }
 function warmZhCollator() { try { zhCompare('张', '李'); zhCompare('安', '白'); } catch (e) {} }
 
+/* ==== 班级名自然排序 ====
+   原来按拼音排，「侦察一班」的一 = yi，会排到「侦察五班」的五 = wu 后面，
+   真机看到的顺序就是 二、三、四、五、一。这里把中文数字和阿拉伯数字都按数值比，
+   其余文字仍按拼音。 */
+var _CN_NUM = { '零':0, '〇':0, '一':1, '二':2, '两':2, '三':3, '四':4, '五':5, '六':6, '七':7, '八':8, '九':9 };
+function _cnIsNum(ch) { return _CN_NUM[ch] !== undefined || ch === '十' || ch === '百'; }
+function _cnRunValue(run) {
+  if (!/[十百]/.test(run)) {
+    if (run.length === 1) return _CN_NUM[run];
+    var v = 0;                      /* 连写（少见）：按位拼 */
+    for (var i = 0; i < run.length; i++) { var d = _CN_NUM[run[i]]; if (d === undefined) return null; v = v * 10 + d; }
+    return v;
+  }
+  var total = 0, cur = 0;
+  for (var k = 0; k < run.length; k++) {
+    var ch = run[k];
+    if (ch === '十') { total += (cur || 1) * 10; cur = 0; }
+    else if (ch === '百') { total += (cur || 1) * 100; cur = 0; }
+    else { var dd = _CN_NUM[ch]; if (dd === undefined) return null; cur = dd; }
+  }
+  return total + cur;
+}
+function nameTokens(name) {
+  var out = [], i = 0, n = String(name || '').length, s = String(name || '');
+  while (i < n) {
+    var ch = s[i], j;
+    if (/[0-9]/.test(ch)) {
+      for (j = i; j < n && /[0-9]/.test(s[j]); j++) {}
+      out.push({ n: parseInt(s.slice(i, j), 10) });
+    } else if (_cnIsNum(ch)) {
+      for (j = i; j < n && _cnIsNum(s[j]); j++) {}
+      var v = _cnRunValue(s.slice(i, j));
+      out.push(v === null ? { s: s.slice(i, j) } : { n: v });
+    } else {
+      for (j = i; j < n && !/[0-9]/.test(s[j]) && !_cnIsNum(s[j]); j++) {}
+      out.push({ s: s.slice(i, j) });
+    }
+    i = j;
+  }
+  return out;
+}
+function naturalCompare(a, b) {
+  var ta = nameTokens(a), tb = nameTokens(b);
+  var len = Math.min(ta.length, tb.length);
+  for (var i = 0; i < len; i++) {
+    var x = ta[i], y = tb[i];
+    if (x.n !== undefined && y.n !== undefined) { if (x.n !== y.n) return x.n - y.n; }
+    else if (x.n !== undefined) return -1;
+    else if (y.n !== undefined) return 1;
+    else { var c = zhCompare(x.s, y.s); if (c) return c; }
+  }
+  return ta.length - tb.length;
+}
+
 function decodeEntities(t) {
   if (t.indexOf('&') < 0) return t;
   return t.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, function (m, g) {
@@ -941,7 +995,7 @@ function listFromScan(scan, type) {
       if (n.length >= 2 && n.length <= 30 && /[\d楼馆室教\-]/.test(n)) names.add(n);
     }
   }
-  var arr = Array.from(names).sort(zhCompare);
+  var arr = Array.from(names).sort(type === 'class' ? naturalCompare : zhCompare);
   if (type === 'teacher') return { teachers: arr };
   if (type === 'class') return { classes: arr.map(function (n) { return { name: n, grade: (n.match(/(\d{2})/) || ['', ''])[1] }; }) };
   if (type === 'course') return { courses: arr };
@@ -990,7 +1044,7 @@ function parseList(html, type) {
       if (n.length>=2 && n.length<=30 && /[\d楼馆室教\-]/.test(n)) names.add(n);
     }
   }
-  const arr = Array.from(names).sort((a,b) => a.localeCompare(b,'zh-CN'));
+  const arr = Array.from(names).sort(type === 'class' ? naturalCompare : function (a, b) { return a.localeCompare(b, 'zh-CN'); });
   if (type === 'teacher') return {teachers: arr};
   if (type === 'class') return {classes: arr.map(n => ({name: n, grade: (n.match(/(\d{2})/)||['',''])[1]}))};
   if (type === 'course') return {courses: arr};

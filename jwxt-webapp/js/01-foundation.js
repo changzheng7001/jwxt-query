@@ -176,9 +176,15 @@ function layoutOpenFloats(force) {
       card.style.overflowY='auto';card.style.webkitOverflowScrolling='touch';card.style.maxHeight=(heights[i]-2)+'px';
       /* 面板滑到尽头后不要把滚动传给底层页面（设置页里表现为「滑磁贴结果底下设置页跟着跑」） */
       card.style.overscrollBehaviorY='contain';
-      /* 内容超出时底部渐隐，避免“半行被硬裁”的观感 */
-      card.style.webkitMaskImage='linear-gradient(180deg,#000 0,#000 calc(100% - 34px),rgba(0,0,0,.45) 100%)';
-      card.style.maskImage=card.style.webkitMaskImage;
+      /* 内容超出时底部渐隐，避免“半行被硬裁”的观感。
+         原来无条件加，内容刚好放得下时也会把最下面 34px 淡掉——查询面板底部那排
+         「查询 / 刷新」按钮的下半截因此是半透明的。改成只有真的溢出才加。 */
+      var overflows = card.scrollHeight > card.clientHeight + 1;
+      card.style.webkitMaskImage = overflows ? 'linear-gradient(180deg,#000 0,#000 calc(100% - 34px),rgba(0,0,0,.45) 100%)' : '';
+      card.style.maskImage = card.style.webkitMaskImage;
+      /* 标题 sticky 只有在真的能滚时才需要底：否则玻璃面板里会多出一条比面板亮一档的矩形带。
+         可滚动时给 .is-scrollable，样式在 index.html 末尾的 V312 块里。 */
+      card.classList.toggle('is-scrollable', overflows);
     }
   });
   syncFloatEdges();

@@ -506,9 +506,9 @@ function renderTodayScheduleList(data,w) {
   var isToday = listDay()===(new Date().getDay()||7)&&w===currentWeek();
   var entries=todayScheduleEntries(data,w,now),date=base.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
   var html='<div class="today-schedule-list"><header class="today-list-head"><div><span class="eyebrow">'+(isToday?'TODAY':'DAY')+'</span><h2>'+(isToday?'今天的课程':'周'+['一','二','三','四','五','六','日'][listDay()-1]+'的课程')+'</h2><p>'+esc(date)+' · 第'+w+'周</p></div><span class="today-list-count">'+entries.length+' 门</span></header>';
-  if(!entries.length)html+='<div class="today-list-empty">'+esc(data.error||'这一天没有课程安排')+'<p>左右滑动可切换相邻日期。</p></div>';
+  if(!entries.length)html+=emptyStateHtml(data.error||'这一天没有课程安排','左右滑动可切换相邻日期。','cal');
   entries.forEach(function(item){var c=item.c,span=courseSpan(c),color=scheduleColor(c.name),start=span&&SCHEDULE_TIMES[span.s-1],end=span&&SCHEDULE_TIMES[span.e-1];
-    html+='<button type="button" class="today-list-course" onclick="showCourseByIndex('+item.i+')" style="--course-accent:'+color+'"><div class="today-list-time"><strong>'+esc(start?start[0]:'待定')+'</strong><span>'+esc(end?end[1]:'')+'</span><small>'+esc(span?'第'+span.s+'–'+span.e+'节':c.periodLabel||'节次待确认')+'</small></div><div class="today-list-detail"><h3>'+esc(c.name||'未命名课程')+'</h3><dl><div><dt>教室</dt><dd>'+esc(c.classroom||'待确认')+'</dd></div><div><dt>教师</dt><dd>'+esc(teacherWithTitle(c)||'待确认')+'</dd></div><div><dt>班级</dt><dd>'+esc(c.classes||'待确认')+'</dd></div></dl><span class="today-list-week">'+esc(c.week||'本周')+'</span></div></button>';
+    html+='<button type="button" class="today-list-course" onclick="showCourseByIndex('+item.i+')" style="--course-accent:'+color+'"><div class="today-list-time"><strong>'+esc(start?start[0]:'待定')+'</strong><span>'+esc(end?end[1]:'')+'</span><small>'+esc(span?'第'+span.s+'–'+span.e+'节':c.periodLabel||'节次待确认')+'</small></div><div class="today-list-detail"><div class="today-list-head-row"><h3>'+esc(c.name||'未命名课程')+'</h3><span class="today-list-week">'+esc(c.week||'本周')+'</span></div><dl><div><dt>教室</dt><dd>'+esc(c.classroom||'待确认')+'</dd></div><div><dt>教师</dt><dd>'+esc(teacherWithTitle(c)||'待确认')+'</dd></div><div><dt>班级</dt><dd>'+esc(c.classes||'待确认')+'</dd></div></dl></div></button>';
   });return html+'</div>';
 }
 /* 周日期条单独抽出来：查询进行中也要显示「当前学期这一周」的真实日期，
@@ -537,7 +537,7 @@ function buildSchedulePane(data, w, preview, missing) {
   SCHEDULE_TIMES.forEach((t,i) => { h += '<div class="demo-period"><div class="no">'+(i+1)+'</div><div class="tm">'+t[0]+'<br>'+t[1]+'</div></div>'; });
   h += '</div><div class="demo-grid" style="height:'+SCHEDULE_TIMES.length*78+'px">';
   for (let i=1;i<SCHEDULE_TIMES.length;i++) h += '<div class="demo-line" style="top:'+i*78+'px"></div>';
-  if (missing || !courses.length) h += '<div class="demo-empty">'+(missing?'第'+w+'周暂无缓存':esc(data.error || '本周暂无课程'))+'</div>';
+  if (missing || !courses.length) h += '<div class="demo-empty">'+(missing?'第'+w+'周暂无缓存':esc(data.error || '本周暂无课程'))+'<p>可以切换周次，或左右滑动看相邻日期。</p></div>';
   /* 同格多课：先统计每个「星期+起始节次」的课程数，绘制时只画首门，其余计数后用角标提示 */
   const cellCount = {}, drawnCell = {};
   let overflow = 0;

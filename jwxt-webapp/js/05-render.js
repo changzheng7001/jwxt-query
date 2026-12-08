@@ -1,4 +1,21 @@
 /* ===== 05-render ===== 原 index.html 内联脚本第 2330-3103 行（顺序分片，逻辑未改） */
+
+/* ===== V312 统一空态 =====
+   原来各分支各写一行 .empty-text（「无成绩」），屏幕下大半屏空白，也不说为什么空。
+   统一成「图标 + 主文案 + 一句原因 / 下一步」，不加新面板。 */
+var EMPTY_ICONS = {
+  doc:  '<svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M9 10h6M9 14h6"/></svg>',
+  cal:  '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
+  list: '<svg viewBox="0 0 24 24"><path d="M8 7h12M8 12h12M8 17h12"/><circle cx="4" cy="7" r="1.1"/><circle cx="4" cy="12" r="1.1"/><circle cx="4" cy="17" r="1.1"/></svg>',
+  room: '<svg viewBox="0 0 24 24"><path d="M4 20V9l8-5 8 5v11"/><path d="M10 20v-6h4v6"/></svg>'
+};
+function emptyStateHtml(title, sub, kind) {
+  return '<div class="empty-state"><span class="es-icon">' + (EMPTY_ICONS[kind] || EMPTY_ICONS.doc) + '</span>'
+    + '<div class="es-title">' + esc(title || '暂无数据') + '</div>'
+    + (sub ? '<div class="es-sub">' + esc(sub) + '</div>' : '')
+    + '</div>';
+}
+
 function renderTodayCourses() {
   const el = document.getElementById('todayCourses');
   const sec = document.getElementById('todaySection');
@@ -368,9 +385,9 @@ function renderResult(type, data) {
   catch (e) {
     try { console.error('[render] failed', e); } catch (_) {}
     var el0 = document.getElementById('resultContent');
-    if (el0) el0.innerHTML = '<div class="empty-text">课表渲染出错，已兜底显示<br>'
-      + '<span style="font-size:12px;opacity:.7">' + esc(String((e && e.message) || e)) + '</span>'
-      + '<br><br><button onclick="runQuery(true)" style="padding:11px 18px;border-radius:10px;border:1px solid currentColor;background:transparent;color:inherit;font-size:14px;">重新加载</button></div>';
+    if (el0) el0.innerHTML = '<div class="empty-state"><span class="es-icon">' + EMPTY_ICONS.doc + '</span><div class="es-title">课表渲染出错，已兜底显示</div>'
+      + '<div class="es-sub">' + esc(String((e && e.message) || e)) + '</div>'
+      + '<button class="es-btn" onclick="runQuery(true)">重新加载</button></div>';
     try { if (typeof scheduleTip === 'function') scheduleTip('渲染出错，已回到可用状态，可点「重新加载」'); } catch (_) {}
   }
 }
@@ -378,7 +395,10 @@ function renderResult(type, data) {
    从 renderResultImpl 逐分支机械搬出，逻辑未动；renderResultImpl 只剩
    「画外壳（顶栏/周次/学期行）+ 按类型分发 + 兜底空态」。 */
 function renderScorePane(el, data) {
-  if (!data.courses || !data.courses.length) { el.innerHTML = '<div class="empty-text">无成绩</div>'; return; }
+  if (!data.courses || !data.courses.length) {
+    el.innerHTML = emptyStateHtml('无成绩', '这个学期还没有成绩记录。换一个学期，或登录后刷新再查一次。', 'doc');
+    return;
+  }
   let h = '<div class="table-wrap"><table><thead><tr><th>课程</th><th>成绩</th><th>学分</th><th>绩点</th><th>性质</th><th>学期</th></tr></thead><tbody>';
   data.courses.forEach(c => {
     const fail = !isPass(c.grade);
@@ -411,7 +431,7 @@ function renderProgressPane(el, data) {
   if (!data.rows || !data.rows.length) {
     var errMsg = data.error || '无进度数据';
     if (data.raw) errMsg += diagFold('排查信息（原始返回）', data.raw);
-    el.innerHTML = '<div class="empty-text">' + errMsg + '</div>';
+    el.innerHTML = emptyStateHtml(errMsg, '没有取到进度数据，登录后刷新一次试试。', 'list');
     return;
   }
   // 先显示表格形式，确保能看到数据
@@ -428,7 +448,10 @@ function renderProgressPane(el, data) {
 }
 
 function renderExamPane(el, data) {
-  if (!data.exams || !data.exams.length) { el.innerHTML = '<div class="empty-text">'+esc(data.error||'无考试安排')+'</div>'; return; }
+  if (!data.exams || !data.exams.length) {
+    el.innerHTML = emptyStateHtml(data.error || '无考试安排', '这个学期没有考试安排，或教务系统还没发布。', 'cal');
+    return;
+  }
   const headers = Object.keys(data.exams[0]);
   let h = '<div class="table-wrap"><table><thead><tr>';
   headers.forEach(hd => h += '<th>'+esc(hd)+'</th>');
@@ -443,7 +466,7 @@ function renderExamPane(el, data) {
 
 function renderProfilePane(el, data) {
   var keys = Object.keys(data);
-  if (!keys.length) { el.innerHTML = '<div class="empty-text">无学籍信息</div>'; return; }
+  if (!keys.length) { el.innerHTML = emptyStateHtml('无学籍信息', '没有取到学籍信息，登录后刷新一次试试。', 'doc'); return; }
   var highlightKeys = ['姓名', '学号', '班级'];
   var h = '<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">';
   keys.forEach(function(k) {
@@ -472,7 +495,7 @@ function renderElectivesPane(el, data) {
   if (!data.electives || !data.electives.length) {
     var errMsg = data.error || '无选课结果';
     if (data.raw) errMsg += diagFold('排查信息（原始返回）', data.raw);
-    el.innerHTML = '<div class="empty-text">' + errMsg + '</div>';
+    el.innerHTML = emptyStateHtml(errMsg, '这个学期没有选课结果。', 'list');
     return;
   }
   // 先显示表格形式，确保能看到数据
@@ -490,7 +513,7 @@ function renderElectivesPane(el, data) {
 
 function renderEmptyPane(el, data) {
   if (!data.buildings || !data.buildings.length) {
-    el.innerHTML = '<div class="empty-text">无空教室数据<br><br>请先登录并查询一次「全校教室」，让 App 拿到教室名单后再看空教室</div>';
+    el.innerHTML = emptyStateHtml('无空教室数据', '请先登录并查询一次「全校教室」，让 App 拿到教室名单后再看空教室。', 'room');
     return;
   }
   var SLOT_LABEL = ['第1-2节','第3-4节','第5-6节','第7-8节','第9-10节','第11-12节'];
@@ -631,14 +654,14 @@ function renderResultImpl(type, data) {
   else renderScheduleResult(type, data);
   /* 走到这里还是一片空白，说明某个分支静默没画出内容：补一张最小空态 */
   if (el && !el.innerHTML.trim()) {
-    el.innerHTML = '<div class="empty-text">暂无数据<br><br>点右上刷新重试</div>';
+    el.innerHTML = emptyStateHtml('暂无数据', '点右上角的刷新再试一次。', 'doc');
   }
 }
 
 function renderCourseList(data) {
   const el = document.getElementById('resultContent');
   const list = (data && data.courses) || [];
-  if (!list.length) { el.innerHTML = '<div class="empty-text">没有查到课程</div>'; return; }
+  if (!list.length) { el.innerHTML = emptyStateHtml('没有查到课程', '换一个名称或学期再试一次。', 'list'); return; }
   const map = {};
   list.forEach(function (c) {
     const k = c.name || '';

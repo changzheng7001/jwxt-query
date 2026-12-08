@@ -97,6 +97,34 @@ function resetFloatLayout() {
   requestAnimationFrame(function(){FLOAT_PANEL_IDS.forEach(function(id){var el=document.getElementById(id);if(el)el.style.transition='';});});
 }
 var _floatLayoutSig='';
+/* 圆角与描边按“是否贴着屏幕边缘”决定：
+   app.css 把收起态写成 9px 0 0 9px、展开态写成 16px 0 0 16px，只有贴右边缘时才对；
+   面板被拖到屏幕中间后，右边两角是直角、右侧也没有描边，看着像被切了一刀。
+   这里只打 edge-r / edge-l 两个类，样式在 index.html 最后一个样式块。 */
+function applyFloatEdge(el, left, right) {
+  var w = window.innerWidth || 375;
+  var atR = right >= w - 2, atL = left <= 2;
+  el.classList.toggle('edge-r', atR && !atL);
+  el.classList.toggle('edge-l', atL && !atR);
+}
+function syncFloatEdges() {
+  FLOAT_PANEL_IDS.forEach(function (id) {
+    var el = document.getElementById(id);
+    if (!el || !el.classList.contains('panel-floating')) return;
+    /* 正在拖动或正在回弹时 transform 还在变，量到的是中间位置，会把类判错：
+       拖动中由 applyFloatEdge 按位移推算，回弹中由 end() 按停靠边直接定。 */
+    if (getComputedStyle(el).transform !== 'none') return;
+    var r = el.getBoundingClientRect();
+    applyFloatEdge(el, r.left, r.right);
+  });
+}
+/* 回弹动画期间先按“最终停靠边”把类定好，别等动画放完再量 */
+function edgeByDock(el) {
+  var toLeft = el.classList.contains('dock-left');
+  el.classList.toggle('edge-l', toLeft);
+  el.classList.toggle('edge-r', !toLeft);
+}
+
 function layoutOpenFloats(force) {
   syncFloatingPanels();
   /* 设置页不再单独跳过：磁贴集合/顺序/位置必须跟首页一致（V286） */
@@ -153,6 +181,7 @@ function layoutOpenFloats(force) {
       card.style.maskImage=card.style.webkitMaskImage;
     }
   });
+  syncFloatEdges();
 }
 function toggleDockFloat(id) {
   if (isOneShotTile(id)) return;
@@ -422,6 +451,7 @@ function bindFloatDrag(el, id) {
   if (!el || el._dragBound) return;
   el._dragBound = true;
   var sx = 0, sy = 0, ox = 0, oy = 0, dragging = false, moved = false;
+  var baseRect = null; /* 抬起瞬间的 rect（含放大），拖动中按 dx 推算左右边缘 */
   var holdTimer = null, holdOk = false, origTransform = '';
   function clearHold() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } }
   function liftOn() { el.classList.add('panel-lift', 'is-dragging'); }
@@ -452,6 +482,8 @@ function bindFloatDrag(el, id) {
     liftScale = el.classList.contains('open') ? 1 : LIFT_SCALE;
     el.style.transformOrigin = onLeft ? 'left center' : 'right center';
     el.style.transform = liftTransform(ox, oy);
+    baseRect = el.getBoundingClientRect();
+    applyFloatEdge(el, baseRect.left, baseRect.right);
     liftOn(); buzz(40);
   }
   function holdStart(x, y, delay) {
@@ -495,6 +527,7 @@ function bindFloatDrag(el, id) {
     if (Math.abs(dx) > 3 || Math.abs(dy) > 3) { moved = true; el._justDragged = true; }
     if (!moved) return;
     el.style.transform = liftTransform(ox + dx, oy + dy);
+    if (baseRect) applyFloatEdge(el, baseRect.left + dx, baseRect.right + dx);
     if (e && e.cancelable) e.preventDefault();
   }
   function end() {
@@ -507,6 +540,9 @@ function bindFloatDrag(el, id) {
       el.style.transition = 'transform .2s ease';
       el.style.transform = origTransform;
       el.style.transformOrigin = '';
+      baseRect = null;
+      edgeByDock(el);
+      setTimeout(syncFloatEdges, 260);
       return;
     }
     buzz(22);
@@ -521,17 +557,27 @@ function bindFloatDrag(el, id) {
       if (cx < w / 2) el.classList.add('dock-left');
       else el.classList.remove('dock-left');
       el.classList.remove('open');
+      edgeByDock(el);
       _floatLayoutSig = '';
       requestAnimationFrame(function () {
         layoutOpenFloats();
-        requestAnimationFrame(function () { el.style.transform = ''; el.style.transformOrigin = ''; });
+        requestAnimationFrame(function () {
+          el.style.transform = ''; el.style.transformOrigin = '';
+          baseRect = null;
+          setTimeout(syncFloatEdges, 400);
+        });
       });
     } else {
       // 一次性磁贴：弹回布局位
+      edgeByDock(el);
       requestAnimationFrame(function () {
         _floatLayoutSig = '';
         layoutOpenFloats();
-        requestAnimationFrame(function () { el.style.transform = ''; el.style.transformOrigin = ''; });
+        requestAnimationFrame(function () {
+          el.style.transform = ''; el.style.transformOrigin = '';
+          baseRect = null;
+          setTimeout(syncFloatEdges, 400);
+        });
       });
     }
   }
@@ -547,6 +593,7 @@ function initFloatDrag() {
   FLOAT_PANEL_IDS.slice().forEach(function (id) {
     bindFloatDrag(document.getElementById(id), id);
   });
+  syncFloatEdges();
 }
 
 /* ==== 界面皮肤：plain（默认·无图）/ tangyun（唐韵书声） ==== */

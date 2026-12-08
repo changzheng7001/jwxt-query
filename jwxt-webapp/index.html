@@ -98,7 +98,9 @@ html::before{
 }
 /* 课表页：山水图顶部对齐表头顶部，不延伸到顶栏（与旧版一致）。
    变量必须挂在 html 上，html::before 才读得到 */
-html:has(body.schedule-result){ --bg-top-offset: calc(84px + var(--sb, 0px)); }
+/* 山水图从顶栏下沿开始铺：原来只有课表页这样（body.schedule-result），
+   查询结果页从屏幕最顶端铺，被顶栏压掉一截、主峰从山腰切断。V309 起所有结果页统一。 */
+html:has(body.in-result){ --bg-top-offset: calc(84px + var(--sb, 0px)); }
 /* 底部插画独立一层：可单独调不透明度，不抢正文 */
 html::after{
   content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
@@ -305,8 +307,7 @@ html[data-theme="dark"] .panel-floating.is-dragging{ background:rgba(24,28,22,.6
   box-shadow:none !important;
   transition:none !important;
 }
-html body .panel-floating.is-dragging{ box-shadow:0 14px 30px rgba(25,37,28,.30),0 4px 10px rgba(25,37,28,.18) !important; }
-html[data-theme="dark"] body .panel-floating.is-dragging{ box-shadow:0 14px 30px rgba(0,0,0,.52),0 4px 10px rgba(0,0,0,.34) !important; }
+/* 抬起态的底色/描边/投影写在最后一个样式块（app.css 之后），那里特异性才够 */
 .panel-floating.is-dragging > .card{ box-shadow:0 24px 50px rgba(25,37,28,.32) !important; }
 .panel-floating > .fd-tab{ transition:transform .3s ease, box-shadow .3s ease; }.panel-lift > .card{ transform: scale(1.04); box-shadow: 0 16px 40px rgba(25,37,28,.26); border-radius:14px; transition: transform .45s cubic-bezier(.22,.61,.36,1), box-shadow .45s ease; }.bottomnav::before{
   content: ''; position: absolute; inset: 1px 9px auto; height: 48%; border-radius: 24px 24px 50% 50%;
@@ -885,6 +886,40 @@ html body em, html body i{ font-style:normal; }
    注意不要用“把学期行往上挪”来躲，那是治标。 */
 html body #mainTopbar{ -webkit-mask-image:none !important; mask-image:none !important; }
 
+/* ==== V309：圆角与描边按“是否贴着屏幕边缘”决定 ====
+   app.css 里写死了 border-radius:9px 0 0 9px（收起）/ 16px 0 0 16px（展开），
+   贴右边缘时右侧两角是直角、右侧也没有描边——面板一旦被拖离边缘，右边就像被切了一刀。
+   JS 只负责打 edge-r / edge-l 两个类（见 01-foundation.js applyFloatEdge），
+   这里是三态：贴右、贴左、悬空（四角全圆 + 四边都有描边）。
+   选择器带 html[data-theme] 把特异性抬到 (0,4,2)，压过 app.css 的 (0,3,2)。 */
+html[data-theme] body .panel-floating{
+  border-radius:9px !important;
+  border-left:1px solid var(--acrylic-border) !important;
+  border-right:1px solid var(--acrylic-border) !important;
+}
+html[data-theme] body .panel-floating.open{ border-radius:16px !important; }
+html[data-theme] body .panel-floating.edge-r{ border-radius:9px 0 0 9px !important; border-right:0 !important; }
+html[data-theme] body .panel-floating.edge-l{ border-radius:0 9px 9px 0 !important; border-left:0 !important; }
+html[data-theme] body .panel-floating.open.edge-r{ border-radius:16px 0 0 16px !important; }
+html[data-theme] body .panel-floating.open.edge-l{ border-radius:0 16px 16px 0 !important; }
+
+/* 抬起态：实底 + 自己的投影 + 完整描边。
+   半透明时下面那排静止磁贴的白色描边会透上来，看着像磁贴外面多了一层（真机反馈）。
+   这里把底色压实、关掉背景模糊，抬起时只看得见它自己。
+   注意 .panel-lift 是抬起时才有的类，用它把特异性抬到 (0,4,2)，
+   否则会被 app.css 里 html:not([data-theme="dark"]) body .panel-floating:not(.open) 压掉。 */
+html[data-theme] body .panel-floating.is-dragging.panel-lift{
+  background:#fbf7ee !important;
+  -webkit-backdrop-filter:none !important; backdrop-filter:none !important;
+  border:1px solid rgba(255,255,255,.92) !important;
+  box-shadow:0 14px 30px rgba(25,37,28,.30),0 4px 10px rgba(25,37,28,.18) !important;
+}
+html[data-theme="dark"] body .panel-floating.is-dragging.panel-lift{
+  background:#262b22 !important;
+  border-color:rgba(255,255,255,.30) !important;
+  box-shadow:0 14px 30px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.36) !important;
+}
+
 /* “非本周”标红，所有结果页（原来只写了 body.schedule-result，空教室等页面不生效；
    而且我上面那条 #mainTopbar .tb-r-week 带 ID 特异性，把原本的红字压回了墨色）。
    这里用 ID + !important 盖在最后，浅/深各一档。 */
@@ -1138,7 +1173,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V308</span>
+    <span class="settings-version" id="appVNum">V309</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1208,7 +1243,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.26 · V308</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.27 · V309</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

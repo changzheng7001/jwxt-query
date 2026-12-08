@@ -36,7 +36,8 @@ test('all four panels stay on screen and nonoverlapping through expand/collapse 
  const {ctx,elements,body}=context();body.classList.add('in-result');
  ctx.FLOAT_PANEL_IDS.forEach((id,i)=>{elements[id]={classList:classes(['open']),style:{},querySelector:s=>s==='.card'?{scrollHeight:[120,200,600,450][i]}:{setAttribute(){}}};});
  elements.mainTopbar={getBoundingClientRect:()=>({bottom:80})};elements.bottomNav={getBoundingClientRect:()=>({top:570,height:70})};
- vm.runInContext(fn('layoutOpenFloats')+'\n'+fn('resetFloatLayout'),ctx);
+ /* layoutOpenFloats 末尾会同步磁贴贴边类，圆角/描边三态的判定函数要一并载入 */
+ vm.runInContext([fn('applyFloatEdge'),fn('syncFloatEdges'),fn('edgeByDock'),fn('layoutOpenFloats'),fn('resetFloatLayout')].join('\n'),ctx);
  for(let cycle=0;cycle<4;cycle++){
   if(cycle)elements[ctx.FLOAT_PANEL_IDS[cycle-1]].classList.remove('open');ctx.layoutOpenFloats();let edge=88;
   ctx.FLOAT_PANEL_IDS.forEach(id=>{const p=elements[id],top=parseFloat(p.style.top),height=parseFloat(p.style.height);assert.ok(top>=edge-.01);assert.ok(height>0);assert.ok(top+height<=562.01);edge=top+height+7;});

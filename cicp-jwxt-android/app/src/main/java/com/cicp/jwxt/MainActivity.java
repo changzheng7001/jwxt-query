@@ -18,6 +18,7 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -529,6 +530,28 @@ public class MainActivity extends Activity {
                     v.vibrate(ms);
                 }
             } catch (Exception e) { }
+        }
+
+        /* 界面音效开关（设置页「外观 → 界面音效」）。
+           App 里没有任何音频播放，能听到的声音都是 WebView 把点按转成系统「触摸提示音」。
+           View 的 soundEffectsEnabled 默认 true，这里对整个 View 树统一关掉，
+           WebView 内部那些子 View 也不会再请求系统音效。
+           注意：桌面/系统自己的「应用启动音效」不经过 App，这个开关管不到。 */
+        @JavascriptInterface
+        public void setSoundEffectsEnabled(final boolean on) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (webView != null) applySoundEffects(webView, on);
+                }
+            });
+        }
+    }
+
+    private static void applySoundEffects(View v, boolean on) {
+        v.setSoundEffectsEnabled(on);
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) applySoundEffects(g.getChildAt(i), on);
         }
     }
 }

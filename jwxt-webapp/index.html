@@ -243,7 +243,7 @@ html body .panel-floating.tile-once.open > .fd-tab{ display:flex!important; }
 }
 .query-tile > .fd-tab:active{ transform:scale(.96); }
 .query-tile.tile-bounce{ animation:tileNudge .42s ease; }
-/* 设置页与首页磁贴保持一致：查询磁贴照常显示、同位置同顺序（V286） */
+/* 设置页与跳转磁贴保持一致：查询磁贴照常显示、同位置同顺序（V286） */
 body.show-settings .query-tile{ display:block !important; }
 /* 关掉的磁贴在设置页也必须真的消失：app.css 里 .show-settings .panel-floating{display:block!important}
    的特异性压过 .panel-off，会让四个已关的面板磁贴堆在同一个位置变成"多出来的磁贴" */
@@ -903,21 +903,44 @@ html[data-theme] body .panel-floating.edge-l{ border-radius:0 9px 9px 0 !importa
 html[data-theme] body .panel-floating.open.edge-r{ border-radius:16px 0 0 16px !important; }
 html[data-theme] body .panel-floating.open.edge-l{ border-radius:0 16px 16px 0 !important; }
 
-/* 抬起态：实底 + 自己的投影 + 完整描边。
-   半透明时下面那排静止磁贴的白色描边会透上来，看着像磁贴外面多了一层（真机反馈）。
-   这里把底色压实、关掉背景模糊，抬起时只看得见它自己。
-   注意 .panel-lift 是抬起时才有的类，用它把特异性抬到 (0,4,2)，
-   否则会被 app.css 里 html:not([data-theme="dark"]) body .panel-floating:not(.open) 压掉。 */
+/* 抬起态：保持玻璃（半透明 + 背景模糊），只加一层自己的投影。
+   "外面多一层 / 有棱角" 不是磁贴自己画的：抬起的那块是半透明的，玻璃会把
+   压在它下面的那排静止磁贴的白色描边和顶部高光采样上来，看起来就像多了一圈。
+   所以抬起期间给 body 挂 .tile-lifting（01-foundation.js liftOn/liftOff），
+   临时把旁边静止磁贴的描边和 inset 高光去掉——被抬起的那块本身一点没改，
+   还是半透明的，透出来的是底下的山水。 */
+html[data-theme] body.tile-lifting .panel-floating.tile-under:not(.is-dragging){
+  border-color:transparent !important;
+  box-shadow:0 7px 22px rgba(36,47,34,.10) !important;
+}
+html[data-theme="dark"] body.tile-lifting .panel-floating.tile-under:not(.is-dragging){
+  border-color:transparent !important;
+  box-shadow:0 7px 22px rgba(0,0,0,.16) !important;
+}
 html[data-theme] body .panel-floating.is-dragging.panel-lift{
-  background:#fbf7ee !important;
-  -webkit-backdrop-filter:none !important; backdrop-filter:none !important;
-  border:1px solid rgba(255,255,255,.92) !important;
+  border:1px solid rgba(255,255,255,.78) !important;
   box-shadow:0 14px 30px rgba(25,37,28,.30),0 4px 10px rgba(25,37,28,.18) !important;
 }
 html[data-theme="dark"] body .panel-floating.is-dragging.panel-lift{
-  background:#262b22 !important;
-  border-color:rgba(255,255,255,.30) !important;
-  box-shadow:0 14px 30px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.36) !important;
+  border-color:rgba(255,255,255,.26) !important;
+  box-shadow:0 14px 30px rgba(0,0,0,.50),0 4px 10px rgba(0,0,0,.32) !important;
+}
+
+/* ==== V310：磁贴按用途分两类配色 ====
+   悬浮面板磁贴（今日 / 更多 / 全校 / 缓存）统一偏红底；
+   跳转磁贴（官网 / 设置 / 空闲 / 我的 / 考试 / 成绩）保持原来的绿底。
+   原来 今日、全校 跟跳转磁贴同为绿色，两类磁贴混在一起分不出来。 */
+html:not([data-theme="dark"]) body #todaySection:not(.open) > .fd-tab,
+html:not([data-theme="dark"]) body #querySection:not(.open) > .fd-tab,
+html:not([data-theme="dark"]) body #browseNav:not(.open) > .fd-tab,
+html:not([data-theme="dark"]) body #cacheInfoSection:not(.open) > .fd-tab{
+  background:linear-gradient(180deg,rgba(231,161,178,.20),rgba(231,161,178,.04)) !important;
+}
+html[data-theme="dark"] body #todaySection:not(.open) > .fd-tab,
+html[data-theme="dark"] body #querySection:not(.open) > .fd-tab,
+html[data-theme="dark"] body #browseNav:not(.open) > .fd-tab,
+html[data-theme="dark"] body #cacheInfoSection:not(.open) > .fd-tab{
+  background:linear-gradient(180deg,rgba(231,161,178,.16),rgba(231,161,178,.05)) !important;
 }
 
 /* “非本周”标红，所有结果页（原来只写了 body.schedule-result，空教室等页面不生效；
@@ -1173,7 +1196,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V309</span>
+    <span class="settings-version" id="appVNum">V310</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1186,6 +1209,8 @@ window.__JSLOG = [];
   <section class="settings-group card">
     <div class="settings-section-head"><span class="settings-icon">◈</span><div><h3>外观</h3><p>主题与显示方式</p></div></div>
     <div class="set-row appearance-row"><div class="set-label">外观模式<small class="set-desc">自动随安卓系统切换</small></div><div class="seg appearance-seg" role="group" aria-label="外观模式"><button type="button" id="theme-system" onclick="setThemeMode('system')">自动</button><button type="button" id="theme-light" onclick="setThemeMode('light')">浅色</button><button type="button" id="theme-dark" onclick="setThemeMode('dark')">深色</button></div></div>
+    <div class="set-row"><div class="set-label">界面音效<small class="set-desc">关闭后 App 内的点按不再触发系统提示音</small></div><button class="switch on" id="soundSwitch" onclick="toggleSound()"></button></div>
+    <div class="set-hint">音效来自安卓系统本身（WebView 点按会转成系统「触摸提示音」），App 只是把它转交出去。关掉后系统不再收到我们的点按音；如果开机启动那一下仍然响，那是桌面/系统的「应用启动音效」，只能去手机设置→声音与振动→系统音效里关。</div>
     <!-- 启动页固定为课表，不提供选项 -->
   </section>
 
@@ -1237,13 +1262,13 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card" id="homeTileGroup">
-    <div class="settings-section-head"><span class="settings-icon">▥</span><div><h3>首页磁贴</h3><p>把常用查询单独摘成右侧磁贴</p></div></div>
+    <div class="settings-section-head"><span class="settings-icon">▥</span><div><h3>跳转磁贴</h3><p>点一下直接跳到对应查询，全局可用</p></div></div>
     <div id="homeTileRows"></div>
-    <div class="set-hint">打开后首页右侧会多一个竖条磁贴，点一下直接跳到该查询。空教室按当前周查；需要名称的查询会先带出你上次用过的名称，没有记录时回到查询参数面板填写。建议开 3–5 个，最多 8 个（再多竖排文字会被裁）。</div>
+    <div class="set-hint">磁贴是全局的，不在首页也有：课表、各结果页、设置页右侧都在。点一下直接跳到该查询，不展开面板——这是它和上面「悬浮面板」的区别。空教室按当前周查；需要名称的查询会先带出你上次用过的名称。建议开 3–5 个，最多 8 个（再多竖排文字会被裁）。</div>
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.27 · V309</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.28 · V310</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

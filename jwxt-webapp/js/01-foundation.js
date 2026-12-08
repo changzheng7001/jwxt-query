@@ -280,7 +280,7 @@ function toggleQueryTile(v) {
   if (i >= 0) enabled.splice(i, 1);
   else if (enabled.length >= 8) {
     /* 右侧竖列高度有限：超过 8 个每个只剩不到 50px，竖排文字会被裁掉 */
-    if (typeof scheduleTip === 'function') scheduleTip('首页磁贴最多 8 个，先关掉一个再打开新的');
+    if (typeof scheduleTip === 'function') scheduleTip('跳转磁贴最多 8 个，先关掉一个再打开新的');
     return;
   } else enabled.push(v);
   saveHomeTiles(enabled);
@@ -391,6 +391,31 @@ function runQueryTile(v) {
   runQuery(false);
 }
 function collapseFloats() { resetFloatLayout(); }
+// ==== 界面音效 ====
+// App 自身没有任何音频播放（全仓无 MediaPlayer/SoundPool/Web Audio，也没有音频文件），
+// 能听到的声音都是系统给的：WebView 会把点按转成系统「触摸提示音」。
+// 这个开关只做一件事——让 WebView 及其子 View 不再请求系统音效（MainActivity.setSoundEffectsEnabled）。
+// 启动那一下如果仍然响，那是桌面/系统的「应用启动音效」，App 侧管不到。
+var SOUND_KEY = 'jwxt_sound';
+function soundEnabled() {
+  try { return localStorage.getItem(SOUND_KEY) !== 'off'; } catch (e) { return true; }
+}
+function syncSoundSwitch() {
+  var b = document.getElementById('soundSwitch');
+  if (b) b.classList.toggle('on', soundEnabled());
+}
+function applySoundPref() {
+  var on = soundEnabled();
+  try { if (window.Android && Android.setSoundEffectsEnabled) Android.setSoundEffectsEnabled(on); } catch (e) {}
+  syncSoundSwitch();
+}
+function toggleSound() {
+  var on = !soundEnabled();
+  try { localStorage.setItem(SOUND_KEY, on ? 'on' : 'off'); } catch (e) {}
+  applySoundPref();
+  if (typeof scheduleTip === 'function') scheduleTip(on ? '界面音效已开启' : '界面音效已关闭');
+}
+
 // ==== 悬浮面板开关 ====
 var PANEL_TOGGLES = ['todaySection','querySection','browseNav','cacheInfoSection'];
 function loadHiddenPanels() {
@@ -442,6 +467,7 @@ window.addEventListener('DOMContentLoaded', function() {
   });
   new MutationObserver(queueFloatLayout).observe(document.body, {attributes:true,attributeFilter:['class']});
   applyHiddenPanels();
+  try { applySoundPref(); } catch (e) {}
   try { applyHomeTiles(); } catch (e) {}
   layoutOpenFloats();
 });
@@ -454,8 +480,27 @@ function bindFloatDrag(el, id) {
   var baseRect = null; /* 抬起瞬间的 rect（含放大），拖动中按 dx 推算左右边缘 */
   var holdTimer = null, holdOk = false, origTransform = '';
   function clearHold() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } }
-  function liftOn() { el.classList.add('panel-lift', 'is-dragging'); }
-  function liftOff() { el.classList.remove('panel-lift', 'is-dragging'); }
+  /* 抬起的那块是半透明的，玻璃会把压在他下面的磁贴的白色描边采样上来，
+     看起来像磁贴外面多了一圈（V309 真机反馈）。不能靠把抬起态改实底解决——那样就不透了。
+     这里只给“真正被压在下面”的磁贴打 tile-under，由 CSS 临时去掉它们的描边和高光；
+     没被压住的那几块维持原样。 */
+  function markTilesUnder() {
+    var r = el.getBoundingClientRect();
+    var all = document.querySelectorAll('.panel-floating');
+    for (var i = 0; i < all.length; i++) {
+      var o = all[i];
+      if (o === el) continue;
+      var b = o.getBoundingClientRect();
+      var hit = !(b.right <= r.left || b.left >= r.right || b.bottom <= r.top || b.top >= r.bottom);
+      o.classList.toggle('tile-under', hit);
+    }
+  }
+  function clearTilesUnder() {
+    var all = document.querySelectorAll('.panel-floating.tile-under');
+    for (var i = 0; i < all.length; i++) all[i].classList.remove('tile-under');
+  }
+  function liftOn() { el.classList.add('panel-lift', 'is-dragging'); document.body.classList.add('tile-lifting'); markTilesUnder(); }
+  function liftOff() { el.classList.remove('panel-lift', 'is-dragging'); document.body.classList.remove('tile-lifting'); clearTilesUnder(); }
   /* 震动优先走原生桥：WebView 里 navigator.vibrate 经常静默失败（V305 真机无震感），
      MainActivity.vibrate(ms) 直接调系统 Vibrator，不依赖 WebView 的实现。
      时长取 40/22ms：V306 的 18ms 在线性马达上低于感知阈值，真机反复试都感觉不到。
@@ -528,6 +573,7 @@ function bindFloatDrag(el, id) {
     if (!moved) return;
     el.style.transform = liftTransform(ox + dx, oy + dy);
     if (baseRect) applyFloatEdge(el, baseRect.left + dx, baseRect.right + dx);
+    markTilesUnder();
     if (e && e.cancelable) e.preventDefault();
   }
   function end() {

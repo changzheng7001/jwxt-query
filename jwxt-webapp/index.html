@@ -40,7 +40,10 @@
   --tile-border: rgba(46,74,42,0.22);
   --topbar-img: url('schedule-assets/tangyun-top-anim.webp'), url('schedule-assets/tangyun-top.webp');
   --topbar-size: 56px 34px, 100% 100%;
-  --topbar-pos: 100px calc(var(--sb, 0px) + 6px), center;
+  /* 唐韵小人：落在“周次右侧、学期文字上方”。
+     周次行 top = sb+30 / 高 26 → 底 sb+56；间距 6 → 学期行 top = sb+62。
+     小人高 34px，底边留 2px 贴着学期行上沿 → top = sb+62-2-34 = sb+26。 */
+  --topbar-pos: 100px calc(var(--sb, 0px) + 26px), center;
   --topbar-solid: rgba(250,244,228,0.62);
   --topbar-scrim: linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0) 100%);
 }html[data-theme="dark"]{
@@ -68,7 +71,10 @@
   --bg-deco-opacity: 0.80;
   --tile-bg: linear-gradient(145deg, rgba(22,26,20,0.16), rgba(22,26,20,0.05));
   --tile-border: rgba(160,180,140,0.30);
-  --topbar-pos: 100px calc(var(--sb, 0px) + 6px), center;
+  /* 唐韵小人：落在“周次右侧、学期文字上方”。
+     周次行 top = sb+30 / 高 26 → 底 sb+56；间距 6 → 学期行 top = sb+62。
+     小人高 34px，底边留 2px 贴着学期行上沿 → top = sb+62-2-34 = sb+26。 */
+  --topbar-pos: 100px calc(var(--sb, 0px) + 26px), center;
   --topbar-solid: transparent;
   --topbar-scrim: linear-gradient(180deg, rgba(14,17,12,0.62) 0%, rgba(14,17,12,0.62) 100%);
   --head-scrim: linear-gradient(180deg, rgba(14,17,12,0.62) 0%, rgba(14,17,12,0.62) 100%);
@@ -266,7 +272,7 @@ body.show-settings .panel-floating:not(.open){ opacity:.92; }
   transition: transform .12s ease, background .2s ease, box-shadow .2s ease; }.type-btn:active{ transform: scale(0.96); }.type-btn.jump{ animation: tileJump .55s ease; }@keyframes tileJump{ 0%{ box-shadow:0 0 0 0 rgba(177,140,73,.55); } 60%{ box-shadow:0 0 0 9px rgba(177,140,73,0); } 100%{ box-shadow:0 0 0 0 rgba(177,140,73,0); } }.type-btn.active{ background: linear-gradient(135deg, var(--green), var(--green-deep)); color: var(--cream); font-weight: 600; box-shadow: 0 2px 14px rgba(0,0,0,0.12); }/* 进度条 */
 
 .error-box{ background: var(--cream); border: 2px solid var(--pink-deep); border-radius: 6px; padding: 10px; color: var(--pink-deep); margin: 10px 0; font-size: 13px; }.cache-notice{ background: var(--cream-2); border: 1px solid var(--pink); border-radius: 6px; padding: 6px 10px; margin-bottom: 10px; font-size: 11px; color: var(--green-deep); }.loading{ text-align: center; padding: 20px; color: var(--green); }.spinner{ display: inline-block; width: 18px; height: 18px; border: 2px solid var(--green); border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
-@keyframes spin {to{ transform: rotate(360deg); } }.empty-text{ text-align: center; padding: 20px; color: var(--ink-light); font-style: italic; font-size: 13px; }.hidden{ display: none !important; }
+@keyframes spin {to{ transform: rotate(360deg); } }.empty-text{ text-align: center; padding: 20px; color: var(--ink-light); font-size: 13px; }.hidden{ display: none !important; }
 @keyframes sheetUp {from{ transform: translateY(34px); opacity: .4; }to{ transform: none; opacity: 1; } }
 @keyframes fadeIn {from{ opacity: 0; }to{ opacity: 1; } }.sheet{ background: var(--sheet-bg); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); box-shadow: 0 -6px 30px rgba(0,0,0,0.12), inset 0 1px 0 var(--glass-hi); animation: sheetUp .22s ease-out; }.overlay{ animation: fadeIn .18s ease-out; }/* ==== 底部液态玻璃导航栏 ==== */
 .bottomnav{
@@ -289,14 +295,18 @@ html body .panel-floating.is-dragging{ overflow:visible !important; }
 /* 被拿起的那一块变实一点，和还贴在边上的磁贴形成对比，手感更明确 */
 html:not([data-theme="dark"]) .panel-floating.is-dragging{ background:rgba(255,252,246,.62) !important; }
 html[data-theme="dark"] .panel-floating.is-dragging{ background:rgba(24,28,22,.66) !important; }
+/* 只有投影，不要描边圈：V306 给子元素套了 1.5px 白 + 6px 绿的 box-shadow 环，
+   放大后在磁贴外面多出一圈明显的“框”，看着像套了一层边框。这里全部去掉，
+   抬起感只靠“整块放大 + 投影”，不靠描边。 */
 .panel-floating.is-dragging > .fd-tab{
-  /* 放大改由 JS 写进 inline transform：整块磁贴一起放大、原点贴停靠边往屏幕里长，
-     手指盖不住。这里不能再给子元素单独 scale——父级 1.5 叠子级 1.36 会变成 2 倍。
-     保留描边与投影，它们跟着父级一起放大，正好充当“拿起来了”的外圈。 */
+  /* 放大改由 JS 写进 inline transform（整块磁贴一起放大、原点贴停靠边往屏幕里长，
+     手指盖不住）。这里不能再给子元素单独 scale——父级 1.5 叠子级 1.36 会变成 2 倍。 */
   transform:none !important;
-  box-shadow:0 18px 38px rgba(25,37,28,.34),0 6px 14px rgba(25,37,28,.20),0 0 0 1.5px rgba(255,255,255,.9),0 0 0 6px rgba(112,145,101,.12) !important;
-  transition:box-shadow .14s ease !important;
+  box-shadow:none !important;
+  transition:none !important;
 }
+html body .panel-floating.is-dragging{ box-shadow:0 14px 30px rgba(25,37,28,.30),0 4px 10px rgba(25,37,28,.18) !important; }
+html[data-theme="dark"] body .panel-floating.is-dragging{ box-shadow:0 14px 30px rgba(0,0,0,.52),0 4px 10px rgba(0,0,0,.34) !important; }
 .panel-floating.is-dragging > .card{ box-shadow:0 24px 50px rgba(25,37,28,.32) !important; }
 .panel-floating > .fd-tab{ transition:transform .3s ease, box-shadow .3s ease; }.panel-lift > .card{ transform: scale(1.04); box-shadow: 0 16px 40px rgba(25,37,28,.26); border-radius:14px; transition: transform .45s cubic-bezier(.22,.61,.36,1), box-shadow .45s ease; }.bottomnav::before{
   content: ''; position: absolute; inset: 1px 9px auto; height: 48%; border-radius: 24px 24px 50% 50%;
@@ -677,7 +687,7 @@ html:not([data-theme="dark"]) .panel-floating.open .card > .card-header{ backgro
   background-color: var(--topbar-solid);
   background-image: var(--topbar-scrim), var(--topbar-img);
   background-size: 100% 100%, 56px 34px, 100% 100%;
-  background-position: center, 100px calc(var(--sb, 0px) + 6px), center;
+  background-position: center, 100px calc(var(--sb, 0px) + 26px), center;
   background-repeat: no-repeat, no-repeat, no-repeat;
 }
 body.schedule-result #mainTopbar{
@@ -832,6 +842,38 @@ html[data-theme="dark"] .authx-title{color:#f2ebdc;}
 html[data-theme="dark"] .authx-sub{color:#b9b1a2;}
 html[data-theme="dark"] .authx-btn.primary{background:rgba(232,156,177,.92);color:#2b2320;box-shadow:none;}
 html[data-theme="dark"] .authx-btn.ghost{color:#e8b7c4;border-color:rgba(232,156,177,.28);}
+
+/* ==== V307：周次 / 学期两行全 App 统一（以课表页为基准）====
+   以前课表态是 18px + 实心三角箭头，其他结果页是 15px + 另一种三角，
+   位置也各算各的。这里统一成一套：字号、间距、箭头、按压框宽度都只认这一份。
+   箭头改用空教室独立版的细线 chevron。
+   选择器带 html body #mainTopbar，压过 #mainTopbar .tb-r-* 与 body.schedule-result .tb-r-*。 */
+html body #mainTopbar .tb-week-block{ gap:6px; }
+html body #mainTopbar .tb-r-week{
+  font-size:18px; font-weight:800; gap:6px; padding:4px 0;
+  /* 按压框只包住“文字 + 箭头”：不设 fit-content 时它会被学期那行的长文字撑到 120px+ */
+  width:fit-content; align-self:flex-start;
+  color:var(--tb-week-ink);
+}
+html body #mainTopbar .tb-r-sem{
+  font-size:13px; line-height:1; width:fit-content; align-self:flex-start;
+  color:var(--tb-sem-ink);
+}
+/* 颜色也统一：以前课表态写死 #383838 / #3a2c1e，其他结果页走 var(--ink) / var(--ink-light)，
+   同一行学期文字在两类页面上深浅不一样。这里把课表态那套提成变量，两态共用。 */
+:root{ --tb-week-ink:#383838; --tb-sem-ink:#3a2c1e; }
+html[data-theme="dark"]{ --tb-week-ink:#f0ead9; --tb-sem-ink:#cfc7b6; }
+html body #mainTopbar .tb-r-arrow{
+  display:inline-flex; align-items:center; justify-content:center;
+  width:11px; height:11px; font-size:0; border:0; color:inherit; opacity:.78;
+}
+html body #mainTopbar .tb-r-arrow svg{ width:11px; height:11px; display:block; }
+html body #mainTopbar .tb-r-arrow-sm{ width:9px; height:9px; opacity:.6; }
+html body #mainTopbar .tb-r-arrow-sm svg{ width:9px; height:9px; }
+
+/* 全 App 不要斜体：.empty-text 原本带斜体（“无成绩”“暂无数据”那几个字），这里统一拉平 */
+html body .empty-text{ font-style:normal; }
+html body em, html body i{ font-style:normal; }
 </style>
 </head>
 <script>
@@ -906,11 +948,11 @@ window.__JSLOG = [];
       <div class="tb-week-block">
         <div class="tb-r-week" id="tbWeekRow" onclick="showWeekPicker()">
           <span id="tbWeekText">第1周</span>
-          <span class="tb-r-arrow">▾</span>
+          <span class="tb-r-arrow"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4.4 6 8.2l4-3.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         </div>
         <div class="tb-r-sem" id="tbSemRow" onclick="showSemesterPicker()">
           <span id="tbSemText">2026-2027学年 第1学期</span>
-          <span class="tb-r-arrow tb-r-arrow-sm">▾</span>
+          <span class="tb-r-arrow tb-r-arrow-sm"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4.4 6 8.2l4-3.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         </div>
       </div>
     </div>
@@ -1080,7 +1122,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V306</span>
+    <span class="settings-version" id="appVNum">V307</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1150,7 +1192,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.24 · V306</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.25 · V307</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

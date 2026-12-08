@@ -612,7 +612,10 @@ function renderResultImpl(type, data) {
   var weekRow = document.getElementById('tbWeekRow');
   var semRow = document.getElementById('tbSemRow');
   var block = weekRow && weekRow.parentElement;
-  if (weekRow) weekRow.style.display = hasWeek ? '' : 'none';
+  /* 周次行隐藏时保留占位（visibility 而不是 display）：
+     用 display:none 的话，没有周次的页面（成绩/考试/选课）学期行会顶到左栏最上面，
+     位置和课表页对不上，还会和顶栏背景里的唐韵小人叠在一起。 */
+  if (weekRow) weekRow.style.visibility = hasWeek ? '' : 'hidden';
   if (semRow) semRow.style.display = hasSem ? '' : 'none';
   if (block) block.style.display = (hasWeek || hasSem) ? '' : 'none';
   if (hasSem) updateSemesterText();

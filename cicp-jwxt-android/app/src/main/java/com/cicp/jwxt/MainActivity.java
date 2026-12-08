@@ -13,8 +13,10 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -495,14 +497,34 @@ public class MainActivity extends Activity {
         }
 
         /* 磁贴长按抬起时的震动反馈。WebView 的 navigator.vibrate 在真机上常常静默失败，
-           这里直接调系统 Vibrator，调用方（01-foundation.js buzz）优先走这个桥。 */
+           这里直接调系统 Vibrator，调用方（01-foundation.js buzz）优先走这个桥。
+
+           V306 真机反馈“反复试都震不起来”，桥本身是通的（dex 里有 vibrate(I)V），
+           三个可能的削弱点都在这里补上：
+             1. 时长：18ms 在线性马达上低于感知阈值 → JS 侧已加到 40/22ms；
+             2. 幅度：DEFAULT_AMPLITUDE 偏弱 → 固定用 255（满幅）；
+             3. 归类：Android 13+ 需要 VibrationAttributes，标成 USAGE_TOUCH（触感反馈），
+                部分 ROM 对“触感”类振动不像通知振动那样被严格静音。
+           注意：手机开勿扰/静音时系统仍可能整体吞掉振动，App 侧无法绕过。 */
         @JavascriptInterface
         public void vibrate(int ms) {
             try {
-                Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-                if (v == null) return;
+                Vibrator v = null;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                    if (vm != null) v = vm.getDefaultVibrator();
+                }
+                if (v == null) v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                if (v == null || !v.hasVibrator()) return;
+                if (ms < 1) ms = 1;
+                if (ms > 200) ms = 200;
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+                    VibrationEffect effect = VibrationEffect.createOneShot(ms, 255);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH));
+                    } else {
+                        v.vibrate(effect);
+                    }
                 } else {
                     v.vibrate(ms);
                 }

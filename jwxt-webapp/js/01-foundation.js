@@ -427,16 +427,20 @@ function bindFloatDrag(el, id) {
   function liftOn() { el.classList.add('panel-lift', 'is-dragging'); }
   function liftOff() { el.classList.remove('panel-lift', 'is-dragging'); }
   /* 震动优先走原生桥：WebView 里 navigator.vibrate 经常静默失败（V305 真机无震感），
-     MainActivity.vibrate(ms) 直接调系统 Vibrator，不依赖 WebView 的实现。 */
+     MainActivity.vibrate(ms) 直接调系统 Vibrator，不依赖 WebView 的实现。
+     时长取 40/22ms：V306 的 18ms 在线性马达上低于感知阈值，真机反复试都感觉不到。
+     注意：手机开勿扰/静音时系统会直接吞掉振动，这一条在 App 里解决不了。 */
   function buzz(ms) {
     try { if (window.Android && Android.vibrate) { Android.vibrate(ms); return; } } catch (e) {}
     try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {}
   }
   /* 抬起反馈：整块磁贴放大 1.5 倍。放大必须和位移写在同一个 inline transform 里——
      拖动时 inline transform 负责跟手，样式表里的 !important transform 会把它整个盖掉。
-     原点贴停靠边，磁贴往屏幕里长，手指按在边上不会把它盖住。 */
+     原点贴停靠边，磁贴往屏幕里长，手指按在边上不会把它盖住。
+     已展开的浮窗面板不放大：272px 宽的面板再乘 1.5 会直接顶出屏幕（V306 真机反馈）。 */
   var LIFT_SCALE = 1.5;
-  function liftTransform(tx, ty) { return 'translate(' + tx + 'px,' + ty + 'px) scale(' + LIFT_SCALE + ')'; }
+  var liftScale = LIFT_SCALE;
+  function liftTransform(tx, ty) { return 'translate(' + tx + 'px,' + ty + 'px) scale(' + liftScale + ')'; }
   function beginDrag(x, y) {
     holdOk = true; dragging = true; moved = false; sx = x; sy = y;
     el.style.transition = 'none';
@@ -445,9 +449,10 @@ function bindFloatDrag(el, id) {
     ox = m2 ? parseFloat(m2[1]) : 0;
     oy = m2 ? parseFloat(m2[2]) : 0;
     var onLeft = el.classList.contains('dock-left') || el.classList.contains('avoid-left');
+    liftScale = el.classList.contains('open') ? 1 : LIFT_SCALE;
     el.style.transformOrigin = onLeft ? 'left center' : 'right center';
     el.style.transform = liftTransform(ox, oy);
-    liftOn(); buzz(18);
+    liftOn(); buzz(40);
   }
   function holdStart(x, y, delay) {
     holdOk = false; clearHold(); sx = x; sy = y;
@@ -504,7 +509,7 @@ function bindFloatDrag(el, id) {
       el.style.transformOrigin = '';
       return;
     }
-    buzz(10);
+    buzz(22);
     setTimeout(function () { el._justDragged = false; }, 460);
     el.style.transition = 'transform .34s cubic-bezier(.22,.9,.24,1)';
     var isResult = el.classList.contains('panel-floating');

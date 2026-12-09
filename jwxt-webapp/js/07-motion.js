@@ -196,6 +196,9 @@
       if (raf) return;
       raf = requestAnimationFrame(function () {
         raf = 0;
+        /* 课表页不做整块淡入：横向滑动切周时 #resultContent 每次换内容都会重播这段动画，
+           看上去就是「滑完课表往上飘一下」，把原本的手感改掉了。其它页面保留。 */
+        if (document.body.classList.contains('schedule-result')) return;
         try {
           el.classList.remove('fx-in');
           void el.offsetWidth;              // 强制重排，动画才会重播

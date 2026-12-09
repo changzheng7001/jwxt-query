@@ -177,11 +177,41 @@ function paintBrowse(el, parts, first, chunk, wrapHtml) {
   else _browsePaint = null;
 }
 
+/* 全校列表（V317）：玻璃风格，与悬浮面板同一套材质。
+   分组头统一为「标题 + 数量 + 右侧 chevron」，点标题行整行可折叠。 */
+var BL_CHEV = '<svg class="bl-chev" viewBox="0 0 12 8"><path d="M1.6 1.8 L6 6.1 L10.4 1.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function blHead(title, count, open, id) {
+  return '<div class="bl-gh' + (open ? ' open' : '') + '"' + (id ? ' id="' + id + '"' : '') +
+    ' onclick="browseToggle(this)"><span class="bl-gt">' + esc(title) + '</span>' +
+    '<span class="bl-gc">' + esc(count) + '</span>' + BL_CHEV + '</div>';
+}
+function browseToggle(head) {
+  head.classList.toggle('open');
+  var body = head.nextElementSibling;
+  if (body) body.classList.toggle('open', head.classList.contains('open'));
+}
+/* 班级：拆出专业名，用来把同专业的班聚成一块；显示时仍然用完整班名。 */
+function splitClassName(n) {
+  var t = String(n || '').trim();
+  var m = /^(.*?)((?:[一二三四五六七八九十百零]+)?班)(?:\d{2})?$/.exec(t);
+  if (m && m[1]) return { major: m[1], no: m[2] };
+  return { major: t, no: '' };
+}
+/* 教室：拆成房间号 + 括号里的说明 */
+function splitRoomName(r) {
+  var t = String(r || '').trim();
+  var m = /^([^\s（(]+)\s*[（(]?([^)）]*)[)）]?/.exec(t);
+  if (!m) return { main: t, sub: '' };
+  return { main: m[1], sub: (m[2] || '').trim() };
+}
+function blChip(text, onclick) {
+  return '<div class="bl-chip" onclick="' + onclick + '">' + esc(text) + '</div>';
+}
+
 function renderBrowse() {
   try {
   var data = S.browseFiltered;
   if (!data) return;
-  // 清空字母导航栏
   document.getElementById('letterNavContainer').innerHTML = '';
   // 兼容旧版本缓存：如果是数组，根据类型转成对象格式
   if (Array.isArray(data)) {
@@ -197,34 +227,33 @@ function renderBrowse() {
     const teachers = data.teachers || [];
     document.getElementById('browseCount').textContent = teachers.length + ' 人';
     const groups = {};
-    teachers.forEach(t => {
+    teachers.forEach(function (t) {
       const py = pinyinFirst(t);
       (groups[py] = groups[py] || []).push(t);
     });
     const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
-    // 字母导航栏放到固定位置
     var navH = '';
-    ALPHABET.forEach(l => {
+    ALPHABET.forEach(function (l) {
       const has = groups[l] !== undefined;
-      if (has) {
-        navH += '<span class="active" onclick="scrollToGroup(\''+l+'\')">'+l+'</span>';
-      } else {
-        navH += '<span class="inactive">'+l+'</span>';
-      }
+      navH += has
+        ? '<span class="bl-ln on" onclick="scrollToGroup(\'' + l + '\')">' + l + '</span>'
+        : '<span class="bl-ln">' + l + '</span>';
     });
-    document.getElementById('letterNavContainer').innerHTML = '<div class="letter-nav">' + navH + '</div>';
-    // 内容区只放分组
+    document.getElementById('letterNavContainer').innerHTML = '<div class="bl-lnav">' + navH + '</div>';
     let parts = [];
-    const BATCH = 8;   /* 一帧最多排 8 个格子：实测 25 人的分组整块排要 50ms */
-    ALPHABET.forEach(l => {
+    const BATCH = 9;   /* 一帧最多排 9 个格子（3 列 × 3 行），实测大分组整块排要 50ms */
+    ALPHABET.forEach(function (l) {
       if (!groups[l]) return;
-      const item = t => '<div class="teacher-item" onclick="pickValue(\''+esc(t)+'\')">'+esc(t)+'</div>';
-      let h = '<div class="teacher-group" id="group_'+l+'"><div class="teacher-group-title">'+l+' <span style="font-size:11px; color:var(--pink-deep); margin-left:8px;">'+groups[l].length+' 人</span></div><div class="teacher-grid" id="grid_'+l+'">';
+      const item = function (t) {
+        return '<div class="bl-tcell" onclick="pickValue(\'' + esc(t) + '\')">' + esc(t) + '</div>';
+      };
+      let h = '<div class="bl-grp">' + blHead(l, groups[l].length + ' 人', true, 'group_' + l) +
+        '<div class="bl-gb open"><div class="bl-tgrid" id="grid_' + l + '">';
       h += groups[l].slice(0, BATCH).map(item).join('');
-      h += '</div></div>';
+      h += '</div></div></div>';
       parts.push(h);
       for (var k = BATCH; k < groups[l].length; k += BATCH) {
-        parts.push({ into: 'grid_'+l, html: groups[l].slice(k, k + BATCH).map(item).join('') });
+        parts.push({ into: 'grid_' + l, html: groups[l].slice(k, k + BATCH).map(item).join('') });
       }
     });
     paintBrowse(el, parts, 3, 3);
@@ -233,19 +262,32 @@ function renderBrowse() {
     const classes = data.classes || [];
     document.getElementById('browseCount').textContent = classes.length + ' 个';
     const grades = {};
-    classes.forEach(c => { (grades[c.grade || '其他'] = grades[c.grade || '其他'] || []).push(c); });
-    const keys = Object.keys(grades).sort((a,b) => b.localeCompare(a));
-    /* 老缓存里的班级是按拼音排的（一班排到五班后面），渲染前按数值重排一次 */
-    Object.keys(grades).forEach(function (g) {
-      grades[g].sort(function (a, b) {
+    classes.forEach(function (c) { const g = c.grade || '其他'; (grades[g] = grades[g] || []).push(c); });
+    /* 年级降序，「其他」永远排最后 */
+    const keys = Object.keys(grades).filter(function (k) { return k !== '其他'; })
+      .sort(function (a, b) { return b.localeCompare(a); });
+    if (grades['其他']) keys.push('其他');
+    let parts = [];
+    keys.forEach(function (g, gi) {
+      /* 老缓存里的班级可能按拼音排（一班排到五班后面），渲染前按数值重排一次 */
+      const list = grades[g].slice().sort(function (a, b) {
         return typeof naturalCompare === 'function' ? naturalCompare(a.name, b.name) : a.name.localeCompare(b.name, 'zh-CN');
       });
-    });
-    let parts = [];
-    keys.forEach(g => {
-      let h = '<div class="grade-group"><div class="grade-title" onclick="this.classList.toggle(\'open\'); this.nextElementSibling.classList.toggle(\'hidden\')"><span>'+(g==='其他'?'其他':g+'级')+'</span><span class="caret"></span></div><div class="class-chips">';
-      grades[g].forEach(c => {
-        h += '<div class="class-chip" onclick="pickValue(\''+esc(c.name)+'\')">'+esc(c.name)+'</div>';
+      /* 同专业的班聚成一块，块与块之间用发丝线隔开 */
+      const blocks = [];
+      let curMajor = null, cur = [];
+      list.forEach(function (c) {
+        const mj = splitClassName(c.name).major;
+        if (mj !== curMajor) { if (cur.length) blocks.push(cur); curMajor = mj; cur = []; }
+        cur.push(c);
+      });
+      if (cur.length) blocks.push(cur);
+      let h = '<div class="bl-grp">' + blHead(g === '其他' ? '其他' : g + '级', list.length + ' 个', gi === 0);
+      h += '<div class="bl-gb' + (gi === 0 ? ' open' : '') + '">';
+      blocks.forEach(function (blk) {
+        h += '<div class="bl-block"><div class="bl-chips">' +
+          blk.map(function (c) { return blChip(c.name, "pickValue('" + esc(c.name) + "')"); }).join('') +
+          '</div></div>';
       });
       h += '</div></div>';
       parts.push(h);
@@ -257,29 +299,32 @@ function renderBrowse() {
     document.getElementById('browseCount').textContent = courses.length + ' 门';
     let parts = [];
     courses.forEach(function (n) {
-      parts.push('<div class="class-chip" onclick="pickValue(\'' + esc(n) + '\')">' + esc(n) + '</div>');
+      parts.push(blChip(n, "pickValue('" + esc(n) + "')"));
     });
-    paintBrowse(el, parts, 16, 16, '<div class="class-chips" style="padding:4px 0;"></div>');
+    paintBrowse(el, parts, 16, 16, '<div class="bl-chips" style="padding:6px 0 0;"></div>');
 
   } else {
     const rooms = data.classrooms || [];
     document.getElementById('browseCount').textContent = rooms.length + ' 间';
     const buildings = {};
-    rooms.forEach(r => { const b = getBuilding(r); (buildings[b] = buildings[b] || []).push(r); });
+    rooms.forEach(function (r) { const b = getBuilding(r); (buildings[b] = buildings[b] || []).push(r); });
     const order = ['一教','二教','三教','四教','五教','警体馆','射击馆','图书馆','实验楼','其他'];
-    const keys = Object.keys(buildings).sort((a,b) => {
+    const keys = Object.keys(buildings).sort(function (a, b) {
       const ai = order.indexOf(a), bi = order.indexOf(b);
       if (ai === -1 && bi === -1) return a.localeCompare(b);
       if (ai === -1) return 1; if (bi === -1) return -1;
       return ai - bi;
     });
+    /* 教室默认全部展开 */
     let parts = [];
-    keys.forEach((b, i) => {
-      let h = '<div class="building-item"><button class="building-head'+(i===0?' open':'')+'" onclick="this.classList.toggle(\'open\'); this.nextElementSibling.classList.toggle(\'open\')">';
-      h += '<span>'+b+'</span><span style="display:flex; align-items:center; gap:6px;"><span class="caret"></span>'+buildings[b].length+' 间</span></button>';
-      h += '<div class="building-body'+(i===0?' open':'')+'"><div class="room-grid">';
-      buildings[b].forEach(r => {
-        h += '<div class="room-item" onclick="pickValue(\''+esc(r)+'\')">'+esc(r)+'</div>';
+    keys.forEach(function (b) {
+      let h = '<div class="bl-grp">' + blHead(b, buildings[b].length + ' 间', true);
+      h += '<div class="bl-gb open"><div class="bl-rgrid">';
+      buildings[b].forEach(function (r) {
+        const sp = splitRoomName(r);
+        h += '<div class="bl-rcell" onclick="pickValue(\'' + esc(r) + '\')">' +
+          '<span class="bl-rm">' + esc(sp.main) + '</span>' +
+          (sp.sub ? '<span class="bl-rs">' + esc(sp.sub) + '</span>' : '') + '</div>';
       });
       h += '</div></div></div>';
       parts.push(h);

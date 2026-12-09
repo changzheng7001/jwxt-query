@@ -892,6 +892,19 @@ function nameTokens(name) {
   }
   return out;
 }
+/* 班级年级口径：
+   1) 「2026级法学班（…）」这种写法取四位年份的后两位 → 26，不能取前两位（会变成 20，和 2020 级混淆）；
+   2) 「法学一班23」这种写法取结尾的两位数字；
+   3) 都没有（如「法律硕士（非法学）一班」）归到「其他」。 */
+function classGradeOf(n) {
+  var s = String(n || '').trim();
+  var y = /(20\d{2})级/.exec(s);
+  if (y) return y[1].slice(2);
+  var t = /(\d{2})\s*$/.exec(s);
+  if (t) return t[1];
+  return '';
+}
+
 function naturalCompare(a, b) {
   var ta = nameTokens(a), tb = nameTokens(b);
   var len = Math.min(ta.length, tb.length);
@@ -997,7 +1010,7 @@ function listFromScan(scan, type) {
   }
   var arr = Array.from(names).sort(type === 'class' ? naturalCompare : zhCompare);
   if (type === 'teacher') return { teachers: arr };
-  if (type === 'class') return { classes: arr.map(function (n) { return { name: n, grade: (n.match(/(\d{2})/) || ['', ''])[1] }; }) };
+  if (type === 'class') return { classes: arr.map(function (n) { return { name: n, grade: classGradeOf(n) }; }) };
   if (type === 'course') return { courses: arr };
   return { classrooms: arr };
 }
@@ -1046,7 +1059,7 @@ function parseList(html, type) {
   }
   const arr = Array.from(names).sort(type === 'class' ? naturalCompare : function (a, b) { return a.localeCompare(b, 'zh-CN'); });
   if (type === 'teacher') return {teachers: arr};
-  if (type === 'class') return {classes: arr.map(n => ({name: n, grade: (n.match(/(\d{2})/)||['',''])[1]}))};
+  if (type === 'class') return {classes: arr.map(n => ({name: n, grade: classGradeOf(n)}))};
   if (type === 'course') return {courses: arr};
   return {classrooms: arr};
 }

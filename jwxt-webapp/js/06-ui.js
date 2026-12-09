@@ -211,6 +211,13 @@ function blChip(text, onclick) {
   return '<div class="bl-chip" onclick="' + fn + '">' + esc(text) + '</div>';
 }
 
+/* 列表数量：数字滚动交给动效层（07-motion.js），没有动效层时就是普通赋值 */
+function setBrowseCount(n, unit) {
+  try {
+    if (window.FX && typeof FX.setCount === 'function') { FX.setCount(n, unit); return; }
+  } catch (e) {}
+  document.getElementById('browseCount').textContent = n + unit;
+}
 function renderBrowse() {
   try {
   var data = S.browseFiltered;
@@ -228,7 +235,7 @@ function renderBrowse() {
 
   if (S.browseType === 'teacher') {
     const teachers = data.teachers || [];
-    document.getElementById('browseCount').textContent = teachers.length + ' 人';
+    setBrowseCount(teachers.length, ' 人');
     const groups = {};
     teachers.forEach(function (t) {
       const py = pinyinFirst(t);
@@ -263,7 +270,7 @@ function renderBrowse() {
 
   } else if (S.browseType === 'class') {
     const classes = data.classes || [];
-    document.getElementById('browseCount').textContent = classes.length + ' 个';
+    setBrowseCount(classes.length, ' 个');
     const grades = {};
     classes.forEach(function (c) { const g = c.grade || '其他'; (grades[g] = grades[g] || []).push(c); });
     /* 年级降序，「其他」永远排最后 */
@@ -299,7 +306,7 @@ function renderBrowse() {
 
   } else if (S.browseType === 'course') {
     const courses = data.courses || [];
-    document.getElementById('browseCount').textContent = courses.length + ' 门';
+    setBrowseCount(courses.length, ' 门');
     let parts = [];
     courses.forEach(function (n) {
       parts.push(blChip(n, "pickValue('" + esc(n) + "')"));
@@ -308,7 +315,7 @@ function renderBrowse() {
 
   } else {
     const rooms = data.classrooms || [];
-    document.getElementById('browseCount').textContent = rooms.length + ' 间';
+    setBrowseCount(rooms.length, ' 间');
     const buildings = {};
     rooms.forEach(function (r) { const b = getBuilding(r); (buildings[b] = buildings[b] || []).push(r); });
     const order = ['一教','二教','三教','四教','五教','警体馆','射击馆','图书馆','实验楼','其他'];

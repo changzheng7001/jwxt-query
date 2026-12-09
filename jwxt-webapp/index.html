@@ -1251,6 +1251,128 @@ html[data-theme="dark"] body #browseSection .bl-ln.on:active{ background:rgba(25
 #browseSection .bl-lnav::-webkit-scrollbar{ display:none; }
 #browseSection .bl-ln{ flex:0 0 22px; }
 
+
+/* ==== V319：滑动时不让任何东西把课程格子截断 ==== */
+/* 1) 周视图横滑的幽灵层（下一周预览）自带 .demo-pane::before 那条 26px 时间轴遮罩，
+      滑动时它横在屏幕中间，看上去就是「一条竖框把格子截断了」。
+      预览期间关掉它，格子一直画到幽灵层边缘才消失。 */
+#weekGhost .demo-pane::before{ display:none !important; }
+/* 2) 滑动过程中把右/左边缘磁贴列淡下去：它们是浮在内容上面的小条，
+      卡片滑到下面时像被一条框截断。松手后恢复。 */
+body.swiping-x .fd-tab,
+body.swiping-x .panel-floating:not(.open) > .fd-tab{
+  opacity:.06 !important; transition:opacity .12s ease !important;
+}
+body.swiping-x #siteSection > .fd-tab,
+body.swiping-x #settingsTile > .fd-tab{ opacity:.06 !important; }
+/* 3) 今日课表浮窗里的横向滚动：把裁剪边界推到面板外沿，
+      胶囊滑到面板边缘才消失，而不是在面板内沿被「框」截断。 */
+#todaySection .today-course-scroll{ margin:0 -8px; padding:2px 8px 6px; }
+
+
+/* ==== V319：动效与点击反馈（全局）==== */
+.fx-ripple{
+  position:absolute; border-radius:50%; pointer-events:none; z-index:0;
+  background:rgba(112,145,101,.30); transform:scale(0); opacity:1;
+  animation:fxRipple .52s cubic-bezier(.22,.61,.36,1) forwards;
+}
+html[data-theme="dark"] .fx-ripple{ background:rgba(255,255,255,.26); }
+@keyframes fxRipple{ to{ transform:scale(1); opacity:0; } }
+
+/* 错峰入场 */
+@keyframes fxRise{ from{ opacity:0; transform:translateY(9px) scale(.985); } to{ opacity:1; transform:none; } }
+.fx-rise{ animation:fxRise .34s cubic-bezier(.22,.61,.36,1) both; animation-delay:calc(var(--i, 0) * 16ms); }
+
+/* 分组收起 */
+@keyframes fxFold{ from{ opacity:1; transform:translateY(0); } to{ opacity:0; transform:translateY(-8px); } }
+#browseSection .bl-gb.fx-folding{ animation:fxFold .19s cubic-bezier(.4,0,.9,.5) both; }
+
+/* 列表面板收起 */
+@keyframes fxSink{ from{ transform:translateY(0); opacity:1; } to{ transform:translateY(46px); opacity:0; } }
+#browseSection.bl-sheet.fx-closing{ animation:fxSink .2s cubic-bezier(.4,0,.9,.5) both !important; }
+#browseOverlay.fx-closing{ opacity:0; transition:opacity .2s ease; }
+
+/* 结果区内容淡入 */
+@keyframes fxIn{ from{ opacity:0; transform:translateY(10px); } to{ opacity:1; transform:none; } }
+#resultContent.fx-in{ animation:fxIn .3s cubic-bezier(.22,.61,.36,1) both; }
+
+/* 列表滚动边缘渐隐 */
+#browseSection .bl-body{ position:relative; }
+#browseSection .bl-body::before,
+#browseSection .bl-body::after{
+  content:''; position:sticky; left:0; right:0; display:block; height:0; pointer-events:none; z-index:3;
+}
+#browseSection .bl-body::before{ top:0; margin-bottom:0; }
+#browseSection .bl-body::after{ bottom:0; }
+#browseSection .bl-body.fx-top::before{
+  height:22px; margin-bottom:-22px;
+  background:linear-gradient(180deg, rgba(255,255,255,.34), rgba(255,255,255,0));
+}
+#browseSection .bl-body.fx-bottom::after{
+  height:26px; margin-top:-26px;
+  background:linear-gradient(0deg, rgba(255,255,255,.34), rgba(255,255,255,0));
+}
+html[data-theme="dark"] body #browseSection .bl-body.fx-top::before{
+  background:linear-gradient(180deg, rgba(20,24,20,.5), rgba(20,24,20,0));
+}
+html[data-theme="dark"] body #browseSection .bl-body.fx-bottom::after{
+  background:linear-gradient(0deg, rgba(20,24,20,.5), rgba(20,24,20,0));
+}
+
+/* 字母导航：当前分组高亮 */
+#browseSection .bl-ln.cur{ opacity:1; background:rgba(112,145,101,.30); font-weight:680; }
+html[data-theme="dark"] body #browseSection .bl-ln.cur{ background:rgba(255,255,255,.26); }
+
+/* 全局按压反馈：所有可点的东西按下都有反应 */
+button, .btn-chip, .set-btn, .fd-tab, .type-item, .seg > *, .demo-week, .demo-sem,
+.es-btn, .tb-icon-btn, .js-refresh, .today-course-chip, .today-list-course, .demo-course, .bl-btn{
+  transition:transform .13s cubic-bezier(.22,.61,.36,1), filter .16s ease, box-shadow .16s ease;
+}
+button:active, .btn-chip:active, .set-btn:active, .fd-tab:active, .type-item:active,
+.seg > *:active, .demo-week:active, .demo-sem:active, .es-btn:active, .tb-icon-btn:active,
+.js-refresh:active, .today-course-chip:active, .today-list-course:active, .bl-btn:active{
+  transform:scale(.955); filter:brightness(.96);
+}
+.demo-course:active{ transform:scale(.975); }
+
+/* 开关：加一点回弹 */
+.switch{ transition:background .25s ease, transform .16s ease; }
+.switch:active{ transform:scale(.94); }
+.switch::after{ transition:transform .32s cubic-bezier(.34,1.56,.64,1); }
+
+/* 搜索框聚焦 */
+#browseSection .bl-srch input{ transition:box-shadow .2s ease, background .2s ease, transform .2s ease; }
+#browseSection .bl-srch input:focus{
+  background:rgba(255,255,255,.88);
+  box-shadow:0 0 0 3px rgba(112,145,101,.22);
+  transform:scale(1.012);
+}
+html[data-theme="dark"] body #browseSection .bl-srch input:focus{
+  background:rgba(255,255,255,.18); box-shadow:0 0 0 3px rgba(255,255,255,.16);
+}
+
+/* 骨架屏：加载时不再只有一个转圈 */
+.loading{ padding:18px !important; }
+.loading .fx-skel{
+  height:44px; border-radius:15px; margin:0 0 9px;
+  background:linear-gradient(100deg, rgba(120,140,120,.10) 30%, rgba(120,140,120,.24) 50%, rgba(120,140,120,.10) 70%);
+  background-size:220% 100%; animation:fxShimmer 1.15s linear infinite;
+}
+@keyframes fxShimmer{ from{ background-position:120% 0; } to{ background-position:-120% 0; } }
+
+/* 空态图标缓慢呼吸 */
+.empty-state .es-icon{ animation:fxBreathe 3.2s ease-in-out infinite; }
+@keyframes fxBreathe{ 0%,100%{ transform:translateY(0); opacity:.5; } 50%{ transform:translateY(-4px); opacity:.72; } }
+
+/* 周次数字切换 */
+@keyframes fxFlip{ from{ opacity:.2; transform:translateY(6px); } to{ opacity:1; transform:none; } }
+.tb-r-week.fx-flip{ animation:fxFlip .26s cubic-bezier(.22,.61,.36,1) both; }
+
+@media (prefers-reduced-motion: reduce){
+  .fx-ripple, .fx-rise, .fx-folding, .fx-closing, .fx-in, .fx-flip,
+  .empty-state .es-icon, .loading .fx-skel{ animation:none !important; }
+}
+
 /* ==== V312：单日课表（列表视图）压缩 ====
    原来每张卡 150px+、一屏只放得下 3.5 张，右侧磁贴还压住卡片右缘和「N 门」角标。
    右侧留出磁贴宽度（23px 磁贴 + 间距），卡片内边距 / 字号 / 行距整体收一档，
@@ -1528,7 +1650,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V318</span>
+    <span class="settings-version" id="appVNum">V319</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1601,7 +1723,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.36 · V318</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.37 · V319</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>
@@ -1619,5 +1741,6 @@ window.__JSLOG = [];
 <script src="js/04-query.js"></script>
 <script src="js/05-render.js"></script>
 <script src="js/06-ui.js"></script>
+<script src="js/07-motion.js"></script>
 </body>
 </html>

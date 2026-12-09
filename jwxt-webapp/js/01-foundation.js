@@ -442,6 +442,8 @@ function toggleNotifySound() {
   var on = !notifySoundEnabled();
   try { localStorage.setItem(NOTIFY_SOUND_KEY, on ? 'on' : 'off'); } catch (e) {}
   applyNotifySoundPref();
+  /* 立刻重发一次通知，让开关当场可验证，不必等下次冷启动 */
+  try { if (typeof refreshOngoing === 'function') refreshOngoing(); } catch (e) {}
   if (typeof scheduleTip === 'function') scheduleTip(on ? '通知音效已开启' : '通知音效已关闭');
 }
 

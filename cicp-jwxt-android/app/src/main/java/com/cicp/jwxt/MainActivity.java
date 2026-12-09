@@ -46,9 +46,11 @@ import java.util.Map;
 public class MainActivity extends Activity {
     private static final String CH_SILENT = "jwxt_today_silent";
     private static final String CH_SOUND = "jwxt_today_sound";
-    /* 通知是否出声，由 Web 层设置页写入；默认关。进程内第一条通知始终静音，见 showNotification。 */
+    /* 通知是否出声。持久化在 SharedPreferences("jwxt","notify_sound")，
+       onCreate 就读出来——不能只靠 Web 层的 setNotifySound 桥调用，那个要等页面加载完。 */
     private static volatile boolean notifySoundOn = false;
     private static volatile boolean notifiedOnce = false;
+    private static final String PREF_NOTIFY_SOUND = "notify_sound";
 
     private StringBuilder cookieStore = new StringBuilder();
     private WebView webView;
@@ -89,6 +91,8 @@ public class MainActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+
+        notifySoundOn = getSharedPreferences("jwxt", MODE_PRIVATE).getBoolean(PREF_NOTIFY_SOUND, false);
 
         webView = findViewById(R.id.webview);
         WebSettings s = webView.getSettings();
@@ -465,6 +469,10 @@ public class MainActivity extends Activity {
                     b.setSound(wantSound ? Settings.System.DEFAULT_NOTIFICATION_URI : null);
                     b.setDefaults(0);
                 }
+                /* 通知栏里通常已经挂着同 id 的常驻条。直接 notify 属于“更新已有通知”，
+                   多数 ROM（包括华为）不会重新提醒，开了开关也听不到。
+                   要出声就先撤掉再发，让系统当成一条新通知。 */
+                if (wantSound && !firstAlert) nm.cancel(1);
                 b.setSmallIcon(android.R.drawable.ic_menu_agenda)
                         .setContentTitle(title)
                         .setContentText(text)
@@ -482,6 +490,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setNotifySound(boolean on) {
             notifySoundOn = on;
+            try {
+                getSharedPreferences("jwxt", MODE_PRIVATE).edit()
+                        .putBoolean(PREF_NOTIFY_SOUND, on).apply();
+            } catch (Throwable ignored) {
+            }
         }
 
         private void ensureNotifyChannels(NotificationManager nm) {

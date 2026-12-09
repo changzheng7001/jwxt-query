@@ -985,8 +985,8 @@ html[data-theme="dark"] body #todaySection.panel-floating.open[class],
 html[data-theme="dark"] body #querySection.panel-floating.open[class],
 html[data-theme="dark"] body #browseNav.panel-floating.open[class],
 html[data-theme="dark"] body #cacheInfoSection.panel-floating.open[class]{
-  background:rgba(30,36,30,.38) !important;
-  border-color:rgba(255,255,255,.18) !important;
+  background:rgba(30,36,30,.26) !important;
+  border-color:rgba(255,255,255,.16) !important;
   box-shadow:0 26px 64px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.10) !important;
   color:#efe9db !important;
 }
@@ -1112,12 +1112,12 @@ html[data-theme] body .panel-floating[class]{ transition:box-shadow .25s ease !i
    注意 display 不要加 !important：.hidden 是 display:none !important，得让它压得住。 */
 #browseSection.bl-sheet{
   position:fixed; bottom:0; left:0; right:0; max-width:600px; margin:0 auto;
-  max-height:80vh; z-index:201; display:flex; flex-direction:column; overflow:hidden;
+  max-height:92vh; z-index:201; display:flex; flex-direction:column; overflow:hidden;
 }
 html[data-theme] body #browseSection.bl-sheet{
-  background:rgba(255,255,255,.18) !important;
-  -webkit-backdrop-filter:blur(34px) saturate(190%) !important;
-  backdrop-filter:blur(34px) saturate(190%) !important;
+  background:rgba(255,255,255,.10) !important;
+  -webkit-backdrop-filter:blur(38px) saturate(200%) !important;
+  backdrop-filter:blur(38px) saturate(200%) !important;
   border:1px solid rgba(255,255,255,.85) !important;
   border-bottom:none !important;
   border-radius:28px 28px 0 0 !important;
@@ -1129,8 +1129,8 @@ html[data-theme="dark"] body #browseSection.bl-sheet{
   box-shadow:0 -10px 40px rgba(8,12,8,.5), inset 0 1px 0 rgba(255,255,255,.10) !important;
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
-  html[data-theme] body #browseSection.bl-sheet{ background:rgba(252,250,244,.62) !important; }
-  html[data-theme="dark"] body #browseSection.bl-sheet{ background:rgba(28,34,29,.72) !important; }
+  html[data-theme] body #browseSection.bl-sheet{ background:rgba(252,250,244,.58) !important; }
+  html[data-theme="dark"] body #browseSection.bl-sheet{ background:rgba(28,34,29,.62) !important; }
 }
 #browseSection .bl-top{ display:flex; align-items:center; gap:10px; padding:16px 18px 12px; flex:0 0 auto; }
 #browseSection .bl-tt{ font-size:18px; font-weight:680; letter-spacing:.3px; color:#2b2721; }
@@ -1190,6 +1190,66 @@ html[data-theme="dark"] body #browseSection .bl-ln.on{ background:rgba(255,255,2
 #browseSection .bl-rcell{ display:flex; flex-direction:column; gap:1px; padding:8px 12px; border-radius:15px; min-width:0; background:rgba(255,255,255,.66); box-shadow:inset 0 1px 0 rgba(255,255,255,.8); cursor:pointer; }
 #browseSection .bl-rm{ font-size:13px; font-weight:600; color:#2b2721; }
 #browseSection .bl-rs{ font-size:11px; color:#2b2721; opacity:.6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+
+/* ---- V318：拖动条 / 动效 / 字母一行横滑 ---- */
+#browseSection .bl-grab{
+  flex:0 0 auto; display:flex; align-items:center; justify-content:center;
+  height:20px; padding-top:6px; cursor:grab; touch-action:none;
+}
+#browseSection .bl-grab span{
+  display:block; width:38px; height:4px; border-radius:2px;
+  background:rgba(43,39,33,.22); transition:background .18s ease, width .18s ease;
+}
+html[data-theme="dark"] body #browseSection .bl-grab span{ background:rgba(255,255,255,.32); }
+#browseSection .bl-grab:active{ cursor:grabbing; }
+html[data-theme="dark"] body #browseSection .bl-srch input::placeholder{ color:#efe9db; opacity:.42; }
+/* 分组头按压反馈 */
+#browseSection .bl-gh{ transition:background .15s ease; }
+#browseSection .bl-gh:active{ background:rgba(255,255,255,.42); }
+html[data-theme="dark"] body #browseSection .bl-gh:active{ background:rgba(255,255,255,.10); }
+#browseSection .bl-grab:active span{ width:46px; background:rgba(43,39,33,.4); }
+/* 遮罩淡入 */
+@keyframes blFade{ from{ opacity:0; } to{ opacity:1; } }
+#browseOverlay[style*="block"]{ animation:blFade .22s ease both; }
+/* 面板整体：出现时轻抬，收起时下沉 */
+@keyframes blRise{ from{ transform:translateY(22px); opacity:0; } to{ transform:translateY(0); opacity:1; } }
+#browseSection.bl-sheet:not(.hidden){ animation:blRise .32s cubic-bezier(.22,.61,.36,1) both; }
+/* 分组展开：内容淡入下落 */
+@keyframes blDrop{ from{ opacity:0; transform:translateY(-6px); } to{ opacity:1; transform:translateY(0); } }
+#browseSection .bl-gb.open{ animation:blDrop .24s cubic-bezier(.22,.61,.36,1) both; }
+/* 点击反馈：胶囊 / 教师格 / 教室格 / 按钮 */
+#browseSection .bl-chip,
+#browseSection .bl-tcell,
+#browseSection .bl-rcell,
+#browseSection .bl-btn,
+#browseSection .bl-ln.on{
+  transition:transform .13s cubic-bezier(.22,.61,.36,1), background .16s ease, box-shadow .16s ease;
+}
+#browseSection .bl-chip:active,
+#browseSection .bl-tcell:active,
+#browseSection .bl-rcell:active,
+#browseSection .bl-btn:active,
+#browseSection .bl-ln.on:active{
+  transform:scale(.955); background:rgba(255,255,255,.92);
+}
+html[data-theme="dark"] body #browseSection .bl-chip:active,
+html[data-theme="dark"] body #browseSection .bl-tcell:active,
+html[data-theme="dark"] body #browseSection .bl-rcell:active,
+html[data-theme="dark"] body #browseSection .bl-btn:active,
+html[data-theme="dark"] body #browseSection .bl-ln.on:active{ background:rgba(255,255,255,.24); }
+/* 点选后短暂高亮，给出“已选”反馈 */
+@keyframes blPick{ 0%{ box-shadow:0 0 0 0 rgba(112,145,101,.55); } 100%{ box-shadow:0 0 0 14px rgba(112,145,101,0); } }
+#browseSection .bl-picked{ animation:blPick .5s ease-out both; }
+/* 字母导航：一行横滑，不换行 */
+#browseSection .bl-navwrap{ overflow:hidden; }
+#browseSection .bl-lnav{
+  display:flex; flex-wrap:nowrap; gap:5px; padding:2px 0 10px;
+  overflow-x:auto; overflow-y:hidden; -webkit-overflow-scrolling:touch;
+  scrollbar-width:none; scroll-behavior:smooth;
+}
+#browseSection .bl-lnav::-webkit-scrollbar{ display:none; }
+#browseSection .bl-ln{ flex:0 0 22px; }
 
 /* ==== V312：单日课表（列表视图）压缩 ====
    原来每张卡 150px+、一屏只放得下 3.5 张，右侧磁贴还压住卡片右缘和「N 门」角标。
@@ -1419,6 +1479,7 @@ window.__JSLOG = [];
   <div id="browseOverlay" class="overlay" onclick="closeBrowse()" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.5); z-index:200;"></div>
   <!-- 底部弹出弹窗 -->
   <section id="browseSection" class="hidden sheet bl-sheet">
+    <div class="bl-grab" id="blGrab" aria-label="拖动调整高度"><span></span></div>
     <div class="bl-top">
       <span class="mono bl-tt" id="browseTitle">列表</span>
       <span class="bl-cnt" id="browseCount"></span>
@@ -1467,7 +1528,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V317</span>
+    <span class="settings-version" id="appVNum">V318</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1540,7 +1601,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.35 · V317</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.36 · V318</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

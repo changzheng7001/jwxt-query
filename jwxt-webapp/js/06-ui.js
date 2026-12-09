@@ -76,6 +76,7 @@ async function openBrowse(type, forceRefresh) {
   document.getElementById('browseSection').classList.remove('hidden');
   document.getElementById('browseOverlay').style.display = 'block';
   document.getElementById('browseTitle').textContent = {teacher:'全校教师', class:'全校班级', classroom:'全校教室', course:'全校课程'}[type];
+  try { ensureSheetResize(); } catch (e) {}
 
   // 先读缓存（仅当缓存里确有内容才直接用，空/失败缓存不拦截刷新）
   const browseCacheKey = 'browse_'+type+'_'+selectedSemester();
@@ -205,7 +206,9 @@ function splitRoomName(r) {
   return { main: m[1], sub: (m[2] || '').trim() };
 }
 function blChip(text, onclick) {
-  return '<div class="bl-chip" onclick="' + onclick + '">' + esc(text) + '</div>';
+  /* 补一个 event：pickValue 要靠它拿到被点的元素做点击反馈 */
+  var fn = String(onclick).replace(/pickValue\((.*)\)$/, "pickValue($1, event)");
+  return '<div class="bl-chip" onclick="' + fn + '">' + esc(text) + '</div>';
 }
 
 function renderBrowse() {
@@ -245,7 +248,7 @@ function renderBrowse() {
     ALPHABET.forEach(function (l) {
       if (!groups[l]) return;
       const item = function (t) {
-        return '<div class="bl-tcell" onclick="pickValue(\'' + esc(t) + '\')">' + esc(t) + '</div>';
+        return '<div class="bl-tcell" onclick="pickValue(\'' + esc(t) + '\', event)">' + esc(t) + '</div>';
       };
       let h = '<div class="bl-grp">' + blHead(l, groups[l].length + ' 人', true, 'group_' + l) +
         '<div class="bl-gb open"><div class="bl-tgrid" id="grid_' + l + '">';
@@ -282,8 +285,8 @@ function renderBrowse() {
         cur.push(c);
       });
       if (cur.length) blocks.push(cur);
-      let h = '<div class="bl-grp">' + blHead(g === '其他' ? '其他' : g + '级', list.length + ' 个', gi === 0);
-      h += '<div class="bl-gb' + (gi === 0 ? ' open' : '') + '">';
+      let h = '<div class="bl-grp">' + blHead(g === '其他' ? '其他' : g + '级', list.length + ' 个', true);
+      h += '<div class="bl-gb open">';
       blocks.forEach(function (blk) {
         h += '<div class="bl-block"><div class="bl-chips">' +
           blk.map(function (c) { return blChip(c.name, "pickValue('" + esc(c.name) + "')"); }).join('') +
@@ -322,7 +325,7 @@ function renderBrowse() {
       h += '<div class="bl-gb open"><div class="bl-rgrid">';
       buildings[b].forEach(function (r) {
         const sp = splitRoomName(r);
-        h += '<div class="bl-rcell" onclick="pickValue(\'' + esc(r) + '\')">' +
+        h += '<div class="bl-rcell" onclick="pickValue(\'' + esc(r) + '\', event)">' +
           '<span class="bl-rm">' + esc(sp.main) + '</span>' +
           (sp.sub ? '<span class="bl-rs">' + esc(sp.sub) + '</span>' : '') + '</div>';
       });
@@ -356,9 +359,67 @@ function filterBrowse() {
   renderBrowse();
 }
 
-function pickValue(v) {
+function pickValue(v, ev) {
   document.getElementById('queryName').value = v;
-  goBack();
+  var src = (ev && ev.currentTarget) ||
+            (window.event && window.event.target && window.event.target.closest &&
+             window.event.target.closest('.bl-chip,.bl-tcell,.bl-rcell'));
+  if (!src) { goBack(); return; }
+  /* 先让用户看到「点到了」：高亮一圈 + 轻震，再收起，否则面板一关什么都看不见 */
+  src.classList.add('bl-picked');
+  try { if (window.Android && Android.vibrate) Android.vibrate(18); } catch (e) {}
+  setTimeout(goBack, 210);
+}
+
+/* ============ 列表面板：顶部小白条拖动调高度 ============
+   高度记在 localStorage，下次打开沿用；范围 200px ~ 92vh。
+   拖动时关掉过渡、直接写 height，抬手再把过渡还回去。 */
+var SHEET_H_KEY = 'jwxt_sheet_h';
+function ensureSheetResize() {
+  var sec = document.getElementById('browseSection');
+  var grab = document.getElementById('blGrab');
+  if (!sec || !grab || grab._inited) return;
+  grab._inited = true;
+  try {
+    var saved = parseInt(localStorage.getItem(SHEET_H_KEY), 10);
+    if (saved > 160) sec.style.height = Math.min(saved, window.innerHeight * .92) + 'px';
+  } catch (e) {}
+  var sy = 0, sh = 0, dragging = false;
+  function down(e) {
+    var p = e.touches ? e.touches[0] : e;
+    sy = p.clientY; sh = sec.getBoundingClientRect().height;
+    dragging = true;
+    sec.style.transition = 'none';
+    grab.style.cursor = 'grabbing';
+    if (e.cancelable) e.preventDefault();
+  }
+  function move(e) {
+    if (!dragging) return;
+    var p = e.touches ? e.touches[0] : e;
+    var h = sh + (sy - p.clientY);           // 往上拖变高
+    var max = window.innerHeight * .92, min = 180;
+    h = Math.max(min, Math.min(max, h));
+    sec.style.height = h + 'px';
+    if (e.cancelable) e.preventDefault();
+  }
+  function up() {
+    if (!dragging) return;
+    dragging = false;
+    grab.style.cursor = 'grab';
+    sec.style.transition = '';
+    try { localStorage.setItem(SHEET_H_KEY, String(Math.round(sec.getBoundingClientRect().height))); } catch (e) {}
+    try { if (window.Android && Android.vibrate) Android.vibrate(12); } catch (e) {}
+  }
+  grab.addEventListener('touchstart', down, { passive: false });
+  grab.addEventListener('touchmove', move, { passive: false });
+  grab.addEventListener('touchend', up);
+  grab.addEventListener('touchcancel', up);
+  grab.addEventListener('mousedown', function (e) {
+    down(e);
+    function mv(ev) { move(ev); }
+    function uu() { up(); document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', uu); }
+    document.addEventListener('mousemove', mv); document.addEventListener('mouseup', uu);
+  });
 }
 function scrollToGroup(l) {
   flushBrowsePaint();

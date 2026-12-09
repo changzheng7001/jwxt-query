@@ -381,6 +381,15 @@ function showEmptyDetail(building, dayIdx, slotIdx) {
    以前 throw 会停在中途——body 已经带上 in-result/schedule-result，
    #resultContent 还是空的，屏幕就变成一整片米色 + 右边缘磁贴，没有任何自救路径。 */
 function renderResult(type, data) {
+  /* 单日列表视图：把周视图残留的幽灵层（#weekGhost）清空。
+     之前从周表横滑到单日列表后，ghost 里还留着上一周的整块表格并且是 display:block，
+     滑动时会在左右两侧露出一小条旧内容，看起来像「有个框把格子截断了」。 */
+  try {
+    if (typeof S !== 'undefined' && S.scheduleForm === 'list') {
+      var _g = document.getElementById('weekGhost');
+      if (_g) { _g.style.display = 'none'; _g.innerHTML = ''; _g.style.transform = ''; }
+    }
+  } catch (_) {}
   try { return renderResultImpl(type, data); }
   catch (e) {
     try { console.error('[render] failed', e); } catch (_) {}
@@ -744,6 +753,11 @@ function initWeekSwipe() {
     if (axis !== 'h') return;
     if (S.scheduleForm === 'list') { // 单列：跟手位移
       moved = true;
+      /* 周视图滑过之后 ghost 里还留着上一周的整块课表，切到单日列表再滑，
+         它会在左右两侧露出一小截，看起来像「有个框把格子截断了」——这里先清干净 */
+      if (ghost.style.display !== 'none' || ghost.innerHTML) {
+        ghost.style.display = 'none'; ghost.innerHTML = ''; ghost.style.transform = '';
+      }
       el.style.transition = 'none';
       el.style.transform = 'translateX('+dx*0.55+'px)';
       if (e.cancelable) e.preventDefault();
@@ -916,7 +930,14 @@ function pickSemester(v) {
       scheduleTip('已切换到 ' + semesterLabel(v));
       runQuery(true);
     } else {
+      /* 未登录也要跟着换学期：以前这里只弹一句提示，结果屏幕上还挂着上一个学期的表，
+         看起来像「切了学期没反应」。现在照常重跑一次 —— 有该学期缓存就画缓存，
+         没有就画空壳。日志提示保留，让用户知道当前是离线状态。 */
       scheduleTip('已切换到 ' + semesterLabel(v) + '，登录后可查询');
+      try {
+        var _rc = document.getElementById('resultContent');
+        if (_rc && _rc.children.length) setTimeout(function () { runQuery(false); }, 0);
+      } catch (e) {}
     }
   });
 }

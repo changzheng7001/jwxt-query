@@ -139,17 +139,12 @@ function layoutOpenFloats(force) {
     allPanels.map(function(el){return el.id+(el.classList.contains('panel-off')?'x':'');}).join('|')].join('#');
   if(!openIds&&sig===_floatLayoutSig)return;
   _floatLayoutSig=sig;
-  /* 有面板展开时，它后面的磁贴先隐藏，把可用高度让给展开的面板；
-     收起后自动恢复，避免展开面板的内容被底部硬裁 */
-  var lastOpen=-1;
-  allPanels.forEach(function(el,i){if(el.classList.contains('open'))lastOpen=i;});
-  allPanels.forEach(function(el,i){
-    /* 必须用 inline !important：设置页有 `body.show-settings .query-tile{display:block!important}`，
-       普通 inline display:none 顶不过它，于是设置页里展开面板后面的磁贴不让位、直接叠在一起。 */
-    if(lastOpen>=0&&i>lastOpen){ el.style.setProperty('display','none','important'); el._hiddenByOpen=true; }
-    else if(el._hiddenByOpen){ el.style.removeProperty('display'); el._hiddenByOpen=false; }
-  });
-  var panels=allPanels.filter(function(el){return !el._hiddenByOpen&&el.style.display!=='none'&&!el.classList.contains('panel-off');});
+  /* V320：展开面板不再把后面的磁贴 display:none 凭空抹掉。
+     之前最后一个展开面板之后的所有磁贴直接消失，观感是「点一下下面的东西全没了」。
+     现在它们保持显示，只是被展开面板推下去（top 变大），收起时再滑回原位。
+     配合 CSS 里 .panel-floating 的 height/top 过渡就是一段连续位移。 */
+  allPanels.forEach(function(el){ if(el._hiddenByOpen){ el.style.removeProperty('display'); el._hiddenByOpen=false; } });
+  var panels=allPanels.filter(function(el){return el.style.display!=='none'&&!el.classList.contains('panel-off');});
   if(!panels.length)return;
   var header=document.getElementById('mainTopbar'),top=Math.max(8,header?header.getBoundingClientRect().bottom+8:88)+36,bottom=window.innerHeight-10;
   var nav=document.getElementById('bottomNav');if(nav&&getComputedStyle(nav).display!=='none'){var rect=nav.getBoundingClientRect();if(rect.height&&rect.top>top)bottom=Math.min(bottom,rect.top-8);}
@@ -158,15 +153,36 @@ function layoutOpenFloats(force) {
   /* 先统一清尺寸（写），再统一量内容（读），避免逐个面板 写→读→写 触发多次强制重排 */
   panels.forEach(function(el){el.style.height='';el.style.maxHeight='';});
   var desired=panels.map(function(el){var card=el.querySelector('.card');return el.classList.contains('open')?Math.max(68,(card?card.scrollHeight:100)+2):68;});
-  /* 收起的磁贴固定占 68px，剩余高度全给展开的面板，避免展开面板被平均切矮后内容被裁 */
-  var TILE=68,openIdx=[],tileCount=0;
-  panels.forEach(function(el,i){if(el.classList.contains('open'))openIdx.push(i);else tileCount++;});
-  var heights=desired.map(function(){return TILE;});
-  if(openIdx.length){
-    var rest=Math.max(0,available-TILE*tileCount);
-    if(!tileCount)rest=Math.max(rest,available);
-    var share=rest/openIdx.length;
-    openIdx.forEach(function(i){heights[i]=Math.min(Math.max(desired[i],TILE),share);});
+  /* V320：按顺序往下排。展开的面板用自然高度，放不下时自己封顶（并且至少给下一个磁贴
+     留 26px 露头，暗示下面还有东西）；收起的磁贴固定 68px。
+     这样展开时后面的磁贴是被「推下去」，收起时再「滑上来」，不再是瞬间消失/出现。 */
+  var TILE=68;
+  var openIdx=[];
+  panels.forEach(function(el,i){ if(el.classList.contains('open')) openIdx.push(i); });
+  var heights=desired.map(function(d,i){ return panels[i].classList.contains('open')?Math.max(TILE,d):TILE; });
+  if(openIdx.length===1){
+    /* 单开（实际使用中就是这个情况）：展开面板吃掉自然高度，把后面的磁贴整体推下去。
+       高度上限是「到底边再留 26px」，保证下一个磁贴露出一点头，看得出下面还有东西。 */
+    var cursor2=top;
+    for(var _i=0;_i<panels.length;_i++){
+      if(panels[_i].classList.contains('open')){
+        heights[_i]=Math.min(heights[_i],Math.max(TILE,bottom-cursor2-26));
+      }
+      cursor2+=heights[_i]+gap;
+    }
+  } else if(openIdx.length>1){
+    /* 多个面板同时展开（只可能是代码里主动开的）：退回平均分配，保证都在屏内不互相压死 */
+    var tileCount2=panels.length-openIdx.length;
+    var rest2=Math.max(0,available-TILE*tileCount2);
+    var share2=rest2/openIdx.length;
+    openIdx.forEach(function(i){heights[i]=Math.min(Math.max(desired[i],TILE),Math.max(TILE,share2));});
+    var cursor3=top;
+    for(var _j=0;_j<panels.length;_j++){
+      if(panels[_j].classList.contains('open')){
+        heights[_j]=Math.min(heights[_j],Math.max(40,bottom-cursor3));
+      }
+      cursor3+=heights[_j]+gap;
+    }
   } else {
     heights=allocatePanelHeights(desired,available);
   }

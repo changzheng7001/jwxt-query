@@ -383,15 +383,6 @@ function showEmptyDetail(building, dayIdx, slotIdx) {
    以前 throw 会停在中途——body 已经带上 in-result/schedule-result，
    #resultContent 还是空的，屏幕就变成一整片米色 + 右边缘磁贴，没有任何自救路径。 */
 function renderResult(type, data) {
-  /* 单日列表视图：把周视图残留的幽灵层（#weekGhost）清空。
-     之前从周表横滑到单日列表后，ghost 里还留着上一周的整块表格并且是 display:block，
-     滑动时会在左右两侧露出一小条旧内容，看起来像「有个框把格子截断了」。 */
-  try {
-    if (typeof S !== 'undefined' && S.scheduleForm === 'list') {
-      var _g = document.getElementById('weekGhost');
-      if (_g) { _g.style.display = 'none'; _g.innerHTML = ''; _g.style.transform = ''; }
-    }
-  } catch (_) {}
   try { return renderResultImpl(type, data); }
   catch (e) {
     try { console.error('[render] failed', e); } catch (_) {}
@@ -739,11 +730,7 @@ function initWeekSwipe() {
   ghost.style.cssText = 'position:absolute;inset:0;display:none;pointer-events:none;overflow:hidden;z-index:2';
   el.parentElement.style.position = 'relative'; el.parentElement.appendChild(ghost);
   let sx = 0, sy = 0, dx = 0, axis = null, active = false, adjacent = null, moved = false;
-  function cls(op) { try { var c = document.body && document.body.classList; if (c && c[op]) c[op]('swiping-x'); } catch (e) {} }
-  function reset() { el.style.transform = ''; ghost.style.display = 'none'; ghost.innerHTML = ''; active = false; axis = null; adjacent = null; cls('remove'); }
-  /* 横向滑动期间给 body 打标记：边缘磁贴列淡下去，课程格子不被小条截断 */
-  function swipeOn() { cls('add'); }
-  function swipeOff(delay) { setTimeout(function () { cls('remove'); }, delay || 0); }
+  function reset() { el.style.transform = ''; ghost.style.display = 'none'; ghost.innerHTML = ''; active = false; axis = null; adjacent = null; }
   function start(x, y) {
     if (!document.body.classList.contains('schedule-result')) return;
     /* 未登录的空壳课表也接手势：切周只是重画空表，不会发请求 */
@@ -757,14 +744,8 @@ function initWeekSwipe() {
     if (!axis && Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
     if (!axis) axis = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
     if (axis !== 'h') return;
-    swipeOn();
     if (S.scheduleForm === 'list') { // 单列：跟手位移
       moved = true;
-      /* 周视图滑过之后 ghost 里还留着上一周的整块课表，切到单日列表再滑，
-         它会在左右两侧露出一小截，看起来像「有个框把格子截断了」——这里先清干净 */
-      if (ghost.style.display !== 'none' || ghost.innerHTML) {
-        ghost.style.display = 'none'; ghost.innerHTML = ''; ghost.style.transform = '';
-      }
       el.style.transition = 'none';
       el.style.transform = 'translateX('+dx*0.55+'px)';
       if (e.cancelable) e.preventDefault();
@@ -787,7 +768,7 @@ function initWeekSwipe() {
     if (S.scheduleForm === 'list') { // 单列：左右切天
       const width2 = el.clientWidth || window.innerWidth;
       const sw = axis === 'h' && Math.abs(dx) > width2 * .18;
-      if (!sw) { el.style.transition='transform .22s cubic-bezier(.22,.61,.36,1)'; el.style.transform=''; active=false; axis=null; swipeOff(240); setTimeout(function(){el.style.transition='';},240); return; }
+      if (!sw) { el.style.transition='transform .22s cubic-bezier(.22,.61,.36,1)'; el.style.transform=''; active=false; axis=null; setTimeout(function(){el.style.transition='';},240); return; }
       const dir = dx < 0 ? 1 : -1;   // 左滑=下一天，右滑=前一天
       el.style.transition = 'transform .24s cubic-bezier(.22,.61,.36,1)';
       el.style.transform = 'translateX(' + (-dir * width2) + 'px)';
@@ -795,7 +776,6 @@ function initWeekSwipe() {
       setTimeout(function(){
         el.style.transition='none'; el.style.transform='';
         setListDay(listDay() + dir);
-        swipeOff(0);
         requestAnimationFrame(function(){ el.style.transition=''; });
       }, 250);
       return;
@@ -813,7 +793,7 @@ function initWeekSwipe() {
         const g = ghost;
         setTimeout(function(){ g.style.display='none'; g.innerHTML=''; g.style.transition=''; g.style.transform=''; }, 230);
       } else { reset(); }
-      active = false; axis = null; adjacent = null; swipeOff(240);
+      active = false; axis = null; adjacent = null;
       return;
     }
     // 达阈值：整屏顺滑滑过去，动画结束后再换数据
@@ -827,7 +807,6 @@ function initWeekSwipe() {
       el.style.transition = 'none'; el.style.transform = '';
       ghost.style.display = 'none'; ghost.innerHTML = ''; ghost.style.transition = ''; ghost.style.transform = '';
       switchScheduleWeek(w);
-      swipeOff(0);
       requestAnimationFrame(function(){ el.style.transition = ''; });
     }, 250);
   }

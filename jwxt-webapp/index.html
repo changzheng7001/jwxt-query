@@ -1092,7 +1092,21 @@ html[data-theme="dark"] body #todaySection.panel-floating.open[class] .today-cou
    面板挂着的 width .3s 过渡在部分 WebView 上会先按旧规则（app.css 的 272px）插值，
    动画结束才跳到 258px。宽度过渡整个关掉，展开/收起直接到位，不再有中间态。
    高度和位置由 01-foundation.js 直接写、不走过渡，所以收起也不会出现“宽矮块”。 */
-html[data-theme] body .panel-floating[class]{ transition:box-shadow .25s ease !important; }
+/* V320：展开/收起做连续动画。宽度仍然不做过渡（V313 真机「先偏宽再闪一下」的根因是
+   两条宽度规则在过渡期间插值不一致），宽度直接到位，靠高度+位移+内容淡入抵消突变感。 */
+html[data-theme] body .panel-floating[class]{
+  transition:box-shadow .25s ease, height .26s cubic-bezier(.22,.61,.36,1),
+             max-height .26s cubic-bezier(.22,.61,.36,1), top .26s cubic-bezier(.22,.61,.36,1) !important;
+  will-change:height, top;
+}
+/* 展开时内容淡入、收起时淡出，避免宽度一步到位时内容「跳出来」 */
+@keyframes fxPanelIn{ from{ opacity:0; transform:translateX(10px); } to{ opacity:1; transform:none; } }
+html[data-theme] body .panel-floating.open[class] > .card{ animation:fxPanelIn .24s cubic-bezier(.22,.61,.36,1) both; }
+html[data-theme] body .panel-floating.open.edge-l[class] > .card{ animation-name:fxPanelInL; }
+@keyframes fxPanelInL{ from{ opacity:0; transform:translateX(-10px); } to{ opacity:1; transform:none; } }
+/* 收起时磁贴本身那一下轻压，给「收回去了」的反馈 */
+html[data-theme] body .panel-floating[class] > .fd-tab{ transition:transform .16s ease, background .16s ease; }
+html[data-theme] body .panel-floating[class] > .fd-tab:active{ transform:scale(.94); }
 
 /* 设备不支持 backdrop-filter 时，18% 白会把底图直接透出来、字压不住：给一档更实的底 */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
@@ -1252,24 +1266,6 @@ html[data-theme="dark"] body #browseSection .bl-ln.on:active{ background:rgba(25
 #browseSection .bl-ln{ flex:0 0 22px; }
 
 
-/* ==== V319：滑动时不让任何东西把课程格子截断 ==== */
-/* 1) 周视图横滑的幽灵层（下一周预览）自带 .demo-pane::before 那条 26px 时间轴遮罩，
-      滑动时它横在屏幕中间，看上去就是「一条竖框把格子截断了」。
-      预览期间关掉它，格子一直画到幽灵层边缘才消失。 */
-#weekGhost .demo-pane::before{ display:none !important; }
-/* 2) 滑动过程中把右/左边缘磁贴列淡下去：它们是浮在内容上面的小条，
-      卡片滑到下面时像被一条框截断。松手后恢复。 */
-body.swiping-x .fd-tab,
-body.swiping-x .panel-floating:not(.open) > .fd-tab{
-  opacity:.06 !important; transition:opacity .12s ease !important;
-}
-body.swiping-x #siteSection > .fd-tab,
-body.swiping-x #settingsTile > .fd-tab{ opacity:.06 !important; }
-/* 3) 今日课表浮窗里的横向滚动：把裁剪边界推到面板外沿，
-      胶囊滑到面板边缘才消失，而不是在面板内沿被「框」截断。 */
-#todaySection .today-course-scroll{ margin:0 -8px; padding:2px 8px 6px; }
-
-
 /* ==== V319：动效与点击反馈（全局）==== */
 .fx-ripple{
   position:absolute; border-radius:50%; pointer-events:none; z-index:0;
@@ -1319,21 +1315,45 @@ html[data-theme="dark"] body #browseSection .bl-body.fx-bottom::after{
   background:linear-gradient(0deg, rgba(20,24,20,.5), rgba(20,24,20,0));
 }
 
-/* 字母导航：当前分组高亮 */
-#browseSection .bl-ln.cur{ opacity:1; background:rgba(112,145,101,.30); font-weight:680; }
-html[data-theme="dark"] body #browseSection .bl-ln.cur{ background:rgba(255,255,255,.26); }
+/* 字母导航：当前分组 —— 原来只是淡绿底，和空字母几乎分不出来。
+   改成实心深绿底 + 米白字 + 外扩光圈，空字母同时压得更淡，对比一眼可辨。 */
+#browseSection .bl-lnav .bl-ln{ transition:background .18s ease, color .18s ease, opacity .18s ease, transform .18s ease, box-shadow .18s ease; }
+#browseSection .bl-ln{ background:rgba(255,255,255,.32); color:#5b554c; opacity:.42; }
+#browseSection .bl-ln.on{ background:rgba(255,255,255,.74); color:#2b2721; opacity:.9; }
+#browseSection .bl-ln.cur{
+  opacity:1 !important;
+  background:#4f6b46 !important;
+  color:#fbf7ec !important;
+  font-weight:700;
+  transform:scale(1.14);
+  box-shadow:0 2px 8px rgba(52,74,45,.34), 0 0 0 3px rgba(112,145,101,.20);
+}
+html[data-theme="dark"] body #browseSection .bl-ln{ background:rgba(255,255,255,.10); color:#cfc8ba; opacity:.44; }
+html[data-theme="dark"] body #browseSection .bl-ln.on{ background:rgba(255,255,255,.20); color:#efe9db; opacity:.9; }
+html[data-theme="dark"] body #browseSection .bl-ln.cur{
+  background:#8fae7d !important; color:#1c231c !important;
+  box-shadow:0 2px 8px rgba(0,0,0,.42), 0 0 0 3px rgba(143,174,125,.24);
+}
 
 /* 全局按压反馈：所有可点的东西按下都有反应 */
 button, .btn-chip, .set-btn, .fd-tab, .type-item, .seg > *, .demo-week, .demo-sem,
 .es-btn, .tb-icon-btn, .js-refresh, .today-course-chip, .today-list-course, .demo-course, .bl-btn{
   transition:transform .13s cubic-bezier(.22,.61,.36,1), filter .16s ease, box-shadow .16s ease;
 }
+/* V320：按压反馈原来只有 .955 缩放 + 3% 变暗，真机上几乎看不出来。
+   现在加深到 .90、变暗 8%，并叠一层内阴影，按下去有明确的「陷进去」感。 */
 button:active, .btn-chip:active, .set-btn:active, .fd-tab:active, .type-item:active,
 .seg > *:active, .demo-week:active, .demo-sem:active, .es-btn:active, .tb-icon-btn:active,
-.js-refresh:active, .today-course-chip:active, .today-list-course:active, .bl-btn:active{
-  transform:scale(.955); filter:brightness(.96);
+.js-refresh:active, .today-course-chip:active, .today-list-course:active, .bl-btn:active,
+#browseSection .bl-chip:active, #browseSection .bl-tcell:active, #browseSection .bl-rcell:active{
+  transform:scale(.90) !important;
+  filter:brightness(.86) saturate(1.04) !important;
+  box-shadow:inset 0 2px 7px rgba(0,0,0,.20) !important;
+  transition:transform .09s ease, filter .09s ease, box-shadow .09s ease !important;
 }
-.demo-course:active{ transform:scale(.975); }
+.demo-course:active{ transform:scale(.95) !important; }
+/* 涟漪也加浓一点 */
+.fx-ripple{ background:rgba(84,120,74,.42); }
 
 /* 开关：加一点回弹 */
 .switch{ transition:background .25s ease, transform .16s ease; }
@@ -1650,7 +1670,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V319</span>
+    <span class="settings-version" id="appVNum">V320</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1723,7 +1743,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.37 · V319</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.38 · V320</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

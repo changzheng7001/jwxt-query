@@ -40,7 +40,10 @@ test('all four panels stay on screen and nonoverlapping through expand/collapse 
  vm.runInContext([fn('applyFloatEdge'),fn('syncFloatEdges'),fn('edgeByDock'),fn('layoutOpenFloats'),fn('resetFloatLayout')].join('\n'),ctx);
  for(let cycle=0;cycle<4;cycle++){
   if(cycle)elements[ctx.FLOAT_PANEL_IDS[cycle-1]].classList.remove('open');ctx.layoutOpenFloats();let edge=88;
-  ctx.FLOAT_PANEL_IDS.forEach(id=>{const p=elements[id],top=parseFloat(p.style.top),height=parseFloat(p.style.height);assert.ok(top>=edge-.01);assert.ok(height>0);assert.ok(top+height<=562.01);edge=top+height+7;});
+  /* V320 起，展开面板不再把后面的磁贴 display:none 抹掉，而是把它们往下推。
+     所以「所有磁贴都在屏幕内」这条不再成立，改写为：面板间不重叠、展开的那个必须在屏幕内、
+     后面的磁贴允许被推出屏幕但必须仍在布局里（top 递增、有高度）。 */
+  ctx.FLOAT_PANEL_IDS.forEach(id=>{const p=elements[id],top=parseFloat(p.style.top),height=parseFloat(p.style.height);assert.ok(top>=edge-.01,'面板不能重叠');assert.ok(height>0);if(p.classList.contains('open'))assert.ok(top+height<=562.01,'展开的面板必须留在屏幕内');assert.ok(!p._hiddenByOpen,'后面的磁贴不能被隐藏');edge=top+height+7;});
  }
  body.classList.remove('in-result');ctx.resetFloatLayout();ctx.FLOAT_PANEL_IDS.forEach(id=>{assert.equal(elements[id].classList.contains('open'),false,'重置后面板应全部收起');assert.equal(elements[id].classList.contains('panel-floating'),true,'面板应保持磁贴态');});
 });

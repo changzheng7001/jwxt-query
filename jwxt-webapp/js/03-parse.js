@@ -165,9 +165,28 @@ function teacherTitle(v) {
   var m = t.match(/(副教授|讲师|教授|助教|高级实验师|实验师|研究员|高级工程师|工程师)$/);
   return m ? m[1] : '';
 }
+/* 详情页/列表显示的教师名：有分段授课（teacherPlan）时按当前查看的周次挑出
+   真正那一周、那一间教室的老师；只有同时段合上的才并列多位。绝不跨时段合并。 */
+function detailTeacherName(c, week) {
+  if (!c) return '';
+  var w = week || (typeof scheduleWeek === 'function' ? scheduleWeek() : 0);
+  if (c.teacherPlan && c.teacherPlan.length && w && typeof weekInRange === 'function') {
+    var hit = c.teacherPlan.filter(function (pl) { return weekInRange('第' + (pl.weeks || '') + '周', w); });
+    if (hit.length) {
+      var rk = (typeof roomKey === 'function') ? roomKey(c.classroom) : '';
+      var same = rk ? hit.filter(function (pl) { return roomKey(pl.room) === rk; }) : [];
+      var use = same.length ? same : hit, names = [];
+      use.forEach(function (pl) {
+        String(pl.teacher || '').split(/[、,，;；\/\s]+/).forEach(function (x) { x = x.trim(); if (x && names.indexOf(x) < 0) names.push(x); });
+      });
+      if (names.length) return names.join('、');
+    }
+  }
+  return (c.teacherAll || c.teacher || '');
+}
 /* 教师名+职称展示文本：有职称缀在后面（李娜·副教授），没有就只返回名字 */
 function teacherWithTitle(c) {
-  var name = (c && (c.teacherAll || c.teacher)) || '';
+  var name = (typeof detailTeacherName === 'function') ? detailTeacherName(c) : ((c && (c.teacherAll || c.teacher)) || '');
   var title = c && c.teacherTitle;
   if (title && name && name.indexOf(title) < 0) return name + '·' + title;
   return name;
@@ -564,23 +583,34 @@ function mergeSameCourse(list, type) {
     var k = c.weekday + '|' + (c.period || c.periodLabel || '') + '|' + c.name
           + (splitByClass ? '|' + (c.classes || '') + '|' + (c.classroom || '') : '');
     var e = map[k];
-    if (!e) { map[k] = c; out.push(c); return; }
-    e.teacherAll = unionTeachers(e.teacherAll, c.teacher);
+    if (!e) {
+      map[k] = c; out.push(c);
+      /* 记录每个原始分段（周次/教师/教室/班级），供「分段授课」与按周取教师用 */
+      c._segs = [{ week: c.week || '', teacher: c.teacher || '', room: c.classroom || '', classes: c.classes || '' }];
+      return;
+    }
+    e._segs.push({ week: c.week || '', teacher: c.teacher || '', room: c.classroom || '', classes: c.classes || '' });
+    /* 多位教师共同授课的判定必须苛刻：周次、教室、班级完全相同才算合上，
+       才把教师并进 teacherAll。不同周 / 不同教室的同名课是分段或并存，绝不能合并教师。 */
+    var sameTime = (e._segs[0].week === (c.week || ''))
+      && (e._segs[0].room === (c.classroom || ''))
+      && (e._segs[0].classes === (c.classes || ''));
+    if (sameTime) e.teacherAll = unionTeachers(e.teacherAll || e.teacher, c.teacher);
     if (c.classes) e.classes = e.classes ? joinUnique(e.classes, c.classes, '，') : c.classes;
     if (c.week && e.week !== c.week) e.week = e.week ? joinUnique(e.week, c.week, '，') : c.week;
     if (!e.classroom && c.classroom) e.classroom = c.classroom;
     else if (c.classroom && e.classroom && c.classroom !== e.classroom) e.classroom = joinUnique(e.classroom, c.classroom, '，');
   });
-  // 同一门课所有教师汇总到 teacherAll（只用于详情浮窗，格子仍显示当周教师）
-  var byName = {};
+  /* 分段授课：同一格同名课跨多个周次段时，整理成 teacherPlan（详情里逐段列出教师/教室）。
+     不再按课程名跨时段汇总教师——那会把别的时段、别的教室的老师错误并进详情页。 */
   out.forEach(function(c){
-    if (!c.name) return;
-    byName[c.name] = unionTeachers(byName[c.name] || '', c.teacher);
-    byName[c.name] = unionTeachers(byName[c.name], c.teacherAll);
-  });
-  out.forEach(function(c){
-    if (!c.name) return;
-    c.teacherAll = unionTeachers(c.teacherAll, byName[c.name]);
+    var segs = c._segs || []; delete c._segs;
+    if (segs.length > 1) {
+      var weeks = segs.map(function(s){ return s.week; }).filter(function(v,i,a){ return a.indexOf(v) === i; });
+      if (weeks.length > 1) {
+        c.teacherPlan = segs.map(function(s){ return { weeks: s.week, teacher: s.teacher, room: s.room }; });
+      }
+    }
   });
   return out;
 }

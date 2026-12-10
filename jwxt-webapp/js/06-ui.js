@@ -108,7 +108,7 @@ function ensureDetailResize() {
 /* 字段原始值：教师/班级可能不止一个，教室按官网名单原样保留（名单里就带括号说明） */
 function detailValues(k) {
   var c = S.detailCourse; if (!c) return [];
-  var raw = k === 'teacher' ? (c.teacherAll || c.teacher || '')
+  var raw = k === 'teacher' ? (typeof detailTeacherName === 'function' ? detailTeacherName(c) : (c.teacherAll || c.teacher || ''))
           : k === 'class' ? (c.classes || '')
           : k === 'course' ? (c.name || '')
           : k === 'classroom' ? (c.classroom || '') : '';
@@ -200,10 +200,55 @@ function bindDetailFields() {
     });
   }
 }
+/* ==== 底部弹出面板统一开合动效 ====
+   所有从底部弹出的面板（课程详情 / 全校列表 / 周次 / 学期 / 空教室详情）共用：
+   弹出时整块从屏幕下滑入，关闭时向下滑出再隐藏——不再是「啪一下没了」。 */
+var SHEET_ANIM_MS = 260;
+function sheetOpen(sec, overlay, display) {
+  if (!sec) return;
+  clearTimeout(sec._shTimer);
+  sec.classList.remove('hidden', 'sh-out');
+  sec.style.display = display || sec.dataset.sheetDisplay || 'flex';
+  void sec.offsetWidth;
+  sec.classList.add('sh-in');
+  if (overlay) { overlay.style.display = 'block'; overlay.classList.remove('ov-out'); void overlay.offsetWidth; overlay.classList.add('ov-in'); }
+  sec._shTimer = setTimeout(function () { sec.classList.remove('sh-in'); }, SHEET_ANIM_MS + 60);
+}
+function sheetClose(sec, overlay, after) {
+  if (!sec) { if (after) after(); return; }
+  if (sec.style.display === 'none' || sec.classList.contains('hidden')) { if (after) after(); return; }
+  clearTimeout(sec._shTimer);
+  sec.classList.remove('sh-in');
+  void sec.offsetWidth;
+  sec.classList.add('sh-out');
+  if (overlay) { overlay.classList.remove('ov-in'); overlay.classList.add('ov-out'); }
+  sec._shTimer = setTimeout(function () {
+    sec.classList.remove('sh-out'); sec.classList.add('hidden'); sec.style.display = 'none';
+    if (overlay) { overlay.classList.remove('ov-out'); overlay.style.display = 'none'; }
+    if (after) after();
+  }, SHEET_ANIM_MS);
+}
 function closeDetail() {
-  document.getElementById('detailOverlay').style.display = 'none';
-  document.getElementById('detailSection').classList.add('hidden');
-  document.getElementById('detailSection').style.display = 'none';
+  sheetClose(document.getElementById('detailSection'), document.getElementById('detailOverlay'));
+}
+/* 同一时段多门课：点格子先列出这一格的全部课程，点哪门看哪门，
+   不再只显示首门、把其余课程「漏」在面板外。 */
+function showCellCourses(weekday, s) {
+  var list = S.gridCourses || [], idxs = [];
+  list.forEach(function (c, i) { var sp = courseSpan(c); if (sp && Number(c.weekday) === weekday && sp.s === s) idxs.push(i); });
+  if (!idxs.length) return;
+  if (idxs.length === 1) { showCourseByIndex(idxs[0], 'grid'); return; }
+  var h = '<div class="cell-pick-h">这一时段有 ' + idxs.length + ' 门课 · 点一门查看详情</div>';
+  idxs.forEach(function (i) {
+    var c = list[i], sp = courseSpan(c), color = scheduleColor(c.name);
+    h += '<button type="button" class="cell-pick-i" onclick="showCourseByIndex(' + i + ',\'grid\')" style="--course-accent:' + color + '">'
+      + '<b>' + esc(c.name || '未命名课程') + '</b>'
+      + '<span>' + esc(teacherWithTitle(c) || '教师待确认') + (c.classroom ? ' · ' + esc(c.classroom) : '') + '</span>'
+      + '<em>第' + sp.s + '-' + sp.e + '节</em></button>';
+  });
+  document.getElementById('detailBody').innerHTML = h;
+  sheetOpen(document.getElementById('detailSection'), document.getElementById('detailOverlay'), 'flex');
+  try { ensureDetailResize(); } catch (e) {}
 }
 
 // ============ 浏览列表 ============
@@ -215,8 +260,7 @@ async function openPicker() {
 
 async function openBrowse(type, forceRefresh) {
   S.browseType = type;
-  document.getElementById('browseSection').classList.remove('hidden');
-  document.getElementById('browseOverlay').style.display = 'block';
+  sheetOpen(document.getElementById('browseSection'), document.getElementById('browseOverlay'), 'flex');
   document.getElementById('browseTitle').textContent = {teacher:'全校教师', class:'全校班级', classroom:'全校教室', course:'全校课程'}[type];
   try { ensureSheetResize(); } catch (e) {}
 
@@ -232,8 +276,9 @@ async function openBrowse(type, forceRefresh) {
   }
 
   if (!S.loggedIn) {
-    document.getElementById('browseSection').classList.add('hidden');
-    document.getElementById('browseOverlay').style.display = 'none';
+    var bs = document.getElementById('browseSection');
+    clearTimeout(bs._shTimer); bs.classList.remove('sh-in', 'sh-out'); bs.classList.add('hidden'); bs.style.display = 'none';
+    var bo = document.getElementById('browseOverlay'); bo.classList.remove('ov-in', 'ov-out'); bo.style.display = 'none';
     showLogin();
     scheduleTip('登录后即可查看全校列表');
     return;
@@ -725,8 +770,7 @@ function switchScheduleWeek(w) {
   return true;
 }
 function closeWeekPicker() {
-  document.getElementById('weekPicker').style.display = 'none';
-  document.getElementById('weekPickerMask').style.display = 'none';
+  sheetClose(document.getElementById('weekPicker'), document.getElementById('weekPickerMask'));
 }
 function scheduleTip(message) {
   let el = document.getElementById('scheduleToast');
@@ -858,7 +902,8 @@ function buildSchedulePane(data, w, preview, missing) {
     drawnCell[cellKey] = 1;
     const extra = (cellCount[cellKey] || 1) - 1;
     const color = scheduleColor(c.name);
-    h += '<button class="demo-course" '+(preview?'tabindex="-1"':'onclick="showCourseByIndex('+i+',\'grid\')"')+' aria-label="'+esc((c.name||'')+' 第'+sp.s+'-'+sp.e+'节'+(c.teacher?' '+c.teacher:''))+'" style="top:'+(sp.s-1)*78+'px;height:'+((sp.e-sp.s+1)*78-4)+'px;left:calc('+((c.weekday-1)*100/7)+'% + 1px);width:calc('+(100/7)+'% - 2px);background:'+scheduleFill(color)+';border-color:'+color+';color:'+color+'"><div class="cn">'+formatGridCourseName(c.name||'')+'</div>';
+    const click = extra > 0 ? 'showCellCourses(' + c.weekday + ',' + sp.s + ')' : 'showCourseByIndex(' + i + ',\'grid\')';
+    h += '<button class="demo-course" '+(preview?'tabindex="-1"':'onclick="'+click+'"')+' aria-label="'+esc((c.name||'')+' 第'+sp.s+'-'+sp.e+'节'+(c.teacher?' '+c.teacher:''))+'" style="top:'+(sp.s-1)*78+'px;height:'+((sp.e-sp.s+1)*78-4)+'px;left:calc('+((c.weekday-1)*100/7)+'% + 1px);width:calc('+(100/7)+'% - 2px);background:'+scheduleFill(color)+';border-color:'+color+';color:'+color+'"><div class="cn">'+formatGridCourseName(c.name||'')+'</div>';
     var ctName = gridTeacher(c);
     if (ctName) h += '<div class="ct">'+esc(ctName)+'</div>';
     if (c.classroom) h += '<div class="cs">@'+esc(c.classroom).replace(/([（(]\d+-\d+[）)])/g,'<span class="nw">$1</span>')+'</div>';

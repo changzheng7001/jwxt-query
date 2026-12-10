@@ -71,8 +71,9 @@ async function completeTruncatedTeachers(res, html, sem) {
     (res && res.courses || []).forEach(function (c) {
       var rec = cache[(sem || '') + '|' + c.name];
       if (!rec) return;
-      var allName = (typeof rec === 'string') ? rec : rec.all;
-      c.teacherAll = unionTeachers(c.teacherAll, unionTeachers(c.teacher, allName));
+      /* 不再把这门课「所有班级/所有时段」的教师并进 teacherAll——那会让详情页
+         把别的时段、别的教室的老师错误显示成共同授课。教师补全只走下面的分段 plan，
+         按当前周次+教室挑出真正同时段的那几位。 */
       if (rec.plan && rec.plan.length) {
         c.teacherPlan = rec.plan;
         var wk = (String(c.week || '').match(/\d+/) || [])[0];
@@ -596,8 +597,7 @@ function showView(v, pushHistory) {
   }
 }
 function closeBrowse() {
-  document.getElementById('browseSection').classList.add('hidden');
-  document.getElementById('browseOverlay').style.display = 'none';
+  sheetClose(document.getElementById('browseSection'), document.getElementById('browseOverlay'));
 }
 function goBack() {
   // 如果弹窗开着，先关弹窗

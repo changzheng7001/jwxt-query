@@ -437,6 +437,9 @@ function emptyPickBuilding(i) {
   var from = emptyBuildingIndex(data, S.emptyBuilding);
   if (from < 0 || from === i) return;
   var p = emptyParts(); if (!p || !p.cur || !p.ghost) return;
+  /* 取消可能还在排队的滑动弹回定时器，免得它中途清掉本次点按的换楼动画 */
+  var rc = document.getElementById('resultContent');
+  if (rc) clearTimeout(rc._ebBounceTimer);
   var dir = i > from ? 1 : -1;
   var bd = data.buildings[i];
   p.ghost.innerHTML = emptyGridHtml(bd, emptyWeekOf(data));
@@ -500,12 +503,23 @@ function showEmptyDetail(dayIdx, slotIdx) {
   });
   var modal = ensureEmptyModal();
   if (!modal) return;
+  clearTimeout(modal._ebCloseTimer);
+  modal.classList.remove('eb-closing');
+  var sh = modal.querySelector('.eb-sheet');
+  if (sh) { sh.style.transition = ''; sh.style.transform = ''; }
   modal.querySelector('.eb-sheet-body').innerHTML = body;
   modal.classList.add('on');
 }
 function closeEmptyDetail() {
   var m = document.getElementById('emptyModal');
-  if (m) m.classList.remove('on');
+  if (!m || !m.classList.contains('on') || m.classList.contains('eb-closing')) return;
+  m.classList.add('eb-closing');
+  clearTimeout(m._ebCloseTimer);
+  m._ebCloseTimer = setTimeout(function () {
+    m.classList.remove('on', 'eb-closing');
+    var sh = m.querySelector('.eb-sheet');
+    if (sh) { sh.style.transition = ''; sh.style.transform = ''; }
+  }, 240);
 }
 function ensureEmptyModal() {
   var m = document.getElementById('emptyModal');
@@ -515,8 +529,48 @@ function ensureEmptyModal() {
     m.onclick = function (e) { if (e.target === m) closeEmptyDetail(); };
     m.innerHTML = '<div class="eb-sheet"><span class="eb-grab"><i></i></span><div class="eb-sheet-body"></div></div>';
     document.body.appendChild(m);
+    bindEmptyGrab(m);
   }
   return m;
+}
+/* 抓手下拉关闭：跟手把整块浮层往下拖，松手超过阈值就滑出关闭，没到就弹回。 */
+function bindEmptyGrab(m) {
+  var sheet = m.querySelector('.eb-sheet'), grab = m.querySelector('.eb-grab');
+  if (!sheet || !grab || grab._ebBound) return;
+  grab._ebBound = true;
+  var sy = 0, dy = 0, dragging = false;
+  function down(e) {
+    if (e.touches && e.touches.length !== 1) return;
+    var p = e.touches ? e.touches[0] : e;
+    sy = p.clientY; dy = 0; dragging = true;
+    sheet.style.transition = 'none';
+    if (e.cancelable) e.preventDefault();
+  }
+  function move(e) {
+    if (!dragging) return;
+    var p = e.touches ? e.touches[0] : e;
+    dy = Math.max(0, p.clientY - sy);
+    sheet.style.transform = 'translateY(' + dy + 'px)';
+    if (e.cancelable) e.preventDefault();
+  }
+  function up() {
+    if (!dragging) return;
+    dragging = false;
+    if (dy > 90) { sheet.style.transform = ''; closeEmptyDetail(); return; }
+    sheet.style.transition = 'transform .22s cubic-bezier(.22,.61,.36,1)';
+    sheet.style.transform = '';
+    setTimeout(function () { sheet.style.transition = ''; }, 240);
+  }
+  grab.addEventListener('touchstart', down, { passive: false });
+  grab.addEventListener('touchmove', move, { passive: false });
+  grab.addEventListener('touchend', up);
+  grab.addEventListener('touchcancel', up);
+  grab.addEventListener('mousedown', function (e) {
+    down(e);
+    function mv(ev) { move(ev); }
+    function uu() { up(); document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', uu); }
+    document.addEventListener('mousemove', mv); document.addEventListener('mouseup', uu);
+  });
 }
 /* 一栋楼的矩阵：表头日期按「当前周 + 偏移」算，相邻周滑进来时日期也跟着对 */
 function emptyGridHtml(bd, week) {
@@ -1094,7 +1148,7 @@ function showWeekPicker() {
     h += '<button class="demo-week'+cls+'" onclick="pickWeek('+w+')" aria-pressed="'+(w === selected)+'">'+(w === now && w !== selected ? '本周' : w)+'</button>';
   }
   pop.innerHTML = h + '</div>';
-  pop.style.display = 'block'; document.getElementById('weekPickerMask').style.display = 'block';
+  sheetOpen(pop, document.getElementById('weekPickerMask'), 'block');
   document.getElementById('weekPickerMask').onclick = closeWeekPicker;
 }
 function pickWeek(w) {
@@ -1122,8 +1176,7 @@ function showEmptyWeekPicker() {
     h += '<button class="demo-week' + cls + '" onclick="pickWeek(' + w + ')">' + (w === now && w !== selected ? '本周' : w) + '</button>';
   }
   pop.innerHTML = h + '</div>';
-  pop.style.display = 'block';
-  document.getElementById('weekPickerMask').style.display = 'block';
+  sheetOpen(pop, document.getElementById('weekPickerMask'), 'block');
   document.getElementById('weekPickerMask').onclick = closeWeekPicker;
 }
 
@@ -1134,7 +1187,7 @@ function showSemesterPicker() {
   var sel = selectedSemester();
   pop.innerHTML = '<div class="demo-week-head"><strong>选择学期</strong><button class="demo-week-close" onclick="closeSemesterPicker()">关闭</button></div>'
     + '<div class="demo-sems" id="semList"><div style="grid-column:1/-1; text-align:center; padding:18px 0; color:#888; font-size:13px;">正在读取学期列表…</div></div>';
-  pop.style.display = 'block'; mask.style.display = 'block';
+  sheetOpen(pop, mask, 'block');
   mask.onclick = closeSemesterPicker;
   fetchSemesterList(function (list) {
     var box = document.getElementById('semList');
@@ -1150,10 +1203,7 @@ function showSemesterPicker() {
   });
 }
 function closeSemesterPicker() {
-  var pop = document.getElementById('semesterPicker');
-  var mask = document.getElementById('semesterPickerMask');
-  if (pop) pop.style.display = 'none';
-  if (mask) mask.style.display = 'none';
+  sheetClose(document.getElementById('semesterPicker'), document.getElementById('semesterPickerMask'));
 }
 function pickSemester(v) {
   if (!/^\d{4}-\d{4}-\d{1,2}$/.test(v)) return;
@@ -1384,9 +1434,7 @@ function showCourseByIndex(idx, scope) {
     h += '</div>';
   }
   document.getElementById('detailBody').innerHTML = h;
-  document.getElementById('detailOverlay').style.display = 'block';
-  document.getElementById('detailSection').classList.remove('hidden');
-  document.getElementById('detailSection').style.display = 'flex';
+  sheetOpen(document.getElementById('detailSection'), document.getElementById('detailOverlay'), 'flex');
   try { ensureDetailResize(); } catch (e) {}
   try { bindDetailFields(); } catch (e) {}
 }
@@ -1530,6 +1578,10 @@ function initEmptySwipe() {
   el.addEventListener('touchend', function () {
     if (!active) return;
     active = false;
+    /* 纯点按（没产生位移、axis 仍为 null）：直接交给 click，绝不弹回/清幽灵。
+       以前这里会排一个 240ms 的 dropGhost+park，正好把点教学楼按钮触发的
+       emptyPickBuilding 动画中途清掉，导致「滑动能切、点按钮切不出来」。 */
+    if (!axis) { adj = null; return; }
     var p = emptyParts();
     var kind = axis === 'h' ? 'b' : 'w';
     var commit = !!adj && (kind === 'b' ? Math.abs(dx) > gapX() * 0.18 : Math.abs(dy) > V_DIST);
@@ -1549,7 +1601,8 @@ function initEmptySwipe() {
         }
       }
       adj = null; axis = null;
-      setTimeout(function () { dropGhost(); park(); }, 240);
+      clearTimeout(el._ebBounceTimer);
+      el._ebBounceTimer = setTimeout(function () { dropGhost(); park(); }, 240);
       return;
     }
     var info = adj; adj = null; axis = null;

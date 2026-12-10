@@ -1724,14 +1724,14 @@ html[data-theme="dark"] body .panel-floating.dock-left.is-dragging:not(.open){
 /* 选中块单独一层，在教学楼按钮之间滑动；宽度不固定，跟着按钮宽走 */
 .eb-ind{
   position:absolute; left:0; top:4px; height:32px; z-index:0; pointer-events:none;
-  border-radius:16px; background:var(--accent);
+  border-radius:10px; background:var(--accent);
   box-shadow:0 4px 12px rgba(20,30,20,.22);
   transition:transform .26s cubic-bezier(.22,.61,.36,1), width .26s cubic-bezier(.22,.61,.36,1);
   will-change:transform, width;
 }
 .eb-bbtn{
   position:relative; z-index:1; flex-shrink:0; height:32px; padding:0 14px;
-  border-radius:16px; border:1px solid var(--border); background:transparent;
+  border-radius:10px; border:1px solid var(--border); background:transparent;
   color:var(--ink); font-size:13px; font-weight:600; font-family:inherit; cursor:pointer;
   transition:color .2s ease, border-color .2s ease, background .2s ease, transform .1s ease;
 }
@@ -1750,7 +1750,7 @@ html[data-theme="dark"] body .panel-floating.dock-left.is-dragging:not(.open){
 .eb-day{ text-align:center; padding:4px 0 8px; }
 .eb-day span{ display:block; font-size:12px; color:var(--ink-light); font-weight:600; margin-bottom:2px; }
 .eb-day b{ font-size:13px; color:var(--ink); font-weight:600; }
-.eb-day.on b{ display:inline-block; width:26px; height:26px; line-height:26px; border-radius:50%; background:var(--accent); color:#fff; font-weight:700; }
+.eb-day.on b{ display:inline-block; width:26px; height:26px; line-height:26px; border-radius:8px; background:var(--accent); color:#fff; font-weight:700; }
 .eb-slot{ display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:13px; font-weight:700; color:var(--ink-light); line-height:1.2; }
 .eb-slot span{ font-size:8px; font-weight:400; margin-top:2px; text-align:center; }
 .eb-cell{
@@ -1784,7 +1784,8 @@ html[data-theme="dark"] .eb-sheet{
 }
 @keyframes ebFade{ from{ opacity:0; } to{ opacity:1; } }
 @keyframes ebRise{ from{ transform:translateY(28px); opacity:.4; } to{ transform:none; opacity:1; } }
-.eb-grab{ display:flex; align-items:center; justify-content:center; height:22px; }
+.eb-grab{ display:flex; align-items:center; justify-content:center; height:22px; cursor:grab; touch-action:none; }
+.eb-grab:active{ cursor:grabbing; }
 .eb-grab i{ display:block; width:38px; height:4px; border-radius:2px; background:rgba(43,39,33,.22); }
 html[data-theme="dark"] .eb-grab i{ background:rgba(255,255,255,.32); }
 .eb-dt-head{ display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin:2px 0 6px; }
@@ -1798,6 +1799,36 @@ html[data-theme="dark"] .eb-dt-x{ background:rgba(255,255,255,.12); }
 .eb-dt-floor div{ font-size:14px; line-height:1.8; word-break:keep-all; color:var(--ink); }
 .eb-dt-none{ padding:18px 0 8px; font-size:13px; color:var(--ink-light); text-align:center; }
 @media (prefers-reduced-motion: reduce){ .eb-sheet, .eb-modal.on{ animation-duration:.01ms !important; } }
+/* 空教室详情浮层关闭：整块向下滑出 + 遮罩淡出，不再瞬间消失 */
+.eb-modal.eb-closing{ animation:ebFadeOut .24s ease both; }
+.eb-modal.eb-closing .eb-sheet{ animation:ebSink .24s cubic-bezier(.4,0,.6,1) both; }
+@keyframes ebSink{ from{ transform:translateY(0); opacity:1; } to{ transform:translateY(100%); opacity:.5; } }
+@keyframes ebFadeOut{ from{ opacity:1; } to{ opacity:0; } }
+
+/* ==== V330：底部弹出面板统一开合动效 ====
+   课程详情 / 全校列表 / 周次 / 学期面板共用：弹入从屏幕底滑上来，关闭向下滑出再隐藏。 */
+@keyframes shIn{ from{ transform:translateY(100%); } to{ transform:translateY(0); } }
+@keyframes shOut{ from{ transform:translateY(0); } to{ transform:translateY(100%); } }
+@keyframes ovIn{ from{ opacity:0; } to{ opacity:1; } }
+@keyframes ovOut{ from{ opacity:1; } to{ opacity:0; } }
+.sh-in{ animation:shIn .28s cubic-bezier(.22,.61,.36,1) both !important; }
+.sh-out{ animation:shOut .24s cubic-bezier(.4,0,.6,1) both !important; }
+.ov-in{ animation:ovIn .24s ease both !important; }
+.ov-out{ animation:ovOut .24s ease both !important; }
+@media (prefers-reduced-motion: reduce){ .sh-in,.sh-out,.ov-in,.ov-out,.eb-modal.eb-closing,.eb-modal.eb-closing .eb-sheet{ animation-duration:.01ms !important; } }
+
+/* 同一时段多门课的选择列表（点格子弹出） */
+.cell-pick-h{ font-size:13px; font-weight:650; color:var(--ink-light); text-align:center; margin:2px 0 12px; }
+.cell-pick-i{
+  display:block; width:100%; text-align:left; margin-bottom:10px; padding:12px 14px;
+  border-radius:14px; border:1px solid var(--border); border-left:4px solid var(--course-accent,var(--accent));
+  background:color-mix(in srgb, var(--course-accent,var(--accent)) 7%, transparent);
+  font-family:inherit; cursor:pointer; transition:transform .12s ease, background .2s ease;
+}
+.cell-pick-i:active{ transform:scale(.98); }
+.cell-pick-i b{ display:block; font-size:15px; font-weight:700; color:var(--ink); }
+.cell-pick-i span{ display:block; margin-top:4px; font-size:12px; color:var(--ink-light); }
+.cell-pick-i em{ display:block; margin-top:3px; font-size:11px; font-style:normal; color:var(--course-accent,var(--accent)); font-weight:600; }
 
 
 /* ==== V329：浮窗展开/收起做成连续过渡，宽度也走过渡 ====
@@ -2067,7 +2098,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V329</span>
+    <span class="settings-version" id="appVNum">V330</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -2140,7 +2171,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.47 · V329</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.48 · V330</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

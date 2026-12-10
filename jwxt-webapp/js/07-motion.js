@@ -181,8 +181,10 @@
       raf = requestAnimationFrame(function () {
         raf = 0;
         /* 课表页不做整块淡入：横向滑动切周时 #resultContent 每次换内容都会重播这段动画，
-           看上去就是「滑完课表往上飘一下」，把原本的手感改掉了。其它页面保留。 */
+           看上去就是「滑完课表往上飘一下」，把原本的手感改掉了。其它页面保留。
+           空教室页同理：切楼/切周已经由相邻页同步滑入接管，整块淡入只会闪一下。 */
         if (document.body.classList.contains('schedule-result')) return;
+        if (document.body.classList.contains('empty-result')) return;
         try {
           el.classList.remove('fx-in');
           void el.offsetWidth;              // 强制重排，动画才会重播
@@ -214,8 +216,14 @@
     var el = document.querySelector('.tb-r-week');
     if (!el || el._fxFlipBound) return;
     el._fxFlipBound = true;
+    var last = (el.textContent || '').trim();
     new MutationObserver(function () {
       try {
+        /* 只有周次真的变了才播动效。重画页面时 textContent 会被原样再写一遍，
+           不比对的话，空教室页左右切教学楼（周次没变）也会翻一下，看着就是「一跳一跳」。 */
+        var now = (el.textContent || '').trim();
+        if (now === last) return;
+        last = now;
         el.classList.remove('fx-flip');
         void el.offsetWidth;
         el.classList.add('fx-flip');

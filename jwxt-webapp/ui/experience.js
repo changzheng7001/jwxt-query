@@ -84,6 +84,8 @@ function bindPanelDoubleTap(node,id){
 function doubleTapPanel(id) {
   var el=document.getElementById(id);if(!el)return;
   if(!document.body.classList.contains('in-result'))return;
+  /* 和单击走同一条展开/收起路径，动效才一致 */
+  if(typeof toggleDockFloat==='function'){toggleDockFloat(id);return;}
   if(el.classList.contains('open')){
     el.classList.remove('open');
   } else {

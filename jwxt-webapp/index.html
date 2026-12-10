@@ -1404,8 +1404,8 @@ html[data-theme="dark"] body #browseSection .bl-srch input:focus{
 @keyframes fxBreathe{ 0%,100%{ transform:translateY(0); opacity:.5; } 50%{ transform:translateY(-4px); opacity:.72; } }
 
 /* 周次数字切换 */
-@keyframes fxFlip{ from{ opacity:.2; transform:translateY(6px); } to{ opacity:1; transform:none; } }
-.tb-r-week.fx-flip{ animation:fxFlip .26s cubic-bezier(.22,.61,.36,1) both; }
+@keyframes fxFlip{ from{ opacity:0; transform:translateY(4px); } to{ opacity:1; transform:none; } }
+.tb-r-week.fx-flip{ animation:fxFlip .32s cubic-bezier(.22,.61,.36,1) both; }
 
 @media (prefers-reduced-motion: reduce){
   .fx-ripple, .fx-rise, .fx-folding, .fx-closing, .fx-in, .fx-flip,
@@ -1715,6 +1715,107 @@ html[data-theme="dark"] body .panel-floating.dock-left.is-dragging:not(.open){
   background:rgba(24,28,22,.66) !important;
 }
 
+
+/* ==== V329：空教室页 —— 教学楼条带选中块、格子区相邻页同步滑入、玻璃详情浮层 ==== */
+.empty-pane-inner{ padding:4px 2px 24px; }
+.eb-head{ padding:4px 2px 8px; font-size:12px; color:var(--ink-light); }
+.eb-strip{ position:relative; display:flex; gap:6px; overflow-x:auto; padding:4px 0 12px; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+.eb-strip::-webkit-scrollbar{ display:none; }
+/* 选中块单独一层，在教学楼按钮之间滑动；宽度不固定，跟着按钮宽走 */
+.eb-ind{
+  position:absolute; left:0; top:4px; height:32px; z-index:0; pointer-events:none;
+  border-radius:16px; background:var(--accent);
+  box-shadow:0 4px 12px rgba(20,30,20,.22);
+  transition:transform .26s cubic-bezier(.22,.61,.36,1), width .26s cubic-bezier(.22,.61,.36,1);
+  will-change:transform, width;
+}
+.eb-bbtn{
+  position:relative; z-index:1; flex-shrink:0; height:32px; padding:0 14px;
+  border-radius:16px; border:1px solid var(--border); background:transparent;
+  color:var(--ink); font-size:13px; font-weight:600; font-family:inherit; cursor:pointer;
+  transition:color .2s ease, border-color .2s ease, background .2s ease, transform .1s ease;
+}
+.eb-bbtn.on{ color:#fff; border-color:transparent; background:transparent; }
+.eb-bbtn:active{ transform:scale(.96); }
+/* 选中块被拖走的那一刻，原来那栋楼必须马上变回普通按钮：白字不能悬在浅底上 */
+.eb-strip.eb-drag .eb-bbtn{ transition:none !important; }
+.eb-strip.eb-drag .eb-bbtn.on{ color:var(--ink); border-color:var(--border); }
+.eb-title{ font-weight:700; font-size:16px; margin:4px 0 2px; color:var(--ink); }
+.eb-sub{ font-size:11px; color:var(--ink-light); margin-bottom:12px; }
+.eb-stage{ position:relative; overflow:hidden; }
+.eb-cur{ will-change:transform; }
+.eb-ghost{ position:absolute; left:0; top:0; width:100%; display:none; pointer-events:none; will-change:transform; }
+.eb-grid{ display:grid; grid-template-columns:40px repeat(5,1fr); gap:4px; padding:4px; }
+.eb-corner{ display:flex; align-items:flex-end; justify-content:center; padding-bottom:8px; font-size:11px; color:var(--ink-light); font-weight:600; }
+.eb-day{ text-align:center; padding:4px 0 8px; }
+.eb-day span{ display:block; font-size:12px; color:var(--ink-light); font-weight:600; margin-bottom:2px; }
+.eb-day b{ font-size:13px; color:var(--ink); font-weight:600; }
+.eb-day.on b{ display:inline-block; width:26px; height:26px; line-height:26px; border-radius:50%; background:var(--accent); color:#fff; font-weight:700; }
+.eb-slot{ display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:13px; font-weight:700; color:var(--ink-light); line-height:1.2; }
+.eb-slot span{ font-size:8px; font-weight:400; margin-top:2px; text-align:center; }
+.eb-cell{
+  border-radius:10px; padding:10px 4px; text-align:center; cursor:pointer; min-height:48px;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  background:color-mix(in srgb, var(--accent) 7%, transparent); border:0; font-family:inherit;
+  transition:transform .12s ease, background .2s ease;
+}
+.eb-cell.now{ background:color-mix(in srgb, var(--accent) 15%, transparent); }
+.eb-cell b{ font-size:17px; color:var(--accent); line-height:1.1; }
+.eb-cell span{ font-size:9px; color:var(--ink-light); margin-top:2px; }
+.eb-cell.none{ background:transparent; cursor:default; }
+.eb-cell:not(.none):active{ transform:scale(.96); }
+.eb-pending{ min-height:340px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; color:var(--ink-light); }
+.eb-pending b{ font-size:16px; color:var(--ink); }
+.eb-pending span{ font-size:12px; }
+/* 格子详情：和主页面板同一套玻璃浮层材质 */
+.eb-modal{ display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,26,20,.28); }
+.eb-modal.on{ display:block; animation:ebFade .2s ease both; }
+.eb-sheet{
+  position:absolute; left:0; right:0; bottom:0; max-height:72vh; overflow-y:auto; box-sizing:border-box;
+  padding:6px 18px calc(20px + env(safe-area-inset-bottom,0px)); border-radius:22px 22px 0 0;
+  background:rgba(252,250,244,.72); border:1px solid rgba(255,255,255,.72); border-bottom:0;
+  -webkit-backdrop-filter:blur(26px) saturate(1.7); backdrop-filter:blur(26px) saturate(1.7);
+  box-shadow:0 -12px 40px rgba(25,37,28,.18), inset 0 1px 0 rgba(255,255,255,.5);
+  animation:ebRise .3s cubic-bezier(.22,.61,.36,1) both;
+}
+html[data-theme="dark"] .eb-sheet{
+  background:rgba(28,34,29,.66); border-color:rgba(218,241,215,.18);
+  box-shadow:0 -12px 40px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.08);
+}
+@keyframes ebFade{ from{ opacity:0; } to{ opacity:1; } }
+@keyframes ebRise{ from{ transform:translateY(28px); opacity:.4; } to{ transform:none; opacity:1; } }
+.eb-grab{ display:flex; align-items:center; justify-content:center; height:22px; }
+.eb-grab i{ display:block; width:38px; height:4px; border-radius:2px; background:rgba(43,39,33,.22); }
+html[data-theme="dark"] .eb-grab i{ background:rgba(255,255,255,.32); }
+.eb-dt-head{ display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin:2px 0 6px; }
+.eb-dt-tt b{ display:block; font-size:16px; color:var(--ink); }
+.eb-dt-tt span{ display:block; margin-top:3px; font-size:12px; color:var(--ink-light); }
+.eb-dt-x{ width:30px; height:30px; border-radius:15px; border:0; background:rgba(43,39,33,.08); color:var(--ink-light); font-size:14px; cursor:pointer; flex-shrink:0; }
+html[data-theme="dark"] .eb-dt-x{ background:rgba(255,255,255,.12); }
+.eb-dt-count{ font-size:12px; color:var(--ink-light); margin-bottom:12px; }
+.eb-dt-floor{ margin-bottom:12px; }
+.eb-dt-floor b{ display:block; font-weight:700; font-size:13px; color:var(--accent); margin-bottom:4px; }
+.eb-dt-floor div{ font-size:14px; line-height:1.8; word-break:keep-all; color:var(--ink); }
+.eb-dt-none{ padding:18px 0 8px; font-size:13px; color:var(--ink-light); text-align:center; }
+@media (prefers-reduced-motion: reduce){ .eb-sheet, .eb-modal.on{ animation-duration:.01ms !important; } }
+
+
+/* ==== V329：浮窗展开/收起做成连续过渡，宽度也走过渡 ====
+   V313「展开先偏宽、点一下闪一下」的根因是 app.css 的 272px 和 index.html 的 258px 两条规则
+   在过渡期间互相插值。现在两个端点都由 01-foundation.js 用行内 !important 写死，
+   插值只发生在同一个来源之间。 */
+html[data-theme] body .panel-floating[class]{
+  transition:box-shadow .25s ease, width .28s cubic-bezier(.22,.61,.36,1),
+             height .28s cubic-bezier(.22,.61,.36,1), max-height .28s cubic-bezier(.22,.61,.36,1),
+             top .28s cubic-bezier(.22,.61,.36,1) !important;
+  will-change:width, height, top;
+}
+/* 过渡期间卡片钉在最终宽度：内容不跟着窄宽度重排，只被容器像帘子一样揭开/收拢 */
+html[data-theme] body .panel-floating.fx-in[class] > .card,
+html[data-theme] body .panel-floating.fx-out[class] > .card{
+  width:var(--open-w, 258px) !important; max-width:none !important; box-sizing:border-box !important;
+}
+
 </style>
 </head>
 <script>
@@ -1966,7 +2067,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V328</span>
+    <span class="settings-version" id="appVNum">V329</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -2039,7 +2140,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.46 · V328</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.47 · V329</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

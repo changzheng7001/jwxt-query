@@ -88,7 +88,11 @@ function toggleCacheInfo() {
 // 展开面板和收起标签共用左右停靠列。
 const FLOAT_PANEL_IDS = ['todaySection','browseNav','querySection','cacheInfoSection','siteSection','settingsTile'];
 const FLOAT_TILE_HEIGHT = 68;
+const FLOAT_TILE_WIDTH = 23;
 const FLOAT_GAP = 7;
+/* 展开宽度和 CSS 里的 258px 保持一致；两个端点都由这里用行内 !important 写，
+   过渡期间就不会在 app.css 的 272px 和 index.html 的 258px 之间互相插值（V313「先偏宽再闪一下」的根因）。 */
+function floatOpenWidth() { return Math.min(258, Math.max(120, (window.innerWidth || 375) - 44)); }
 var _floatLayoutSig = '';
 
 function resetFloatLayout() {
@@ -189,8 +193,18 @@ function layoutOpenFloats(force) {
   });
   var cols = floatColumns(panels);
   var openCols = floatColumns(open);
-  var leftWidth = Math.max(0, ...openCols.left.map(function (el) { return el.offsetWidth; }));
-  var rightWidth = Math.max(0, ...openCols.right.map(function (el) { return el.offsetWidth; }));
+  var openW = floatOpenWidth();
+  /* 展开中的面板把宽度钉在最终值上（窗口尺寸变化时跟着更新）；
+     正在播展开/收起过渡的不碰，否则会把宽度动画打断。 */
+  open.forEach(function (el) {
+    if (el.classList.contains('fx-in') || el.classList.contains('fx-out')) return;
+    if (el.style && el.style.setProperty) {
+      el.style.setProperty('width', openW + 'px', 'important');
+      el.style.setProperty('--open-w', openW + 'px');
+    }
+  });
+  var leftWidth = openCols.left.length ? openW : 0;
+  var rightWidth = openCols.right.length ? openW : 0;
   if (leftWidth && rightWidth && leftWidth + rightWidth > window.innerWidth) {
     var next = layoutFloatColumn(open, top, bottom);
     placeFloatPanels(cols.left.filter(function (el) { return !el.classList.contains('open'); }), next);
@@ -213,29 +227,49 @@ function loadDockSides() {
 }
 function toggleDockFloat(id) {
   if (isOneShotTile(id)) return;
-  var target=document.getElementById(id);if(!target||target._justDragged||!target.classList.contains('panel-floating'))return;
-  var willOpen=!target.classList.contains('open');
-  target.classList.toggle('open');
-  /* V324：展开/收起各走一条动效。收起时先让卡片内容退场、面板再缩回磁贴，
-     避免高度收缩过程中文字挤成一团；两类标记 420ms 后清掉，不留在 DOM 上。 */
-  target.classList.remove('fx-in','fx-out');
-  void target.offsetWidth;
-  target.classList.add(willOpen?'fx-in':'fx-out');
-  clearTimeout(target._fxT);
-  /* 收起：卡片退场 200ms，面板高度同步往回收；230ms 后把 fx-out 摘掉（卡片真正隐藏），
-     磁贴标签同时回弹出现。展开：fx-in 挂 340ms，够卡片长出来。 */
-  target._fxT=setTimeout(function(){target.classList.remove('fx-in','fx-out');},willOpen?340:230);
-  clearTimeout(target._backT);
-  if(!willOpen){
-    target._backT=setTimeout(function(){
-      target.classList.remove('tile-back'); void target.offsetWidth;
-      target.classList.add('tile-back');
-      clearTimeout(target._backT2);
-      target._backT2=setTimeout(function(){target.classList.remove('tile-back');},340);
-    },200);
+  var target = document.getElementById(id);
+  if (!target || target._justDragged || !target.classList.contains('panel-floating')) return;
+  var willOpen = !target.classList.contains('open');
+  var openW = floatOpenWidth();
+  clearTimeout(target._fxT); clearTimeout(target._backT); clearTimeout(target._backT2);
+
+  if (willOpen) {
+    /* 展开：先关掉过渡，把最终尺寸量出来——宽度过渡期间 card.scrollHeight 是窄宽度下的值，
+       拿它当面板高度会把面板撑得过高。量完回到磁贴尺寸，再放开过渡，
+       浏览器就从小磁贴插值到完整面板，而不是「先跳到最终尺寸再播动画」。 */
+    var prevTop = target.style.top, prevH = target.style.height;
+    target.style.setProperty('transition', 'none', 'important');
+    target.style.setProperty('width', openW + 'px', 'important');
+    target.style.setProperty('--open-w', openW + 'px');
+    target.classList.add('open');
+    target.classList.remove('fx-in', 'fx-out', 'tile-back');
+    if (id === 'cacheInfoSection') { var cb = document.getElementById('cacheBody'); if (cb) cb.style.display = 'block'; }
+    layoutOpenFloats(true);
+    void target.offsetWidth;
+    var nextTop = target.style.top, nextH = target.style.height;
+    target.style.setProperty('width', FLOAT_TILE_WIDTH + 'px', 'important');
+    target.style.top = prevTop; target.style.height = prevH;
+    void target.offsetWidth;
+    target.style.removeProperty('transition');
+    target.style.setProperty('width', openW + 'px', 'important');
+    target.style.top = nextTop; target.style.height = nextH;
+    target.classList.add('fx-in');
+    target._fxT = setTimeout(function () { target.classList.remove('fx-in'); }, 360);
+    return;
   }
-  if(id==='cacheInfoSection'&&target.classList.contains('open'))document.getElementById('cacheBody').style.display='block';
-  layoutOpenFloats();
+
+  /* 收起：卡片内容先退场，面板宽度和高度一起往磁贴收；收完磁贴标签再回弹一下 */
+  target.classList.remove('open', 'fx-in', 'tile-back');
+  void target.offsetWidth;
+  target.classList.add('fx-out');
+  target.style.setProperty('width', FLOAT_TILE_WIDTH + 'px', 'important');
+  layoutOpenFloats(true);
+  target._fxT = setTimeout(function () { target.classList.remove('fx-out'); }, 240);
+  target._backT = setTimeout(function () {
+    target.classList.remove('tile-back'); void target.offsetWidth;
+    target.classList.add('tile-back');
+    target._backT2 = setTimeout(function () { target.classList.remove('tile-back'); }, 340);
+  }, 210);
 }
 function toggleFloat(id) { toggleDockFloat(id); }
 function openSettingsTile() {

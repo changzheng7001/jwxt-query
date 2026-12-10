@@ -31,6 +31,12 @@ public class CookieWebClient extends WebViewClient {
     private final int padBottom;
     private String userCss = "";
     private String userJs = "";
+    /**
+     * 待回填的查询条件（URL 编码的 JSON）。放在字段里而不是只靠 URL：
+     * 目标页一旦被服务端重定向，URL 上的 __q 就没了，条件也就跟着丢。
+     * 这里在拦截到带 __q 的请求时把它存下来，页面真正加载完再注入一次。
+     */
+    private volatile String pendingQuery = null;
     private static final String UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
 
     public CookieWebClient(String host, String cookie) {
@@ -81,6 +87,16 @@ public class CookieWebClient extends WebViewClient {
         applyInset(view, url);
         try {
             if (url != null && url.contains(host)) view.evaluateJavascript(MOBILE_JS, null);
+        } catch (Throwable ignored) {
+        }
+        /* 带参数跳转的兜底：URL 上的 __q 被重定向冲掉时，靠这里再注入一次。
+           只对课表查询页生效，且用完即清，避免提交表单后再次触发造成死循环。 */
+        try {
+            String q = pendingQuery;
+            if (q != null && url != null && url.contains("/kbcx/")) {
+                pendingQuery = null;
+                view.evaluateJavascript(prefillBody(q), null);
+            }
         } catch (Throwable ignored) {
         }
         super.onPageFinished(view, url);
@@ -155,15 +171,23 @@ public class CookieWebClient extends WebViewClient {
             String inject = nativeMode ? nativeInsetStyle() : insetStyle(url);
             // 目标查询页带回填条件：注入脚本把条件填进表单并提交，实现带参数跳转
             String q = nativeMode ? null : extractQuery(url);
-            if (q != null) inject = inject + prefillScript(q);
+            if (q != null) {
+                pendingQuery = q;
+                inject = inject + prefillScript(q);
+            }
             return fetch(url, inject, true);
         } catch (Throwable t) {
             return null;
         }
     }
 
+    /** 外部（例如 InAppOpen）把条件先存进来，页面加载完再注入 */
+    public void rememberQuery(String encodedJson) {
+        if (encodedJson != null && encodedJson.length() > 0) pendingQuery = encodedJson;
+    }
+
     /** 从 URL 里取出 __q 参数（已 URL 编码的 JSON），做白名单过滤后返回 */
-    private static String extractQuery(String url) {
+    static String extractQuery(String url) {
         if (url == null) return null;
         int i = url.indexOf("__q=");
         if (i < 0) return null;
@@ -187,38 +211,63 @@ public class CookieWebClient extends WebViewClient {
 
     /** 把查询条件回填到官网表单并自动提交，让「前往官网」带着当前条件进去 */
     private static String prefillScript(String encodedJson) {
+        return "<script id=\"jwxt-prefill\">" + prefillBody(encodedJson) + "</script>";
+    }
+
+    /* prefillBody 出来的就是纯 JS：轮询等表单出现 → 填条件 → 提交。
+       找不到 Form1 时退到页面上的「查询」按钮；页面还没加载出表单就 200ms 一轮重试。 */
+
+    private static String prefillBody(String encodedJson) {
         String js =
             "(function(){"
             + "var raw=\"" + encodedJson + "\";"
             + "var q=null;try{q=JSON.parse(decodeURIComponent(raw));}catch(e){return;}"
             + "if(!q||!q.t)return;"
+            + "if(window.__jwxtPrefill)return;window.__jwxtPrefill=true;"
+            + "var nameField=null;"
+            + "if(q.t==='teacher'||q.t==='classroom')nameField='skjs';"
+            + "else if(q.t==='class')nameField='skbj';"
+            + "else if(q.t==='course')nameField='kcmc';"
+            + "function find(n){return document.querySelector('[name=\"'+n+'\"]')||document.getElementById(n);}"
             + "function setv(n,v){"
-            + "if(v==null||v==='')return;"
-            + "var el=document.querySelector('[name=\"'+n+'\"]');if(!el)return;"
+            + "if(v==null||v==='')return false;"
+            + "var el=find(n);if(!el)return false;"
             + "if(el.tagName==='SELECT'){"
-            + "var hit=-1,i;"
+            + "var hit=-1,i,vs=String(v).replace(/\\s+/g,'');"
             + "for(i=0;i<el.options.length;i++){if(el.options[i].value===v){hit=i;break;}}"
             + "if(hit<0&&/^\\d+$/.test(v)){var pad=('0'+v).slice(-2);for(i=0;i<el.options.length;i++){if(el.options[i].value===pad){hit=i;break;}}}"
-            + "if(hit<0){for(i=0;i<el.options.length;i++){if((el.options[i].text||'').replace(/\\s+/g,'')===v){hit=i;break;}}}"
-            + "if(hit>=0)el.selectedIndex=hit;"
+            + "if(hit<0){for(i=0;i<el.options.length;i++){if((el.options[i].text||'').replace(/\\s+/g,'')===vs){hit=i;break;}}}"
+            + "if(hit<0)return false;"
+            + "el.selectedIndex=hit;"
             + "}else{el.value=v;}"
             + "try{el.dispatchEvent(new Event('change',{bubbles:true}));}catch(e){}"
             + "try{if(window.jQuery)jQuery(el).trigger('change');}catch(e){}"
+            + "return true;"
             + "}"
+            + "function submit(){"
+            + "var f=document.getElementById('Form1')||document.querySelector('form');"
+            + "if(f){try{f.submit();return true;}catch(e){}"
+            + "try{if(f.requestSubmit){f.requestSubmit();return true;}}catch(e){}}"
+            + "var bs=document.querySelectorAll('button,input[type=button],input[type=submit],a');"
+            + "for(var i=0;i<bs.length;i++){"
+            + "var t=(bs[i].textContent||bs[i].value||'').replace(/\\s+/g,'');"
+            + "if(t==='查询'||t==='搜索'||t==='检索'){try{bs[i].click();return true;}catch(e){}}"
+            + "}"
+            + "return false;"
+            + "}"
+            + "var tries=0;"
             + "function run(){"
+            + "tries++;"
+            + "if(nameField&&!find(nameField)){if(tries<40){setTimeout(run,200);}return;}"
             + "try{setv('xnxqh',q.sem);}catch(e){}"
-            + "try{"
-            + "if(q.t==='teacher'||q.t==='classroom')setv('skjs',q.name);"
-            + "else if(q.t==='class')setv('skbj',q.name);"
-            + "else if(q.t==='course')setv('kcmc',q.name);"
-            + "}catch(e){}"
+            + "if(nameField){try{setv(nameField,q.name);}catch(e){}}"
             + "if(q.week){try{setv('zc1',q.week);setv('zc2',q.week);}catch(e){}}"
-            + "var f=document.getElementById('Form1');"
-            + "if(f){try{f.submit();}catch(e){}}"
+            + "if(submit())return;"
+            + "if(tries<40){setTimeout(run,200);}"
             + "}"
-            + "setTimeout(run,350);"
+            + "setTimeout(run,300);"
             + "})();";
-        return "<script id=\"jwxt-prefill\">" + js + "</script>";
+        return js;
     }
 
     private String guessMime(String url) {

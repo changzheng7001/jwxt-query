@@ -730,7 +730,13 @@ function initWeekSwipe() {
   ghost.style.cssText = 'position:absolute;inset:0;display:none;pointer-events:none;overflow:hidden;z-index:2';
   el.parentElement.style.position = 'relative'; el.parentElement.appendChild(ghost);
   let sx = 0, sy = 0, dx = 0, axis = null, active = false, adjacent = null, moved = false;
-  function reset() { el.style.transform = ''; ghost.style.display = 'none'; ghost.innerHTML = ''; active = false; axis = null; adjacent = null; }
+  /* 单日列表横滑只动卡片层（.tl-cards），日期条留在原地不动 */
+  function listBox() { return (el.querySelector ? el.querySelector('.tl-cards') : null) || el; }
+  function reset() {
+    el.style.transform = ''; ghost.style.display = 'none'; ghost.innerHTML = ''; active = false; axis = null; adjacent = null;
+    var lb = el.querySelector ? el.querySelector('.tl-cards') : null;
+    if (lb) { lb.style.transition = ''; lb.style.transform = ''; }
+  }
   /* 幽灵层必须紧贴当前面板的边缘。原来用 el.clientWidth 当宽度：
      真机上 #resultContent 只要有内边距或滚动条占位，clientWidth 就比面板实际右缘小一截，
      两个面板之间就会露出一条空白带（表头那段尤其明显）。
@@ -763,10 +769,11 @@ function initWeekSwipe() {
     if (!axis && Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
     if (!axis) axis = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
     if (axis !== 'h') return;
-    if (S.scheduleForm === 'list') { // 单列：跟手位移
+    if (S.scheduleForm === 'list') { // 单列：只让卡片层跟手，日期条不动
       moved = true;
-      el.style.transition = 'none';
-      el.style.transform = 'translateX('+dx*0.55+'px)';
+      var lb = listBox();
+      lb.style.transition = 'none';
+      lb.style.transform = 'translateX('+dx*0.55+'px)';
       if (e.cancelable) e.preventDefault();
       return;
     }
@@ -788,17 +795,35 @@ function initWeekSwipe() {
     if (!active) return;
     if (S.scheduleForm === 'list') { // 单列：左右切天
       const width2 = el.clientWidth || window.innerWidth;
+      const lb = listBox();
       const sw = axis === 'h' && Math.abs(dx) > width2 * .18;
-      if (!sw) { el.style.transition='transform .22s cubic-bezier(.22,.61,.36,1)'; el.style.transform=''; active=false; axis=null; setTimeout(function(){el.style.transition='';},240); return; }
+      if (!sw) {
+        lb.style.transition='transform .22s cubic-bezier(.22,.61,.36,1)'; lb.style.transform='';
+        active=false; axis=null; setTimeout(function(){ lb.style.transition=''; },240);
+        return;
+      }
       const dir = dx < 0 ? 1 : -1;   // 左滑=下一天，右滑=前一天
-      el.style.transition = 'transform .24s cubic-bezier(.22,.61,.36,1)';
-      el.style.transform = 'translateX(' + (-dir * width2) + 'px)';
+      /* 旧卡片滑出去 → 换天重画 → 新卡片从反方向滑进来。
+         日期条不参与位移，只由渲染时的指示块动画把黑色块送到新那一天。 */
+      lb.style.transition = 'transform .22s cubic-bezier(.4,0,.6,1)';
+      lb.style.transform = 'translateX(' + (-dir * width2 * 0.42) + 'px)';
+      lb.style.opacity = '0';
       active = false; axis = null;
       setTimeout(function(){
-        el.style.transition='none'; el.style.transform='';
         setListDay(listDay() + dir);
-        requestAnimationFrame(function(){ el.style.transition=''; });
-      }, 250);
+        var nb = el.querySelector ? el.querySelector('.tl-cards') : null;
+        if (!nb) return;
+        nb.style.transition = 'none';
+        nb.style.transform = 'translateX(' + (dir * width2 * 0.42) + 'px)';
+        nb.style.opacity = '0';
+        requestAnimationFrame(function(){
+          requestAnimationFrame(function(){
+            nb.style.transition = 'transform .26s cubic-bezier(.22,.61,.36,1), opacity .2s ease';
+            nb.style.transform = ''; nb.style.opacity = '';
+            setTimeout(function(){ nb.style.transition = ''; }, 300);
+          });
+        });
+      }, 210);
       return;
     }
     const w = adjacent && adjacent.week;
@@ -962,16 +987,21 @@ function updateSemesterText() {
 // 周导航：±1 周（不依赖结果区输入框，直接读写主查询表单）
 // 官网对应页面：按当前结果类型映射到教务系统对应模块
 function officialUrl() {
-  var t = (typeof S !== 'undefined' && (S.lastType || S.queryType)) || '';
+  /* 「上一次真正查过的类型」优先：只点了类型按钮但没查，queryType 已经变了却没有参数 */
+  var t = (typeof S !== 'undefined' && (S.lastPerformedType || S.lastType || S.queryType)) || '';
   if (!t) { try { t = localStorage.getItem('jwxt_queryType') || ''; } catch (e) {} }
   var base = BASE + '/jsxsd/framework/xsMain.jsp';
   var meta = null;
   var p = (typeof S !== 'undefined' && S.lastParams) || {};
   var nm = p.name || '';
   if (!nm) { try { var el = document.getElementById('queryName'); if (el) nm = el.value.trim(); } catch (e) {} }
+  /* 输入框也被清掉了：退回上次查过的那个名字（runQuery 存过） */
+  if (!nm) { try { nm = localStorage.getItem('jwxt_lastname_' + t) || ''; } catch (e) {} }
   var sem = p.semester || '';
   if (!sem) { try { sem = currentSemester(); } catch (e) {} }
   var wk = p.week || '';
+  if (!wk) { try { var we = document.getElementById('queryWeek'); if (we && we.value.trim()) wk = we.value.trim(); } catch (e) {} }
+  if (!wk) { try { wk = String(currentWeek()); } catch (e) {} }
   switch (t) {
     case 'self': base = BASE + '/jsxsd/framework/xsMain.jsp'; break;
     case 'score':
@@ -1103,26 +1133,29 @@ function showCourseByIndex(idx, scope) {
   h += '<button class="small" style="flex:1;" onclick="copyCourseInfo(false)">复制教室</button>';
   h += '<button class="small outline" style="flex:1;" onclick="copyCourseInfo(true)">复制全部</button>';
   h += '</div>';
-  h += '<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">';
+  h += '<div class="dt-grid">';
   // 解析节次信息
   var sp = courseSpan(c);
+  var wdTxt = c.weekdayName || c.weekday_name ||
+              (c.weekday ? '星期' + ['一','二','三','四','五','六','日'][Number(c.weekday) - 1] : '');
   var fields = [
-    ['教师', teacherWithTitle(c)],
-    ['教室', c.classroom],
-    ['班级', c.classes],
-    ['周次', c.week],
-    ['星期', c.weekdayName || c.weekday_name],
-    ['节次', sp ? ('第'+sp.s+'-'+sp.e+'节') : (c.period||'')],
+    ['teacher', '教师', teacherWithTitle(c)],
+    ['classroom', '教室', c.classroom],
+    ['class', '班级', c.classes],
+    ['week', '周次', c.week],
+    ['weekday', '星期', wdTxt],
+    ['period', '节次', sp ? ('第'+sp.s+'-'+sp.e+'节') : (c.period||'')],
   ];
   fields.forEach(function(f) {
-    var v = f[1];
-    if (v) {
-      h += '<div style="background:var(--cream-2); border-left:3px solid var(--green); padding:8px 10px; border-radius:0 6px 6px 0;">';
-      h += '<div style="font-size:10px; color:var(--ink-light); font-family:var(--mono); letter-spacing:0.1em;">'+esc(f[0])+'</div>';
-      h += '<div style="font-size:14px; font-weight:500; margin-top:2px;">'+esc(v)+'</div></div>';
-    }
+    var v = f[2];
+    if (!v) return;
+    var jumpable = f[0] === 'teacher' || f[0] === 'classroom' || f[0] === 'class';
+    h += '<button type="button" class="dt-field'+(jumpable?' jump':'')+'" data-k="'+f[0]+'" data-v="'+esc(v)+'">'+
+         '<span class="dt-k">'+esc(f[1])+(jumpable?'<i>查课表</i>':'')+'</span>'+
+         '<span class="dt-v">'+esc(v)+'</span></button>';
   });
   h += '</div>';
+  h += '<div class="dt-hint">长按任意一项复制 · 点教师 / 教室 / 班级直接查它的课表</div>';
   // 分段授课：不同周由不同教师授课时，逐段列出教师与教室
   if (c.teacherPlan && c.teacherPlan.length) {
     c.teacherPlan = c.teacherPlan.slice().sort(function (a, b) {
@@ -1130,12 +1163,10 @@ function showCourseByIndex(idx, scope) {
       var pb = parseInt(String(b.weeks || '').split(/[,\-，]/)[0], 10) || 99;
       return pa - pb;
     });
-    h += '<div style="margin-top:14px;">';
-    h += '<div style="font-size:10px; color:var(--ink-light); font-family:var(--mono); letter-spacing:0.1em; margin-bottom:6px;">分段授课</div>';
+    h += '<div class="dt-segs"><div class="dt-segs-h">分段授课</div>';
     c.teacherPlan.forEach(function (pl) {
-      h += '<div style="background:var(--cream-2); border-left:3px solid var(--pink-deep); padding:8px 10px; border-radius:0 6px 6px 0; margin-bottom:6px;">';
-      h += '<div style="font-size:14px; font-weight:500;">' + esc(pl.teacher || '') + '</div>';
-      h += '<div style="font-size:11px; color:var(--ink-light); margin-top:2px;">' + esc('第' + (pl.weeks || '') + '周' + (pl.room ? ' · ' + pl.room : '')) + '</div>';
+      h += '<div class="dt-seg"><div class="dt-seg-t">' + esc(pl.teacher || '') + '</div>';
+      h += '<div class="dt-seg-s">' + esc('第' + (pl.weeks || '') + '周' + (pl.room ? ' · ' + pl.room : '')) + '</div>';
       h += '</div>';
     });
     h += '</div>';
@@ -1144,6 +1175,8 @@ function showCourseByIndex(idx, scope) {
   document.getElementById('detailOverlay').style.display = 'block';
   document.getElementById('detailSection').classList.remove('hidden');
   document.getElementById('detailSection').style.display = 'flex';
+  try { ensureDetailResize(); } catch (e) {}
+  try { bindDetailFields(); } catch (e) {}
 }
 
 /* ==== 空教室结果页手势：左右切教学楼，上下切周次 ====

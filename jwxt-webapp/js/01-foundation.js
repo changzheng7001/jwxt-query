@@ -214,15 +214,17 @@ function toggleDockFloat(id) {
   void target.offsetWidth;
   target.classList.add(willOpen?'fx-in':'fx-out');
   clearTimeout(target._fxT);
-  target._fxT=setTimeout(function(){target.classList.remove('fx-in','fx-out');},420);
+  /* 收起：卡片退场 200ms，面板高度同步往回收；230ms 后把 fx-out 摘掉（卡片真正隐藏），
+     磁贴标签同时回弹出现。展开：fx-in 挂 340ms，够卡片长出来。 */
+  target._fxT=setTimeout(function(){target.classList.remove('fx-in','fx-out');},willOpen?340:230);
   clearTimeout(target._backT);
   if(!willOpen){
-    /* 磁贴标签要等面板高度基本收完再出现，否则会在收缩中途被面板盖住 */
     target._backT=setTimeout(function(){
       target.classList.remove('tile-back'); void target.offsetWidth;
       target.classList.add('tile-back');
-      target._backT2=setTimeout(function(){target.classList.remove('tile-back');},320);
-    },190);
+      clearTimeout(target._backT2);
+      target._backT2=setTimeout(function(){target.classList.remove('tile-back');},340);
+    },200);
   }
   if(id==='cacheInfoSection'&&target.classList.contains('open'))document.getElementById('cacheBody').style.display='block';
   layoutOpenFloats();

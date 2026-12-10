@@ -30,6 +30,10 @@ function copyCourseInfo(all) {
   var parts = [];
   if (c.name) parts.push(c.name);
   if (c.periodLabel) parts.push(c.periodLabel);
+  /* 复制全部以前漏了「星期几」，粘出去只看得见节次、不知道是哪天 */
+  var wd = c.weekdayName || c.weekday_name ||
+           (c.weekday ? '星期' + ['一','二','三','四','五','六','日'][Number(c.weekday) - 1] : '');
+  if (wd) parts.push('星期: ' + wd);
   if (c.teacher) parts.push('教师: ' + c.teacher);
   if (c.classroom) parts.push('教室: ' + c.classroom);
   if (c.classes) parts.push('班级: ' + c.classes);
@@ -58,6 +62,142 @@ function doCopy(text) {
   } catch(e2) { return false; }
 }
 
+/* ============ 课程详情面板：拖动调高度 / 长按复制 / 单击跳转 ============ */
+var DETAIL_H_KEY = 'jwxt_detail_h';
+function ensureDetailResize() {
+  var sec = document.getElementById('detailSection');
+  var grab = document.getElementById('dtGrab');
+  if (!sec || !grab || grab._inited) return;
+  grab._inited = true;
+  try {
+    var saved = parseInt(localStorage.getItem(DETAIL_H_KEY), 10);
+    if (saved > 160) sec.style.height = Math.min(saved, window.innerHeight * .92) + 'px';
+  } catch (e) {}
+  var sy = 0, sh = 0, dragging = false;
+  function down(e) {
+    var p = e.touches ? e.touches[0] : e;
+    sy = p.clientY; sh = sec.getBoundingClientRect().height;
+    dragging = true; sec.style.transition = 'none';
+    if (e.cancelable) e.preventDefault();
+  }
+  function move(e) {
+    if (!dragging) return;
+    var p = e.touches ? e.touches[0] : e;
+    var h = sh + (sy - p.clientY);            // 往上拖变高
+    h = Math.max(200, Math.min(window.innerHeight * .92, h));
+    sec.style.height = h + 'px';
+    if (e.cancelable) e.preventDefault();
+  }
+  function up() {
+    if (!dragging) return;
+    dragging = false; sec.style.transition = '';
+    try { localStorage.setItem(DETAIL_H_KEY, String(Math.round(sec.getBoundingClientRect().height))); } catch (e) {}
+    try { if (window.Android && Android.vibrate) Android.vibrate(12); } catch (e) {}
+  }
+  grab.addEventListener('touchstart', down, { passive: false });
+  grab.addEventListener('touchmove', move, { passive: false });
+  grab.addEventListener('touchend', up);
+  grab.addEventListener('touchcancel', up);
+  grab.addEventListener('mousedown', function (e) {
+    down(e);
+    function mv(ev) { move(ev); }
+    function uu() { up(); document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', uu); }
+    document.addEventListener('mousemove', mv); document.addEventListener('mouseup', uu);
+  });
+}
+/* 字段原始值：教师/班级可能不止一个，教室按官网名单原样保留（名单里就带括号说明） */
+function detailValues(k) {
+  var c = S.detailCourse; if (!c) return [];
+  var raw = k === 'teacher' ? (c.teacherAll || c.teacher || '')
+          : k === 'class' ? (c.classes || '')
+          : k === 'classroom' ? (c.classroom || '') : '';
+  if (k === 'classroom') return raw ? [String(raw).trim()] : [];
+  return String(raw).split(/[、,，;；\/\s]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+}
+var DETAIL_LABEL = { teacher: '教师', classroom: '教室', class: '班级' };
+function showDetailPicker(k, vals) {
+  var box = document.getElementById('dtPick'); if (!box) return;
+  box.innerHTML = '<div class="dt-pick-h">查哪位' + (DETAIL_LABEL[k] || '') + '的课表' +
+    '<button type="button" onclick="hideDetailPicker()">取消</button></div>' +
+    vals.map(function (v) {
+      return '<button type="button" class="dt-pick-i" data-k="' + k + '" data-v="' + esc(v) + '">' + esc(v) + '</button>';
+    }).join('');
+  box.classList.add('show');
+}
+function hideDetailPicker() {
+  var box = document.getElementById('dtPick'); if (box) box.classList.remove('show');
+}
+/* 跳到对应的查询结果页：教师课表 / 教室课表 / 班级课表 */
+function jumpToQuery(type, name) {
+  if (!type || !name) return;
+  hideDetailPicker();
+  try { closeDetail(); } catch (e) {}
+  try { if (document.body.classList.contains('show-settings')) showTab('main'); } catch (e) {}
+  try { selectType(type); } catch (e) { S.queryType = type; }
+  var nm = document.getElementById('queryName'); if (nm) nm.value = name;
+  try { localStorage.setItem('jwxt_lastname_' + type, name); } catch (e) {}
+  try { if (typeof scheduleTip === 'function') scheduleTip('正在查「' + name + '」的课表'); } catch (e) {}
+  setTimeout(function () { try { runQuery(false); } catch (e) {} }, 0);
+}
+function detailFieldTap(k) {
+  var vals = detailValues(k);
+  if (!vals.length) return;
+  if (vals.length === 1) { jumpToQuery(k, vals[0]); return; }
+  showDetailPicker(k, vals);
+}
+function bindDetailFields() {
+  var body = document.getElementById('detailBody');
+  var pick = document.getElementById('dtPick');
+  if (body && !body._dtBound) {
+    body._dtBound = true;
+    var timer = null, fired = false, startX = 0, startY = 0;
+    function clear() { if (timer) { clearTimeout(timer); timer = null; } }
+    function down(e) {
+      var f = e.target && e.target.closest ? e.target.closest('.dt-field') : null;
+      if (!f) return;
+      var p = e.touches ? e.touches[0] : e;
+      startX = p.clientX; startY = p.clientY; fired = false;
+      clear();
+      timer = setTimeout(function () {
+        fired = true;
+        var v = f.getAttribute('data-v') || '';
+        var ok = doCopy(v);
+        try { if (window.Android && Android.vibrate) Android.vibrate(18); } catch (e) {}
+        try { if (typeof scheduleTip === 'function') scheduleTip(ok ? ('已复制：' + v) : '复制失败'); } catch (e) {}
+        f.classList.add('copied');
+        setTimeout(function () { f.classList.remove('copied'); }, 900);
+      }, 450);
+    }
+    function move(e) {
+      if (!timer) return;
+      var p = e.touches ? e.touches[0] : e;
+      if (Math.abs(p.clientX - startX) > 10 || Math.abs(p.clientY - startY) > 10) clear();
+    }
+    body.addEventListener('touchstart', down, { passive: true });
+    body.addEventListener('touchmove', move, { passive: true });
+    body.addEventListener('touchend', clear);
+    body.addEventListener('touchcancel', clear);
+    body.addEventListener('mousedown', down);
+    body.addEventListener('mousemove', move);
+    body.addEventListener('mouseup', clear);
+    body.addEventListener('contextmenu', function (e) { if (e.target.closest && e.target.closest('.dt-field')) e.preventDefault(); });
+    body.addEventListener('click', function (e) {
+      var f = e.target && e.target.closest ? e.target.closest('.dt-field') : null;
+      if (!f) return;
+      if (fired) { fired = false; e.preventDefault(); e.stopPropagation(); return; }
+      var k = f.getAttribute('data-k');
+      if (k === 'teacher' || k === 'classroom' || k === 'class') detailFieldTap(k);
+    });
+  }
+  if (pick && !pick._dtBound) {
+    pick._dtBound = true;
+    pick.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('.dt-pick-i') : null;
+      if (!b) return;
+      jumpToQuery(b.getAttribute('data-k'), b.getAttribute('data-v'));
+    });
+  }
+}
 function closeDetail() {
   document.getElementById('detailOverlay').style.display = 'none';
   document.getElementById('detailSection').classList.add('hidden');
@@ -613,20 +753,27 @@ function todayScheduleEntries(data,w,now) {
   /* 单列也要能看别的周：只按“这一天＋这一周”过滤，不再因为不是本周就清空 */
   return (data.courses||[]).map(function(c,i){return {c:c,i:i};}).filter(function(x){return Number(x.c.weekday)===wd&&(!x.c.week||weekInRange(x.c.week,w));}).sort(function(a,b){return (courseSpan(a.c)||{s:99}).s-(courseSpan(b.c)||{s:99}).s;});
 }
+/* 上一次渲染时的 listDay：日期条上的黑色选中块要从它滑到当前这一天。
+   同一周内只有「换天」才会让两者不同；切周、切学期时两者相等，指示块原地不动。
+   记在 S 上而不是模块变量：单测会把函数单独抽出来跑，模块变量在那儿不存在。 */
 function renderTodayScheduleList(data,w) {
   var now=new Date(), base=new Date(SEMESTER_START);
   base.setDate(base.getDate()+(w-1)*7+(listDay()-1));
   var isToday = listDay()===(new Date().getDay()||7)&&w===currentWeek();
   var entries=todayScheduleEntries(data,w,now),date=base.toLocaleDateString('zh-CN',{month:'long',day:'numeric'});
   var wdName=['一','二','三','四','五','六','日'][listDay()-1];
-  /* 顶部日期条：一行日期区间 + 七个日期块（当天实心），块可点，切的是 listDay。
-     样式是「看一下这周哪几天有课、今天在哪」，不重复顶栏已有的周次大字。 */
+  var prevDay=null;
+  try { if (typeof S!=='undefined'&&S){ prevDay=(S._tlLastDay==null?null:S._tlLastDay); S._tlLastDay=listDay(); } } catch(e){}
+  /* 顶部日期条：一行日期区间 + 七个日期块。这一块在横滑换天时固定不动，
+     只有选中块（.tl-ind）在日期块之间滑动；左右滑动和点日期块都只是改 listDay。 */
   var mon=new Date(SEMESTER_START); mon.setDate(mon.getDate()+(w-1)*7);
   var sun=new Date(mon); sun.setDate(sun.getDate()+6);
   function md(d){return (d.getMonth()+1)+'月'+d.getDate()+'日';}
   var summer=(now.getMonth()+1)>=6&&(now.getMonth()+1)<=9?'夏季':'秋季';
   var todayWd=now.getDay()||7;
-  var bar='<div class="tl-weekbar"><div class="tl-range">'+esc(base.getFullYear()+' '+summer+' · '+md(mon)+' — '+md(sun))+'</div><div class="tl-strip">';
+  var fromIdx=(prevDay==null?listDay():prevDay)-1, toIdx=listDay()-1;
+  var bar='<div class="tl-weekbar"><div class="tl-range">'+esc(base.getFullYear()+' '+summer+' · '+md(mon)+' — '+md(sun))+'</div><div class="tl-strip">'+
+    '<i class="tl-ind" style="--from:'+fromIdx+';--to:'+toIdx+'" aria-hidden="true"></i>';
   for(var d=1;d<=7;d++){
     var dd=new Date(mon); dd.setDate(dd.getDate()+d-1);
     var on=d===listDay(), isNow=(w===currentWeek()&&d===todayWd);
@@ -634,11 +781,12 @@ function renderTodayScheduleList(data,w) {
       '<span>'+['一','二','三','四','五','六','日'][d-1]+'</span><strong>'+dd.getDate()+'</strong></button>';
   }
   bar+='</div><div class="tl-today">'+(isToday?'今天 · 星期'+wdName:'星期'+wdName)+'<em>'+esc(date)+' · 第'+w+'周 · '+entries.length+' 门</em></div></div>';
-  var html='<div class="today-schedule-list">'+bar;
+  /* 卡片区单独包一层：横滑时只动这一层，日期条留在原地 */
+  var html='<div class="today-schedule-list">'+bar+'<div class="tl-cards">';
   if(!entries.length)html+=emptyStateHtml(data.error||'这一天没有课程安排','左右滑动可切换相邻日期。','cal');
   entries.forEach(function(item){var c=item.c,span=courseSpan(c),color=scheduleColor(c.name),start=span&&SCHEDULE_TIMES[span.s-1],end=span&&SCHEDULE_TIMES[span.e-1];
     html+='<button type="button" class="today-list-course" onclick="showCourseByIndex('+item.i+')" style="--course-accent:'+color+'"><div class="today-list-time"><strong>'+esc(start?start[0]:'待定')+'</strong><span>'+esc(end?end[1]:'')+'</span><small>'+esc(span?'第'+span.s+'–'+span.e+'节':c.periodLabel||'节次待确认')+'</small></div><div class="today-list-detail"><div class="today-list-head-row"><h3>'+esc(c.name||'未命名课程')+'</h3><span class="today-list-week">'+esc(c.week||'本周')+'</span></div><dl><div><dt>教室</dt><dd>'+esc(c.classroom||'待确认')+'</dd></div><div><dt>教师</dt><dd>'+esc(teacherWithTitle(c)||'待确认')+'</dd></div><div><dt>班级</dt><dd>'+esc(c.classes||'待确认')+'</dd></div></dl></div></button>';
-  });return html+'</div>';
+  });return html+'</div></div>';
 }
 /* 周日期条单独抽出来：查询进行中也要显示「当前学期这一周」的真实日期，
    否则切学期后查询期间还挂着上一个学期的日期（春季配 11 月 30 日）。 */

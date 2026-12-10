@@ -172,6 +172,8 @@ public class InAppOpen {
                     CookieWebClient client = new CookieWebClient(CICP_HOST, cookie, top, bottom);
                     try { client.setUserScript(userCss, userJs); } catch (Throwable ignored) {
                     }
+                    try { client.rememberQuery(CookieWebClient.extractQuery(url)); } catch (Throwable ignored) {
+                    }
                     w.setWebViewClient(client);
                 } catch (Throwable ignored) {
                 }

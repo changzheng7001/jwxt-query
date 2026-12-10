@@ -30,13 +30,13 @@ function context() {
   // 结尾取启动调用之前：兼容 `init();`、`try { init(); } finally {...}`、
   // 以及分步兜底的 `bootStep('init', init);` 三种写法
   let endAt = -1;
-  ['\ninit();', 'try { init(); }', "/* 启动流程", "bootStep('init', init);"].forEach(function (m) {
+  ['\ninit();', 'try { init(); }', "/* 启动流程"].forEach(function (m) {
     endAt = Math.max(endAt, html.lastIndexOf(m));
   });
   if (endAt < 0) endAt = html.length;
   const helpers=html.slice(html.indexOf('const SCHEDULE_COLORS'), endAt);
   vm.runInContext(fn('cacheKey')+'\n'+fn('courseSpan')+'\n'+fn('esc')+'\n'+fn('unionTeachers')+'\n'+fn('joinUnique')+'\n'+fn('coalesceCoTeachers')+'\n'+helpers+'\n'+fn('initWeekSwipe'),ctx);
-  ctx.messages=[];ctx.scheduleTip=m=>ctx.messages.push(m);ctx.renderResult=(type,data)=>{ctx.rendered={type,data}};
+  ctx.messages=[];ctx.scheduleTip=m=>ctx.messages.push(m);ctx.renderResult=(type,data,options)=>{ctx.rendered={type,data,options}};
   return {ctx,elements,handlers,cache};
 }
 test('uncached week switches to an empty week with a tip',()=>{
@@ -45,6 +45,7 @@ test('uncached week switches to an empty week with a tip',()=>{
   assert.equal(ctx.switchScheduleWeek(9),true);
   assert.equal(elements.queryWeek.value,'9');
   assert.equal(ctx.rendered.data.courses.length,0);assert.equal(ctx.rendered.data.emptyWeek,true);
+  assert.equal(ctx.rendered.options.preserveFloats,true);
   assert.equal(ctx.messages.length,1);
 });
 test('a cached empty week is a valid destination; blank selection defaults to current week',()=>{
@@ -64,6 +65,7 @@ test('swipe preview resolves a blank week against current week and commits cache
   // 切换在滑出动画结束后（250ms）才落地，等动画收尾再断言
   await new Promise(r=>setTimeout(r,350));
   assert.equal(elements.queryWeek.value,'9');assert.equal(ctx.rendered.type,'self');
+  assert.equal(ctx.rendered.options.preserveFloats,true);
 });
 test('other week has no today marker; unsafe course names are escaped',()=>{
   const {ctx}=context();

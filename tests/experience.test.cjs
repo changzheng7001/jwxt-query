@@ -32,20 +32,69 @@ test('system appearance follows Android and manual selection survives system cha
 test('web preview can follow media query without a native Android bridge',()=>{
  const {ctx,attrs}=context();delete ctx.window.Android;ctx.window.matchMedia=()=>({matches:true});ctx.setThemeMode('system');assert.equal(attrs['data-theme'],'dark');
 });
-test('all four panels stay on screen and nonoverlapping through expand/collapse cycles',()=>{
- const {ctx,elements,body}=context();body.classList.add('in-result');
- ctx.FLOAT_PANEL_IDS.forEach((id,i)=>{elements[id]={classList:classes(['open']),style:{},querySelector:s=>s==='.card'?{scrollHeight:[120,200,600,450][i]}:{setAttribute(){}}};});
- elements.mainTopbar={getBoundingClientRect:()=>({bottom:80})};elements.bottomNav={getBoundingClientRect:()=>({top:570,height:70})};
- /* layoutOpenFloats 末尾会同步磁贴贴边类，圆角/描边三态的判定函数要一并载入 */
- vm.runInContext([fn('applyFloatEdge'),fn('syncFloatEdges'),fn('edgeByDock'),fn('floatColumns'),fn('layoutFloatColumn'),fn('layoutOpenFloats'),fn('resetFloatLayout')].join('\n'),ctx);
- for(let cycle=0;cycle<4;cycle++){
-  if(cycle)elements[ctx.FLOAT_PANEL_IDS[cycle-1]].classList.remove('open');ctx.layoutOpenFloats();let edge=88;
-  /* V320 起，展开面板不再把后面的磁贴 display:none 抹掉，而是把它们往下推。
-     所以「所有磁贴都在屏幕内」这条不再成立，改写为：面板间不重叠、展开的那个必须在屏幕内、
-     后面的磁贴允许被推出屏幕但必须仍在布局里（top 递增、有高度）。 */
-  ctx.FLOAT_PANEL_IDS.forEach(id=>{const p=elements[id],top=parseFloat(p.style.top),height=parseFloat(p.style.height);assert.ok(top>=edge-.01,'面板不能重叠');assert.ok(height>0);if(p.classList.contains('open'))assert.ok(top+height<=562.01,'展开的面板必须留在屏幕内');assert.ok(!p._hiddenByOpen,'后面的磁贴不能被隐藏');edge=top+height+7;});
- }
- body.classList.remove('in-result');ctx.resetFloatLayout();ctx.FLOAT_PANEL_IDS.forEach(id=>{assert.equal(elements[id].classList.contains('open'),false,'重置后面板应全部收起');assert.equal(elements[id].classList.contains('panel-floating'),true,'面板应保持磁贴态');});
+function floatContext(heights) {
+  const {ctx,elements}=context();
+  ctx.FLOAT_PANEL_IDS.push('qtile_exam','settingsTile');
+  ctx.window.innerWidth=390;
+  ctx.FLOAT_PANEL_IDS.forEach((id,index)=>{
+    elements[id]={
+      id, classList:classes(), style:{}, offsetWidth:258,
+      querySelector:selector=>selector==='.card' ? {scrollHeight:heights[index]} : null
+    };
+  });
+  elements.mainTopbar={getBoundingClientRect:()=>({bottom:80})};
+  elements.bottomNav={getBoundingClientRect:()=>({top:570,height:70})};
+  const constants=html.slice(html.indexOf('const FLOAT_TILE_HEIGHT'),html.indexOf('function resetFloatLayout'));
+  const functions=['edgeByDock','placeFloatPanels','layoutFloatColumn','floatColumns','layoutOpenFloats','resetFloatLayout','isOneShotTile'];
+  vm.runInContext(constants+functions.map(fn).join('\n'),ctx);
+  return {
+    ctx, elements,
+    top:id=>parseFloat(elements[id].style.top),
+    height:id=>parseFloat(elements[id].style.height),
+    open:id=>elements[id].classList.add('open')
+  };
+}
+test('expanded panels get their full height before intervening tiles and may push tiles off screen',()=>{
+  const {ctx,top,height,open}=floatContext([198,100,227,110]);
+  open('todaySection');
+  open('querySection');
+  ctx.layoutOpenFloats();
+  assert.equal(height('todaySection'),200);
+  assert.equal(height('querySection'),229);
+  assert.equal(top('querySection'),top('todaySection')+200+7);
+  assert.ok(top('browseNav')>=top('querySection')+229+7);
+  assert.ok(top('qtile_exam')>562);
+  assert.equal(height('browseNav'),68);
+});
+test('expanded panels share the screen when their content is taller than the viewport',()=>{
+  const {ctx,elements,top,height,open}=floatContext([120,200,600,450]);
+  const ids=['todaySection','browseNav','querySection','cacheInfoSection'];
+  ids.forEach(open);
+  elements.browseNav.classList.add('dock-left');
+  ctx.layoutOpenFloats();
+  ids.forEach((id,index)=>{
+    if(index) assert.ok(top(id)>=top(ids[index-1])+height(ids[index-1])+6.99);
+    assert.ok(height(id)>0 && top(id)+height(id)<=562.01);
+  });
+  ctx.resetFloatLayout();
+  ids.forEach(id=>{
+    assert.ok(!elements[id].classList.contains('open'));
+    assert.ok(elements[id].classList.contains('panel-floating'));
+  });
+  assert.ok(elements.browseNav.classList.contains('dock-left'));
+});
+test('docking mixed tile types compacts each column immediately',()=>{
+  const {ctx,elements,top,height}=floatContext([]);
+  elements.todaySection.classList.add('dock-left');
+  ctx.layoutOpenFloats();
+  elements.qtile_exam.classList.add('dock-left');
+  ctx.layoutOpenFloats();
+  assert.equal(top('qtile_exam'),top('todaySection')+height('todaySection')+7);
+  assert.equal(top('settingsTile'),top('cacheInfoSection')+height('cacheInfoSection')+7);
+  assert.ok(elements.qtile_exam.classList.contains('edge-l'));
+  elements.todaySection.classList.remove('dock-left');
+  ctx.layoutOpenFloats();
+  assert.equal(top('qtile_exam'),top('todaySection'));
 });
 test('panels stay in tile state and only expand when open',()=>{
  const {ctx,elements}=context();

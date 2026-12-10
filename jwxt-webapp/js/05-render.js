@@ -387,8 +387,8 @@ function showEmptyDetail(building, dayIdx, slotIdx) {
 /* 渲染兜底：任何一步抛错都要留下可读的内容和可操作的重试入口。
    以前 throw 会停在中途——body 已经带上 in-result/schedule-result，
    #resultContent 还是空的，屏幕就变成一整片米色 + 右边缘磁贴，没有任何自救路径。 */
-function renderResult(type, data) {
-  try { return renderResultImpl(type, data); }
+function renderResult(type, data, options) {
+  try { return renderResultImpl(type, data, options); }
   catch (e) {
     try { console.error('[render] failed', e); } catch (_) {}
     var el0 = document.getElementById('resultContent');
@@ -604,7 +604,7 @@ function renderEmptyPane(el, data) {
   }
 }
 
-function renderResultImpl(type, data) {
+function renderResultImpl(type, data, {preserveFloats = false} = {}) {
   const el = document.getElementById('resultContent');
   S.lastType = type;
   try { localStorage.setItem('jwxt_queryType', type); } catch (e) {} S.lastData = data;
@@ -617,7 +617,7 @@ function renderResultImpl(type, data) {
   document.body.classList.toggle('sched-list', isSchedule && S.scheduleForm === 'list');
   document.getElementById('backCurrentWeek').hidden = !isSchedule;
   ['tbToggleForm','tbRefreshResult'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = isSchedule ? '' : 'none'; });
-  collapseFloats();
+  if (!preserveFloats) collapseFloats();
 
   // 统一更新顶栏标题
   var TYPE_NAMES = {self:'我的课表', teacher:'教师课表', classroom:'教室课表', class:'班级课表', course:'课程课表', courselist:'课程列表',
@@ -912,7 +912,7 @@ function initWeekSwipe() {
           try { document.getElementById('queryWeek').value = String(tgt.week); } catch (e) {}
           S.listDay = tgt.day;
           var c = scheduleCache(tgt.week);
-          renderResult(S.queryType, (c && c.data) || S.lastData || { courses: [] });
+          renderResult(S.queryType, (c && c.data) || S.lastData || { courses: [] }, {preserveFloats: true});
         } else {
           setListDay(tgt.day);
         }

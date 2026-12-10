@@ -85,120 +85,78 @@ function toggleCacheInfo() {
   else { body.style.display = 'none'; caret.classList.remove('open'); }
 }
 
-// 展开面板和收起标签共同排布，每次从内容重新测量，清除旧尺寸。
+// 展开面板和收起标签共用左右停靠列。
 const FLOAT_PANEL_IDS = ['todaySection','browseNav','querySection','cacheInfoSection','siteSection','settingsTile'];
+const FLOAT_TILE_HEIGHT = 68;
+const FLOAT_GAP = 7;
+var _floatLayoutSig = '';
+
 function resetFloatLayout() {
-  _floatLayoutSig=''; /* 尺寸已被清空，必须强制重排一次 */
-  /* 查询触发的收回走这里：#querySection 等有 width .3s 过渡，
-     高度却被立即改成磁贴 68px，动画期间出现“宽矮块”即 perceived 卡顿。
-     收回瞬间禁过渡，下一帧恢复，手动点按的开合动画不受影响 */
-  FLOAT_PANEL_IDS.forEach(function(id){var el=document.getElementById(id);if(!el)return;el.classList.remove('open','avoid-left','avoid-right');['top','height','maxHeight','transform'].forEach(function(k){el.style[k]='';});el.style.transition='none';});
-  syncFloatingPanels();layoutOpenFloats();
-  requestAnimationFrame(function(){FLOAT_PANEL_IDS.forEach(function(id){var el=document.getElementById(id);if(el)el.style.transition='';});});
-}
-var _floatLayoutSig='';
-/* 圆角与描边按“是否贴着屏幕边缘”决定：
-   app.css 把收起态写成 9px 0 0 9px、展开态写成 16px 0 0 16px，只有贴右边缘时才对；
-   面板被拖到屏幕中间后，右边两角是直角、右侧也没有描边，看着像被切了一刀。
-   这里只打 edge-r / edge-l 两个类，样式在 index.html 最后一个样式块。 */
-function applyFloatEdge(el, left, right) {
-  var w = window.innerWidth || 375;
-  var atR = right >= w - 2, atL = left <= 2;
-  el.classList.toggle('edge-r', atR && !atL);
-  el.classList.toggle('edge-l', atL && !atR);
-}
-function syncFloatEdges() {
   FLOAT_PANEL_IDS.forEach(function (id) {
     var el = document.getElementById(id);
-    if (!el || !el.classList.contains('panel-floating')) return;
-    /* 正在拖动或正在回弹时 transform 还在变，量到的是中间位置，会把类判错：
-       拖动中由 applyFloatEdge 按位移推算，回弹中由 end() 按停靠边直接定。 */
-    if (getComputedStyle(el).transform !== 'none') return;
-    var r = el.getBoundingClientRect();
-    applyFloatEdge(el, r.left, r.right);
+    if (el) el.classList.remove('open', 'fx-in', 'fx-out');
   });
-}
-/* 回弹动画期间先按“最终停靠边”把类定好，别等动画放完再量 */
-function edgeByDock(el) {
-  var toLeft = el.classList.contains('dock-left');
-  el.classList.toggle('edge-l', toLeft);
-  el.classList.toggle('edge-r', !toLeft);
+  layoutOpenFloats();
 }
 
-/* 一列磁贴自上而下排：展开的面板吃自然高度，收起的磁贴固定高度。
-   放不下时展开面板自己封顶，但绝不允许压到下一个——最后还有一道实测兜底。 */
+// 拖动时按实际位置处理圆角，停靠后只看最终所在的一侧。
+function applyFloatEdge(el, left, right) {
+  var width = window.innerWidth || 375;
+  var atRight = right >= width - 2, atLeft = left <= 2;
+  el.classList.toggle('edge-r', atRight && !atLeft);
+  el.classList.toggle('edge-l', atLeft && !atRight);
+}
+function edgeByDock(el) {
+  var left = el.classList.contains('dock-left');
+  el.classList.toggle('edge-l', left);
+  el.classList.toggle('edge-r', !left);
+}
+
+function placeFloatPanels(panels, top, heightOf) {
+  panels.forEach(function (el) {
+    var height = heightOf ? heightOf(el) : FLOAT_TILE_HEIGHT;
+    el.style.top = top + 'px';
+    el.style.height = height + 'px';
+    top += height + FLOAT_GAP;
+  });
+  return top;
+}
 function layoutFloatColumn(col, top, bottom) {
-  if (!col.length) return;
-  var gap = 7, TILE = 68;
-  var openIdx = [];
-  col.forEach(function (el, i) { if (el.classList.contains('open')) openIdx.push(i); });
-  /* 同一列里开了两个以上面板时，把收起的磁贴压矮，把空间让给展开的面板，
-     否则「想全开」永远做不到：光磁贴就占掉半屏。 */
-  var tile = openIdx.length > 1 ? 46 : TILE;
-  /* 先统一清尺寸（写），再统一量内容（读），避免逐个面板 写→读→写 触发多次强制重排 */
-  col.forEach(function (el) { el.style.height = ''; el.style.maxHeight = ''; });
-  var desired = col.map(function (el) {
-    var card = el.querySelector('.card');
-    return el.classList.contains('open') ? Math.max(tile, (card ? card.scrollHeight : 100) + 2) : tile;
-  });
-  var heights = desired.map(function (d, i) { return col[i].classList.contains('open') ? Math.max(tile, d) : tile; });
-  var available = Math.max(1, bottom - top - gap * (col.length - 1));
-  if (openIdx.length === 1) {
-    /* 单开：展开面板吃掉自然高度，把后面的磁贴整体推下去。
-       高度上限是「到底边再留 26px」，保证下一个磁贴露出一点头，看得出下面还有东西。 */
-    var cursor2 = top;
-    for (var _i = 0; _i < col.length; _i++) {
-      if (col[_i].classList.contains('open')) heights[_i] = Math.min(heights[_i], Math.max(tile, bottom - cursor2 - 26));
-      cursor2 += heights[_i] + gap;
-    }
-  } else if (openIdx.length > 1) {
-    /* 多个面板同时展开：先按剩余空间均分，再逐个封顶，保证都在屏内、不互相压死 */
-    var tileCount2 = col.length - openIdx.length;
-    var rest2 = Math.max(0, available - tile * tileCount2);
-    var share2 = rest2 / openIdx.length;
-    openIdx.forEach(function (i) { heights[i] = Math.min(Math.max(desired[i], tile), Math.max(tile, share2)); });
-    var cursor3 = top;
-    for (var _j = 0; _j < col.length; _j++) {
-      if (col[_j].classList.contains('open')) heights[_j] = Math.min(heights[_j], Math.max(40, bottom - cursor3));
-      cursor3 += heights[_j] + gap;
-    }
-  } else {
-    heights = allocatePanelHeights(desired, available);
+  if (!col.length) return top;
+  var open = col.filter(function (el) { return el.classList.contains('open'); });
+  if (!open.length) {
+    var tileHeight = Math.min(FLOAT_TILE_HEIGHT, Math.max(1, (bottom - top - FLOAT_GAP * (col.length - 1)) / col.length));
+    return placeFloatPanels(col, top, function () { return tileHeight; });
   }
-  var y = top;
-  col.forEach(function (el, i) {
-    el.style.height = heights[i] + 'px'; el.style.maxHeight = heights[i] + 'px'; el.style.top = y + 'px';
-    y += heights[i] + gap;
+
+  // 展开的面板先拿自然高度。只有它们本身也放不下时，才分配滚动空间。
+  var desired = open.map(function (el) {
     var card = el.querySelector('.card');
-    if (card && card.style && el.classList.contains('open')) {
-      card.style.overflowY = 'auto'; card.style.webkitOverflowScrolling = 'touch'; card.style.maxHeight = (heights[i] - 2) + 'px';
-      /* 面板滑到尽头后不要把滚动传给底层页面（设置页里表现为「滑磁贴结果底下设置页跟着跑」） */
-      card.style.overscrollBehaviorY = 'contain';
-      /* 内容超出时底部渐隐，避免“半行被硬裁”的观感。
-         原来无条件加，内容刚好放得下时也会把最下面 34px 淡掉——查询面板底部那排
-         「查询 / 刷新」按钮的下半截因此是半透明的。改成只有真的溢出才加。 */
-      var overflows = card.scrollHeight > card.clientHeight + 1;
-      card.style.webkitMaskImage = overflows ? 'linear-gradient(180deg,#000 0,#000 calc(100% - 34px),rgba(0,0,0,.45) 100%)' : '';
-      card.style.maskImage = card.style.webkitMaskImage;
-    }
+    return Math.max(FLOAT_TILE_HEIGHT, (card ? card.scrollHeight : 100) + 2);
   });
-  /* 实测兜底：算出来的高度和真正画出来的不一定一致（内容后到、动画中途量到旧值、
-     或者上一次拖动留下了 transform）。这里按真实位置逐个往下推，磁贴之间绝不许重叠。 */
-  var prevBottom = -1e9;
-  col.forEach(function (el) {
-    if (el.classList.contains('is-dragging')) return;
-    if (!el.getBoundingClientRect) return;
-    var r = el.getBoundingClientRect();
-    var need = prevBottom + gap;
-    if (r.top < need - 0.5) {
-      var push = need - r.top;
-      el.style.top = (parseFloat(el.style.top) || 0) + push + 'px';
-      r = el.getBoundingClientRect();
+  var available = Math.max(open.length, bottom - top - FLOAT_GAP * (open.length - 1));
+  var total = desired.reduce(function (sum, height) { return sum + height; }, 0);
+  var heights = total <= available ? desired : allocatePanelHeights(desired, available);
+  var openHeights = new Map(open.map(function (el, index) { return [el, heights[index]]; }));
+
+  // 有余量时保持磁贴原顺序；占用展开空间的磁贴移到末尾，允许出屏。
+  var remaining = available - total;
+  var deferred = [];
+  var ordered = col.filter(function (el) {
+    if (openHeights.has(el)) return true;
+    if (remaining >= FLOAT_TILE_HEIGHT + FLOAT_GAP) {
+      remaining -= FLOAT_TILE_HEIGHT + FLOAT_GAP;
+      return true;
     }
-    prevBottom = r.bottom;
+    deferred.push(el);
+    return false;
+  });
+  return placeFloatPanels(ordered.concat(deferred), top, function (el) {
+    return openHeights.get(el) || FLOAT_TILE_HEIGHT;
   });
 }
-/* 磁贴分左右两列，各自独立往下排：左边的磁贴不影响右边，右边移走一个剩下的自动补位。 */
+
+/* 未展开时左右两列各自补位。窄屏两侧都有宽面板时，展开面板共用一条纵向排列。 */
 function floatColumns(panels) {
   var left = [], right = [];
   panels.forEach(function (el) { (el.classList.contains('dock-left') ? left : right).push(el); });
@@ -206,46 +164,51 @@ function floatColumns(panels) {
 }
 function layoutOpenFloats(force) {
   syncFloatingPanels();
-  /* 设置页不再单独跳过：磁贴集合/顺序/位置必须跟首页一致（V286） */
-  var allPanels=FLOAT_PANEL_IDS.map(function(id){return document.getElementById(id);}).filter(function(el){return el&&el.classList.contains('panel-floating');});
-  /* 全部收起时磁贴高度固定 68px，布局只取决于视口与面板集合；
-     签名没变就直接跳过，避免每次查询/渲染都强制重排整列磁贴（收回卡顿的主因之一） */
-  var openIds=allPanels.filter(function(el){return el.classList.contains('open');}).map(function(el){return el.id;}).join(',');
-  var navEl=document.getElementById('bottomNav');
-  var sig=[openIds,window.innerHeight,window.visualViewport?Math.round(window.visualViewport.height):0,
-    document.body.classList.contains('in-result')?1:0,
-    navEl?getComputedStyle(navEl).display:'',
-    allPanels.map(function(el){return el.id+(el.classList.contains('panel-off')?'x':'')+(el.classList.contains('dock-left')?'L':'R');}).join('|')].join('#');
-  if(!openIds&&sig===_floatLayoutSig)return;
-  _floatLayoutSig=sig;
-  /* V320：展开面板不再把后面的磁贴 display:none 凭空抹掉。
-     之前最后一个展开面板之后的所有磁贴直接消失，观感是「点一下下面的东西全没了」。
-     现在它们保持显示，只是被展开面板推下去（top 变大），收起时再滑回原位。 */
-  allPanels.forEach(function(el){ if(el._hiddenByOpen){ el.style.removeProperty('display'); el._hiddenByOpen=false; } });
-  var panels=allPanels.filter(function(el){return el.style.display!=='none'&&!el.classList.contains('panel-off');});
-  if(!panels.length)return;
-  /* 拖动残留必须清掉：布局只认 top/height，身上留着 transform 的面板会被拽到别的位置，
-     展开多个时看起来就是「面板互相压住、展不全」。正在拖的那块不动。 */
-  panels.forEach(function(el){
-    if(el.classList.contains('is-dragging'))return;
-    if(el.style.transform){el.style.transform='';el.style.transformOrigin='';}
+  var panels = FLOAT_PANEL_IDS.map(function (id) { return document.getElementById(id); }).filter(function (el) {
+    return el && el.classList.contains('panel-floating') && !el.classList.contains('panel-off') && getComputedStyle(el).display !== 'none';
   });
-  var header=document.getElementById('mainTopbar'),top=Math.max(8,header?header.getBoundingClientRect().bottom+8:88)+36,bottom=window.innerHeight-10;
-  var nav=document.getElementById('bottomNav');if(nav&&getComputedStyle(nav).display!=='none'){var rect=nav.getBoundingClientRect();if(rect.height&&rect.top>top)bottom=Math.min(bottom,rect.top-8);}
-  if(window.visualViewport)bottom=Math.min(bottom,window.visualViewport.height-8);
-  var cols=floatColumns(panels);
-  layoutFloatColumn(cols.left, top, bottom);
-  layoutFloatColumn(cols.right, top, bottom);
-  syncFloatEdges();
+  var header = document.getElementById('mainTopbar');
+  var top = Math.max(8, header ? header.getBoundingClientRect().bottom + 8 : 88) + 36;
+  var bottom = window.innerHeight - 10;
+  var nav = document.getElementById('bottomNav');
+  if (nav && getComputedStyle(nav).display !== 'none') {
+    var rect = nav.getBoundingClientRect();
+    if (rect.height && rect.top > top) bottom = Math.min(bottom, rect.top - 8);
+  }
+  if (window.visualViewport) bottom = Math.min(bottom, window.visualViewport.height - 8);
+
+  var open = panels.filter(function (el) { return el.classList.contains('open'); });
+  var signature = [top, bottom, panels.map(function (el) {
+    return el.id + (el.classList.contains('dock-left') ? 'L' : 'R');
+  }).join('|')].join('#');
+  if (!open.length && force !== true && signature === _floatLayoutSig) return;
+  _floatLayoutSig = open.length ? '' : signature;
+
+  panels.forEach(function (el) {
+    if (!el.classList.contains('is-dragging')) edgeByDock(el);
+  });
+  var cols = floatColumns(panels);
+  var openCols = floatColumns(open);
+  var leftWidth = Math.max(0, ...openCols.left.map(function (el) { return el.offsetWidth; }));
+  var rightWidth = Math.max(0, ...openCols.right.map(function (el) { return el.offsetWidth; }));
+  if (leftWidth && rightWidth && leftWidth + rightWidth > window.innerWidth) {
+    var next = layoutFloatColumn(open, top, bottom);
+    placeFloatPanels(cols.left.filter(function (el) { return !el.classList.contains('open'); }), next);
+    placeFloatPanels(cols.right.filter(function (el) { return !el.classList.contains('open'); }), next);
+  } else {
+    layoutFloatColumn(cols.left, top, bottom);
+    layoutFloatColumn(cols.right, top, bottom);
+  }
 }
 /* 停靠边要记住：关掉 App 再开还在原边 */
 function saveDockSide(id, left) { try { localStorage.setItem('jwxt_dock_' + id, left ? 'left' : 'right'); } catch (e) {} }
+function loadDockSide(el) {
+  try { el.classList.toggle('dock-left', localStorage.getItem('jwxt_dock_' + el.id) === 'left'); } catch (e) {}
+}
 function loadDockSides() {
   FLOAT_PANEL_IDS.forEach(function (id) {
-    var el = document.getElementById(id); if (!el) return;
-    var v = null; try { v = localStorage.getItem('jwxt_dock_' + id); } catch (e) {}
-    if (v === 'left') el.classList.add('dock-left');
-    else if (v === 'right') el.classList.remove('dock-left');
+    var el = document.getElementById(id);
+    if (el) loadDockSide(el);
   });
 }
 function toggleDockFloat(id) {
@@ -273,10 +236,6 @@ function toggleDockFloat(id) {
   }
   if(id==='cacheInfoSection'&&target.classList.contains('open'))document.getElementById('cacheBody').style.display='block';
   layoutOpenFloats();
-  /* 卡片是带入场动画长出来的，刚加 .open 那一刻量到的高度可能偏小，
-     动效放完再量一次并重排，否则展开多个面板时会按旧高度排、互相压住。 */
-  clearTimeout(target._relayoutT);
-  target._relayoutT=setTimeout(function(){_floatLayoutSig='';try{layoutOpenFloats();}catch(e){}},400);
 }
 function toggleFloat(id) { toggleDockFloat(id); }
 function openSettingsTile() {
@@ -293,6 +252,7 @@ function openSettingsTile() {
 }
 function openSiteTile() {
   var el = document.getElementById('siteSection');
+  if (el && el._justDragged) return;
   if (el) {
     el.classList.remove('tile-bounce');
     void el.offsetWidth;
@@ -401,6 +361,7 @@ function applyHomeTiles() {
         el.id = id;
         el.className = 'query-tile';
         el.innerHTML = '<div class="fd-tab">' + d.tab + '</div>';
+        loadDockSide(el);
         try { bindFloatDrag(el, id); } catch (err) {}
         el.addEventListener('click', function (e) {
           var tab = e.target && e.target.closest ? e.target.closest('.fd-tab') : null;
@@ -428,6 +389,7 @@ function applyHomeTiles() {
 }
 function openQueryTile(v) {
   var el = document.getElementById('qtile_' + v);
+  if (el && el._justDragged) return;
   if (el) {
     el.classList.remove('tile-bounce');
     void el.offsetWidth;
@@ -567,6 +529,7 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 
 window.addEventListener('resize', layoutOpenFloats);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', layoutOpenFloats);
 window.addEventListener('DOMContentLoaded', function() {
   FLOAT_PANEL_IDS.forEach(function(id) {
     var el = document.getElementById(id);
@@ -593,9 +556,9 @@ window.addEventListener('DOMContentLoaded', function() {
 function bindFloatDrag(el, id) {
   if (!el || el._dragBound) return;
   el._dragBound = true;
-  var sx = 0, sy = 0, ox = 0, oy = 0, dragging = false, moved = false;
+  var sx = 0, sy = 0, dragging = false, moved = false;
   var baseRect = null; /* 抬起瞬间的 rect（含放大），拖动中按 dx 推算左右边缘 */
-  var holdTimer = null, holdOk = false, origTransform = '';
+  var holdTimer = null;
   function clearHold() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } }
   /* 抬起的那块是半透明的，玻璃会把压在他下面的磁贴的白色描边采样上来，
      看起来像磁贴外面多了一圈（V309 真机反馈）。不能靠把抬起态改实底解决——那样就不透了。
@@ -634,22 +597,18 @@ function bindFloatDrag(el, id) {
   var liftScale = LIFT_SCALE;
   function liftTransform(tx, ty) { return 'translate(' + tx + 'px,' + ty + 'px) scale(' + liftScale + ')'; }
   function beginDrag(x, y) {
-    holdOk = true; dragging = true; moved = false; sx = x; sy = y;
-    el.style.transition = 'none';
-    origTransform = el.style.transform || '';
-    var m2 = origTransform.match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)/);
-    ox = m2 ? parseFloat(m2[1]) : 0;
-    oy = m2 ? parseFloat(m2[2]) : 0;
-    var onLeft = el.classList.contains('dock-left') || el.classList.contains('avoid-left');
+    dragging = true; moved = false; sx = x; sy = y;
+    el.style.setProperty('transition', 'none', 'important');
+    var onLeft = el.classList.contains('dock-left');
     liftScale = el.classList.contains('open') ? 1 : LIFT_SCALE;
     el.style.transformOrigin = onLeft ? 'left center' : 'right center';
-    el.style.transform = liftTransform(ox, oy);
+    el.style.transform = liftTransform(0, 0);
     baseRect = el.getBoundingClientRect();
     applyFloatEdge(el, baseRect.left, baseRect.right);
     liftOn(); buzz(40);
   }
   function holdStart(x, y, delay) {
-    holdOk = false; clearHold(); sx = x; sy = y;
+    clearHold(); sx = x; sy = y;
     var _x = x, _y = y;
     holdTimer = setTimeout(function () { beginDrag(_x, _y); }, delay);
   }
@@ -688,52 +647,35 @@ function bindFloatDrag(el, id) {
     var dx = x - sx, dy = y - sy;
     if (Math.abs(dx) > 3 || Math.abs(dy) > 3) { moved = true; el._justDragged = true; }
     if (!moved) return;
-    el.style.transform = liftTransform(ox + dx, oy + dy);
+    el.style.transform = liftTransform(dx, dy);
     if (baseRect) applyFloatEdge(el, baseRect.left + dx, baseRect.right + dx);
     markTilesUnder();
     if (e && e.cancelable) e.preventDefault();
   }
-  function end() {
+  function end(event) {
     clearHold();
-    liftOff();
     if (!dragging) return;
     dragging = false;
-    if (!moved) {
-      /* 只是长按没拖：缩回去，位置回到长按前的样子（不能直接清空，布局可能正靠 transform 定位） */
-      el.style.transition = 'transform .2s ease';
-      el.style.transform = origTransform;
-      el.style.transformOrigin = '';
-      baseRect = null;
-      edgeByDock(el);
-      setTimeout(syncFloatEdges, 260);
-      return;
+    if (moved) {
+      setTimeout(function () { el._justDragged = false; }, 460);
+      if (event.type !== 'touchcancel' && el.classList.contains('panel-floating')) {
+        var rect = el.getBoundingClientRect();
+        var toLeft = rect.left + rect.width / 2 < window.innerWidth / 2;
+        el.classList.toggle('dock-left', toLeft);
+        saveDockSide(id, toLeft);
+        el.classList.remove('open', 'fx-in', 'fx-out');
+        buzz(22);
+      }
     }
-    buzz(22);
-    setTimeout(function () { el._justDragged = false; }, 460);
-    el.style.transition = 'transform .34s cubic-bezier(.22,.9,.24,1)';
-    var isResult = el.classList.contains('panel-floating');
-    var w = window.innerWidth || 375;
-    var rect = el.getBoundingClientRect();
-    var cx = rect.left + rect.width / 2;
-    if (isResult) {
-      /* 所有磁贴（含官网、设置这类一次性磁贴）都能拖到左边停靠：
-         拖到哪半边就停哪边，记住选择；可展开的面板松手后收起回磁贴列。
-         左右两列各自独立排布，这边少一个那边不会跟着动，位置由 layoutOpenFloats 补位。 */
-      var toLeft = cx < w / 2;
-      el.classList.toggle('dock-left', toLeft);
-      saveDockSide(id, toLeft);
-      if (!isOneShotTile(id)) el.classList.remove('open');
-      edgeByDock(el);
-      _floatLayoutSig = '';
-      requestAnimationFrame(function () {
-        layoutOpenFloats();
-        requestAnimationFrame(function () {
-          el.style.transform = ''; el.style.transformOrigin = '';
-          baseRect = null;
-          setTimeout(syncFloatEdges, 400);
-        });
-      });
-    }
+    liftOff();
+    el.style.transform = '';
+    el.style.transformOrigin = '';
+    baseRect = null;
+    edgeByDock(el);
+    layoutOpenFloats(true);
+    // 先落到目标位置再恢复过渡，防止停靠换边和拖动偏移分别生效。
+    void el.offsetTop;
+    el.style.removeProperty('transition');
   }
   el.addEventListener('touchstart', function (e) { start(e.touches[0].clientX, e.touches[0].clientY, e); }, { passive: true });
   el.addEventListener('touchmove', function (e) { move(e.touches[0].clientX, e.touches[0].clientY, e); }, { passive: false });
@@ -747,7 +689,6 @@ function initFloatDrag() {
   FLOAT_PANEL_IDS.slice().forEach(function (id) {
     bindFloatDrag(document.getElementById(id), id);
   });
-  syncFloatEdges();
 }
 
 /* ==== 界面皮肤：plain（默认·无图）/ tangyun（唐韵书声） ==== */

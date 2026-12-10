@@ -1099,6 +1099,12 @@ html[data-theme] body .panel-floating[class]{
              max-height .26s cubic-bezier(.22,.61,.36,1), top .26s cubic-bezier(.22,.61,.36,1) !important;
   will-change:height, top;
 }
+html body .panel-floating.open > .card{
+  max-height:100%;
+  overflow-y:auto;
+  overscroll-behavior-y:contain;
+  -webkit-overflow-scrolling:touch;
+}
 /* 展开时内容淡入、收起时淡出，避免宽度一步到位时内容「跳出来」 */
 /* V325：展开/收起动效重做。宽度仍然不做过渡（V313 真机「先偏宽再闪一下」的根因是
    两条宽度规则在过渡期间插值不一致），宽度直接到位，突变感交给高度 + 内容位移抵消。

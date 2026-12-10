@@ -718,10 +718,10 @@ function switchScheduleWeek(w) {
   if (!cached || !cached.data || !Array.isArray(cached.data.courses) || cached.data.error) {
     // 没有缓存也切过去，显示空的课表
     scheduleTip('第'+w+'周暂无缓存，可点查询拉取本周数据');
-    renderResult(S.queryType, {courses:[], week:w, emptyWeek:true});
+    renderResult(S.queryType, {courses:[], week:w, emptyWeek:true}, {preserveFloats: true});
     return true;
   }
-  renderResult(S.queryType, cached.data);
+  renderResult(S.queryType, cached.data, {preserveFloats: true});
   return true;
 }
 function closeWeekPicker() {
@@ -766,7 +766,7 @@ function listDay() {
 }
 function setListDay(d) {
   S.listDay = ((d - 1 + 7) % 7) + 1;
-  renderResult(S.queryType, S.lastData);
+  renderResult(S.queryType, S.lastData, {preserveFloats: true});
 }
 function todayScheduleEntries(data,w,now,day) {
   var wd = day || listDay();

@@ -739,6 +739,17 @@ function initWeekSwipe() {
   function listBox() { return (el.querySelector ? el.querySelector('.tl-cards') : null) || el; }
   function listInd() { return el.querySelector ? el.querySelector('.tl-ind') : null; }
   function listHost() { return el.querySelector ? el.querySelector('.today-schedule-list') : null; }
+  function listStrip() { return el.querySelector ? el.querySelector('.tl-strip') : null; }
+  /* 相邻那一天的「星期 + 周次」：周一再往前一天是上一周的周日，周日再往后一天是下一周的周一，
+     所以可以一直滑下去，不会卡在同一周里打转。周次范围按整学期 1–20 周夹住。 */
+  var MIN_WEEK = 1, MAX_WEEK = 20;
+  function adjacentDayWeek(dir) {
+    var d = listDay() + dir, w = scheduleWeek();
+    if (d > 7) { d = 1; w += 1; }
+    if (d < 1) { d = 7; w -= 1; }
+    if (w < MIN_WEEK || w > MAX_WEEK) return null;
+    return { day: d, week: w };
+  }
   function isCards(node) { return !!(node && node.classList && node.classList.contains('tl-cards')); }
   /* 选中块一格的距离 = 自身宽 + 日期块之间的 6px 间隙 */
   function indStep(ind) { try { return (ind.getBoundingClientRect().width || 44) + 6; } catch (e) { return 50; } }
@@ -760,6 +771,8 @@ function initWeekSwipe() {
     if (lb) { lb.style.transition = ''; lb.style.transform = ''; }
     var lg = el.querySelector ? el.querySelector('.tl-ghost') : null;
     if (lg) { lg.style.display = 'none'; lg.innerHTML = ''; }
+    var st = el.querySelector ? el.querySelector('.tl-strip') : null;
+    if (st && st.classList) st.classList.remove('tl-drag');
   }
   /* 幽灵层必须紧贴当前面板的边缘。原来用 el.clientWidth 当宽度：
      真机上 #resultContent 只要有内边距或滚动条占位，clientWidth 就比面板实际右缘小一截，
@@ -798,20 +811,30 @@ function initWeekSwipe() {
       var lb = listBox();
       if (isCards(lb)) {
         var dir0 = dx < 0 ? 1 : -1;
-        var adjDay = ((listDay() - 1 + dir0 + 7) % 7) + 1;
+        var adj = adjacentDayWeek(dir0);
         var gw = lb.offsetWidth || el.clientWidth || window.innerWidth;
         var gap = gw + 24;
-        if (!adjacent || adjacent.day !== adjDay) {
-          adjacent = { day: adjDay };
+        if (!adj) { /* 已经到学期第一周周一 / 最后一周周日：拖不动，只跟手不回弹 */
+          lb.style.transition = 'none';
+          lb.style.transform = 'translateX(' + (dx * 0.25) + 'px)';
+          if (e.cancelable) e.preventDefault();
+          return;
+        }
+        if (!adjacent || adjacent.day !== adj.day || adjacent.week !== adj.week) {
+          adjacent = { day: adj.day, week: adj.week };
           var g = listGhost();
           if (g) {
-            g.innerHTML = renderTodayCards(S._tlData || S.lastData || { courses: [] }, scheduleWeek(), adjDay);
+            var src = (adj.week === scheduleWeek()) ? null : scheduleCache(adj.week);
+            var gdata = (src && src.data) || S._tlData || S.lastData || { courses: [] };
+            g.innerHTML = renderTodayCards(gdata, adj.week, adj.day);
             g.style.display = 'block';
             g.style.top = lb.offsetTop + 'px';
             g.style.left = lb.offsetLeft + 'px';
             g.style.width = gw + 'px';
           }
         }
+        var strip0 = listStrip();
+        if (strip0 && strip0.classList) strip0.classList.add('tl-drag');
         lb.style.transition = 'none';
         lb.style.transform = 'translateX(' + dx + 'px)';
         var g2 = listGhost();
@@ -849,15 +872,19 @@ function initWeekSwipe() {
   }
   function end() {
     if (!active) return;
-    if (S.scheduleForm === 'list') { // 单列：左右切天
+    if (S.scheduleForm === 'list') { // 单列：左右切天（跨周时连周次一起换）
       const width2 = el.clientWidth || window.innerWidth;
       const lb = listBox();
       const sw = axis === 'h' && Math.abs(dx) > width2 * .18;
       const dir = dx < 0 ? 1 : -1;   // 左滑=下一天，右滑=前一天
       const gap2 = ((lb && lb.offsetWidth) || width2) + 24;
-      const gg = listGhost(), ind2 = listInd();
+      const gg = listGhost(), ind2 = listInd(), strip2 = listStrip();
       const EASE = 'cubic-bezier(.22,.61,.36,1)';
-      if (!sw) {
+      var tgt = adjacentDayWeek(dir);
+      function park() {
+        if (strip2 && strip2.classList) strip2.classList.remove('tl-drag');
+      }
+      if (!sw || !tgt) {
         /* 没到阈值：当前卡片、相邻卡片、选中块一起弹回原位 */
         lb.style.transition = 'transform .22s ' + EASE; lb.style.transform = '';
         if (gg) { gg.style.transition = 'transform .22s ' + EASE; gg.style.transform = 'translateX(' + (dir * gap2) + 'px)'; }
@@ -867,20 +894,28 @@ function initWeekSwipe() {
           lb.style.transition = '';
           if (gg) { gg.style.display = 'none'; gg.innerHTML = ''; gg.style.transition = ''; }
           if (ind2) ind2.style.transition = '';
+          park();
         }, 240);
         return;
       }
       /* 达阈值：当前卡片滑出去，相邻卡片正好滑到原位，选中块落到新那一天 */
-      const targetDay = ((listDay() - 1 + dir + 7) % 7) + 1;
       lb.style.transition = 'transform .24s ' + EASE;
       lb.style.transform = 'translateX(' + (-dir * gap2) + 'px)';
       if (gg) { gg.style.transition = 'transform .24s ' + EASE; gg.style.transform = 'translateX(0px)'; }
-      if (ind2) { ind2.style.transition = 'transform .24s ' + EASE; ind2.style.transform = 'translateX(' + ((targetDay - 1) * indStep(ind2)) + 'px)'; }
+      if (ind2) { ind2.style.transition = 'transform .24s ' + EASE; ind2.style.transform = 'translateX(' + ((tgt.day - 1) * indStep(ind2)) + 'px)'; }
       active = false; axis = null; adjacent = null;
       setTimeout(function () {
         /* 选中块已经手动滑到位：把「上一次的天」记成目标天，重画后不再重复滑一次 */
-        try { S._tlLastDay = targetDay; } catch (e) {}
-        setListDay(targetDay);
+        try { S._tlLastDay = tgt.day; } catch (e) {}
+        if (tgt.week !== scheduleWeek()) {
+          /* 跨周：周次真的变了，左上角周次照常翻转 */
+          try { document.getElementById('queryWeek').value = String(tgt.week); } catch (e) {}
+          S.listDay = tgt.day;
+          var c = scheduleCache(tgt.week);
+          renderResult(S.queryType, (c && c.data) || S.lastData || { courses: [] });
+        } else {
+          setListDay(tgt.day);
+        }
       }, 250);
       return;
     }

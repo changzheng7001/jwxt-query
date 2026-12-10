@@ -884,7 +884,11 @@ function renderScheduleResult(type, data) {
     }
   }
   const w = scheduleWeek();
-  document.getElementById('tbWeekText').textContent = '第 '+w+' 周';
+  /* 只在文字真的变了才写：写成一样的值也会替换文本节点，
+     07-motion 的 MutationObserver 看到节点换了就给左上角周次加翻转动效。
+     同一周内左右滑换天时周次没变，不该有那个「跳一跳」。 */
+  var _tw = document.getElementById('tbWeekText'), _twTxt = '第 '+w+' 周';
+  if (_tw && _tw.textContent !== _twTxt) _tw.textContent = _twTxt;
   /* 非当前学期没有“本周”概念：不做红字提示，也不给“回到本周” */
   var _isCurSem = selectedSemester() === currentSemester();
   document.getElementById('tbWeekText').parentElement.classList.toggle('other-week', _isCurSem && w !== currentWeek());

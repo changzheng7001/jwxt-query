@@ -1480,6 +1480,14 @@ html[data-theme] body #todaySection.panel-floating.open[class] .today-course-scr
 .tl-daybtn.on{ background:transparent; color:#fbf7ee; box-shadow:none; }
 .tl-daybtn.on span{ color:rgba(251,247,238,.66); }
 .tl-daybtn:active{ transform:scale(.94); }
+/* 选中块被拖走的那一瞬间，原来的那天必须马上变回普通格子：
+   .on 平时靠底下的黑块衬白字，黑块一走白字就悬在浅底上，看着像「变淡了」。 */
+/* 要「马上变」，不能走 .tl-daybtn 自带的 .16s 颜色过渡 */
+.tl-strip.tl-drag .tl-daybtn{ transition:none !important; }
+.tl-strip.tl-drag .tl-daybtn.on{ background:rgba(255,255,255,.42); color:var(--label-primary); box-shadow:inset 0 1px 0 rgba(255,255,255,.72); }
+.tl-strip.tl-drag .tl-daybtn.on span{ color:var(--label-secondary); }
+html[data-theme="dark"] .tl-strip.tl-drag .tl-daybtn.on{ background:rgba(255,255,255,.10); color:#f0eadc; }
+html[data-theme="dark"] .tl-strip.tl-drag .tl-daybtn.on span{ color:#b4aca1; }
 html[data-theme="dark"] .tl-daybtn{ background:rgba(255,255,255,.10); color:#f0eadc; box-shadow:inset 0 1px 0 rgba(255,255,255,.10); }
 html[data-theme="dark"] .tl-daybtn span{ color:#b4aca1; }
 html[data-theme="dark"] .tl-daybtn.on{ background:transparent; color:#26302a; }
@@ -1673,8 +1681,34 @@ html[data-theme="dark"] body #detailBody button.small:first-of-type{
   .today-schedule-list{ padding:14px 32px 44px 14px !important; }
   .tl-daybtn strong{ font-size:14px; }
 }
-  .tl-daybtn strong{ font-size:14px; }
+
+/* ==== V327：停到左边的磁贴完全透明 ====
+   左边压着课表的节次列，毛玻璃会把节次糊掉。这里把底、描边、投影、模糊全去掉，
+   只留竖排文字 + 一圈描影保证还认得出。展开的面板有内容要读，保持玻璃不变。 */
+html[data-theme] body .panel-floating.dock-left:not(.open){
+  background:transparent !important;
+  border-color:transparent !important;
+  box-shadow:none !important;
+  -webkit-backdrop-filter:none !important; backdrop-filter:none !important;
 }
+html[data-theme] body .panel-floating.dock-left:not(.open) > .fd-tab{
+  background:transparent !important;
+  border-color:transparent !important;
+  box-shadow:none !important;
+  text-shadow:0 0 2px rgba(255,255,255,.96), 0 0 5px rgba(255,255,255,.88), 0 0 10px rgba(255,255,255,.62);
+}
+html[data-theme="dark"] body .panel-floating.dock-left:not(.open) > .fd-tab{
+  text-shadow:0 0 2px rgba(0,0,0,.96), 0 0 5px rgba(0,0,0,.88), 0 0 10px rgba(0,0,0,.62);
+}
+/* 抬起来拖的时候要看得见：拖动中临时给回半透明底 */
+html[data-theme] body .panel-floating.dock-left.is-dragging:not(.open){
+  background:rgba(255,252,246,.62) !important;
+  -webkit-backdrop-filter:blur(20px) !important; backdrop-filter:blur(20px) !important;
+}
+html[data-theme="dark"] body .panel-floating.dock-left.is-dragging:not(.open){
+  background:rgba(24,28,22,.66) !important;
+}
+
 </style>
 </head>
 <script>
@@ -1926,7 +1960,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V326</span>
+    <span class="settings-version" id="appVNum">V327</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1999,7 +2033,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.44 · V326</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.45 · V327</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

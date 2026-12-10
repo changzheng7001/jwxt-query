@@ -125,6 +125,85 @@ function edgeByDock(el) {
   el.classList.toggle('edge-r', !toLeft);
 }
 
+/* 一列磁贴自上而下排：展开的面板吃自然高度，收起的磁贴固定高度。
+   放不下时展开面板自己封顶，但绝不允许压到下一个——最后还有一道实测兜底。 */
+function layoutFloatColumn(col, top, bottom) {
+  if (!col.length) return;
+  var gap = 7, TILE = 68;
+  var openIdx = [];
+  col.forEach(function (el, i) { if (el.classList.contains('open')) openIdx.push(i); });
+  /* 同一列里开了两个以上面板时，把收起的磁贴压矮，把空间让给展开的面板，
+     否则「想全开」永远做不到：光磁贴就占掉半屏。 */
+  var tile = openIdx.length > 1 ? 46 : TILE;
+  /* 先统一清尺寸（写），再统一量内容（读），避免逐个面板 写→读→写 触发多次强制重排 */
+  col.forEach(function (el) { el.style.height = ''; el.style.maxHeight = ''; });
+  var desired = col.map(function (el) {
+    var card = el.querySelector('.card');
+    return el.classList.contains('open') ? Math.max(tile, (card ? card.scrollHeight : 100) + 2) : tile;
+  });
+  var heights = desired.map(function (d, i) { return col[i].classList.contains('open') ? Math.max(tile, d) : tile; });
+  var available = Math.max(1, bottom - top - gap * (col.length - 1));
+  if (openIdx.length === 1) {
+    /* 单开：展开面板吃掉自然高度，把后面的磁贴整体推下去。
+       高度上限是「到底边再留 26px」，保证下一个磁贴露出一点头，看得出下面还有东西。 */
+    var cursor2 = top;
+    for (var _i = 0; _i < col.length; _i++) {
+      if (col[_i].classList.contains('open')) heights[_i] = Math.min(heights[_i], Math.max(tile, bottom - cursor2 - 26));
+      cursor2 += heights[_i] + gap;
+    }
+  } else if (openIdx.length > 1) {
+    /* 多个面板同时展开：先按剩余空间均分，再逐个封顶，保证都在屏内、不互相压死 */
+    var tileCount2 = col.length - openIdx.length;
+    var rest2 = Math.max(0, available - tile * tileCount2);
+    var share2 = rest2 / openIdx.length;
+    openIdx.forEach(function (i) { heights[i] = Math.min(Math.max(desired[i], tile), Math.max(tile, share2)); });
+    var cursor3 = top;
+    for (var _j = 0; _j < col.length; _j++) {
+      if (col[_j].classList.contains('open')) heights[_j] = Math.min(heights[_j], Math.max(40, bottom - cursor3));
+      cursor3 += heights[_j] + gap;
+    }
+  } else {
+    heights = allocatePanelHeights(desired, available);
+  }
+  var y = top;
+  col.forEach(function (el, i) {
+    el.style.height = heights[i] + 'px'; el.style.maxHeight = heights[i] + 'px'; el.style.top = y + 'px';
+    y += heights[i] + gap;
+    var card = el.querySelector('.card');
+    if (card && card.style && el.classList.contains('open')) {
+      card.style.overflowY = 'auto'; card.style.webkitOverflowScrolling = 'touch'; card.style.maxHeight = (heights[i] - 2) + 'px';
+      /* 面板滑到尽头后不要把滚动传给底层页面（设置页里表现为「滑磁贴结果底下设置页跟着跑」） */
+      card.style.overscrollBehaviorY = 'contain';
+      /* 内容超出时底部渐隐，避免“半行被硬裁”的观感。
+         原来无条件加，内容刚好放得下时也会把最下面 34px 淡掉——查询面板底部那排
+         「查询 / 刷新」按钮的下半截因此是半透明的。改成只有真的溢出才加。 */
+      var overflows = card.scrollHeight > card.clientHeight + 1;
+      card.style.webkitMaskImage = overflows ? 'linear-gradient(180deg,#000 0,#000 calc(100% - 34px),rgba(0,0,0,.45) 100%)' : '';
+      card.style.maskImage = card.style.webkitMaskImage;
+    }
+  });
+  /* 实测兜底：算出来的高度和真正画出来的不一定一致（内容后到、动画中途量到旧值、
+     或者上一次拖动留下了 transform）。这里按真实位置逐个往下推，磁贴之间绝不许重叠。 */
+  var prevBottom = -1e9;
+  col.forEach(function (el) {
+    if (el.classList.contains('is-dragging')) return;
+    if (!el.getBoundingClientRect) return;
+    var r = el.getBoundingClientRect();
+    var need = prevBottom + gap;
+    if (r.top < need - 0.5) {
+      var push = need - r.top;
+      el.style.top = (parseFloat(el.style.top) || 0) + push + 'px';
+      r = el.getBoundingClientRect();
+    }
+    prevBottom = r.bottom;
+  });
+}
+/* 磁贴分左右两列，各自独立往下排：左边的磁贴不影响右边，右边移走一个剩下的自动补位。 */
+function floatColumns(panels) {
+  var left = [], right = [];
+  panels.forEach(function (el) { (el.classList.contains('dock-left') ? left : right).push(el); });
+  return { left: left, right: right };
+}
 function layoutOpenFloats(force) {
   syncFloatingPanels();
   /* 设置页不再单独跳过：磁贴集合/顺序/位置必须跟首页一致（V286） */
@@ -136,72 +215,38 @@ function layoutOpenFloats(force) {
   var sig=[openIds,window.innerHeight,window.visualViewport?Math.round(window.visualViewport.height):0,
     document.body.classList.contains('in-result')?1:0,
     navEl?getComputedStyle(navEl).display:'',
-    allPanels.map(function(el){return el.id+(el.classList.contains('panel-off')?'x':'');}).join('|')].join('#');
+    allPanels.map(function(el){return el.id+(el.classList.contains('panel-off')?'x':'')+(el.classList.contains('dock-left')?'L':'R');}).join('|')].join('#');
   if(!openIds&&sig===_floatLayoutSig)return;
   _floatLayoutSig=sig;
   /* V320：展开面板不再把后面的磁贴 display:none 凭空抹掉。
      之前最后一个展开面板之后的所有磁贴直接消失，观感是「点一下下面的东西全没了」。
-     现在它们保持显示，只是被展开面板推下去（top 变大），收起时再滑回原位。
-     配合 CSS 里 .panel-floating 的 height/top 过渡就是一段连续位移。 */
+     现在它们保持显示，只是被展开面板推下去（top 变大），收起时再滑回原位。 */
   allPanels.forEach(function(el){ if(el._hiddenByOpen){ el.style.removeProperty('display'); el._hiddenByOpen=false; } });
   var panels=allPanels.filter(function(el){return el.style.display!=='none'&&!el.classList.contains('panel-off');});
   if(!panels.length)return;
+  /* 拖动残留必须清掉：布局只认 top/height，身上留着 transform 的面板会被拽到别的位置，
+     展开多个时看起来就是「面板互相压住、展不全」。正在拖的那块不动。 */
+  panels.forEach(function(el){
+    if(el.classList.contains('is-dragging'))return;
+    if(el.style.transform){el.style.transform='';el.style.transformOrigin='';}
+  });
   var header=document.getElementById('mainTopbar'),top=Math.max(8,header?header.getBoundingClientRect().bottom+8:88)+36,bottom=window.innerHeight-10;
   var nav=document.getElementById('bottomNav');if(nav&&getComputedStyle(nav).display!=='none'){var rect=nav.getBoundingClientRect();if(rect.height&&rect.top>top)bottom=Math.min(bottom,rect.top-8);}
   if(window.visualViewport)bottom=Math.min(bottom,window.visualViewport.height-8);
-  var gap=7,available=Math.max(1,bottom-top-gap*(panels.length-1));
-  /* 先统一清尺寸（写），再统一量内容（读），避免逐个面板 写→读→写 触发多次强制重排 */
-  panels.forEach(function(el){el.style.height='';el.style.maxHeight='';});
-  var desired=panels.map(function(el){var card=el.querySelector('.card');return el.classList.contains('open')?Math.max(68,(card?card.scrollHeight:100)+2):68;});
-  /* V320：按顺序往下排。展开的面板用自然高度，放不下时自己封顶（并且至少给下一个磁贴
-     留 26px 露头，暗示下面还有东西）；收起的磁贴固定 68px。
-     这样展开时后面的磁贴是被「推下去」，收起时再「滑上来」，不再是瞬间消失/出现。 */
-  var TILE=68;
-  var openIdx=[];
-  panels.forEach(function(el,i){ if(el.classList.contains('open')) openIdx.push(i); });
-  var heights=desired.map(function(d,i){ return panels[i].classList.contains('open')?Math.max(TILE,d):TILE; });
-  if(openIdx.length===1){
-    /* 单开（实际使用中就是这个情况）：展开面板吃掉自然高度，把后面的磁贴整体推下去。
-       高度上限是「到底边再留 26px」，保证下一个磁贴露出一点头，看得出下面还有东西。 */
-    var cursor2=top;
-    for(var _i=0;_i<panels.length;_i++){
-      if(panels[_i].classList.contains('open')){
-        heights[_i]=Math.min(heights[_i],Math.max(TILE,bottom-cursor2-26));
-      }
-      cursor2+=heights[_i]+gap;
-    }
-  } else if(openIdx.length>1){
-    /* 多个面板同时展开（只可能是代码里主动开的）：退回平均分配，保证都在屏内不互相压死 */
-    var tileCount2=panels.length-openIdx.length;
-    var rest2=Math.max(0,available-TILE*tileCount2);
-    var share2=rest2/openIdx.length;
-    openIdx.forEach(function(i){heights[i]=Math.min(Math.max(desired[i],TILE),Math.max(TILE,share2));});
-    var cursor3=top;
-    for(var _j=0;_j<panels.length;_j++){
-      if(panels[_j].classList.contains('open')){
-        heights[_j]=Math.min(heights[_j],Math.max(40,bottom-cursor3));
-      }
-      cursor3+=heights[_j]+gap;
-    }
-  } else {
-    heights=allocatePanelHeights(desired,available);
-  }
-  panels.forEach(function(el,i){el.style.height=heights[i]+'px';el.style.maxHeight=heights[i]+'px';el.style.top=top+'px';top+=heights[i]+gap;
-    var card=el.querySelector('.card');
-    if(card&&card.style&&el.classList.contains('open')){
-      card.style.overflowY='auto';card.style.webkitOverflowScrolling='touch';card.style.maxHeight=(heights[i]-2)+'px';
-      /* 面板滑到尽头后不要把滚动传给底层页面（设置页里表现为「滑磁贴结果底下设置页跟着跑」） */
-      card.style.overscrollBehaviorY='contain';
-      /* 内容超出时底部渐隐，避免“半行被硬裁”的观感。
-         原来无条件加，内容刚好放得下时也会把最下面 34px 淡掉——查询面板底部那排
-         「查询 / 刷新」按钮的下半截因此是半透明的。改成只有真的溢出才加。 */
-      var overflows = card.scrollHeight > card.clientHeight + 1;
-      card.style.webkitMaskImage = overflows ? 'linear-gradient(180deg,#000 0,#000 calc(100% - 34px),rgba(0,0,0,.45) 100%)' : '';
-      card.style.maskImage = card.style.webkitMaskImage;
-
-    }
-  });
+  var cols=floatColumns(panels);
+  layoutFloatColumn(cols.left, top, bottom);
+  layoutFloatColumn(cols.right, top, bottom);
   syncFloatEdges();
+}
+/* 停靠边要记住：关掉 App 再开还在原边 */
+function saveDockSide(id, left) { try { localStorage.setItem('jwxt_dock_' + id, left ? 'left' : 'right'); } catch (e) {} }
+function loadDockSides() {
+  FLOAT_PANEL_IDS.forEach(function (id) {
+    var el = document.getElementById(id); if (!el) return;
+    var v = null; try { v = localStorage.getItem('jwxt_dock_' + id); } catch (e) {}
+    if (v === 'left') el.classList.add('dock-left');
+    else if (v === 'right') el.classList.remove('dock-left');
+  });
 }
 function toggleDockFloat(id) {
   if (isOneShotTile(id)) return;
@@ -228,6 +273,10 @@ function toggleDockFloat(id) {
   }
   if(id==='cacheInfoSection'&&target.classList.contains('open'))document.getElementById('cacheBody').style.display='block';
   layoutOpenFloats();
+  /* 卡片是带入场动画长出来的，刚加 .open 那一刻量到的高度可能偏小，
+     动效放完再量一次并重排，否则展开多个面板时会按旧高度排、互相压住。 */
+  clearTimeout(target._relayoutT);
+  target._relayoutT=setTimeout(function(){_floatLayoutSig='';try{layoutOpenFloats();}catch(e){}},400);
 }
 function toggleFloat(id) { toggleDockFloat(id); }
 function openSettingsTile() {
@@ -532,6 +581,7 @@ window.addEventListener('DOMContentLoaded', function() {
     if (card) new MutationObserver(queueFloatLayout).observe(card, {childList:true,subtree:true,characterData:true,attributes:true});
   });
   new MutationObserver(queueFloatLayout).observe(document.body, {attributes:true,attributeFilter:['class']});
+  loadDockSides();
   applyHiddenPanels();
   try { applySoundPref(); } catch (e) {}
   try { applyNotifySoundPref(); } catch (e) {}
@@ -665,26 +715,17 @@ function bindFloatDrag(el, id) {
     var w = window.innerWidth || 375;
     var rect = el.getBoundingClientRect();
     var cx = rect.left + rect.width / 2;
-    if (isResult && !isOneShotTile(id)) {
-      // 可展开面板：拖到哪半边就停靠哪一边，松手收起回磁贴列
-      if (cx < w / 2) el.classList.add('dock-left');
-      else el.classList.remove('dock-left');
-      el.classList.remove('open');
+    if (isResult) {
+      /* 所有磁贴（含官网、设置这类一次性磁贴）都能拖到左边停靠：
+         拖到哪半边就停哪边，记住选择；可展开的面板松手后收起回磁贴列。
+         左右两列各自独立排布，这边少一个那边不会跟着动，位置由 layoutOpenFloats 补位。 */
+      var toLeft = cx < w / 2;
+      el.classList.toggle('dock-left', toLeft);
+      saveDockSide(id, toLeft);
+      if (!isOneShotTile(id)) el.classList.remove('open');
       edgeByDock(el);
       _floatLayoutSig = '';
       requestAnimationFrame(function () {
-        layoutOpenFloats();
-        requestAnimationFrame(function () {
-          el.style.transform = ''; el.style.transformOrigin = '';
-          baseRect = null;
-          setTimeout(syncFloatEdges, 400);
-        });
-      });
-    } else {
-      // 一次性磁贴：弹回布局位
-      edgeByDock(el);
-      requestAnimationFrame(function () {
-        _floatLayoutSig = '';
         layoutOpenFloats();
         requestAnimationFrame(function () {
           el.style.transform = ''; el.style.transformOrigin = '';

@@ -731,6 +731,25 @@ function initWeekSwipe() {
   el.parentElement.style.position = 'relative'; el.parentElement.appendChild(ghost);
   let sx = 0, sy = 0, dx = 0, axis = null, active = false, adjacent = null, moved = false;
   function reset() { el.style.transform = ''; ghost.style.display = 'none'; ghost.innerHTML = ''; active = false; axis = null; adjacent = null; }
+  /* 幽灵层必须紧贴当前面板的边缘。原来用 el.clientWidth 当宽度：
+     真机上 #resultContent 只要有内边距或滚动条占位，clientWidth 就比面板实际右缘小一截，
+     两个面板之间就会露出一条空白带（表头那段尤其明显）。
+     这里统一按面板自身的布局盒算，和 clientWidth 无关。 */
+  function paneBox() {
+    var p = el.firstElementChild;
+    return (p && p.classList && p.classList.contains('demo-pane')) ? p : el;
+  }
+  function sameOrigin(p) { return p.offsetParent === ghost.offsetParent; }
+  function paneW() { var p = paneBox(); return p.offsetWidth || el.clientWidth || window.innerWidth; }
+  /* 幽灵层与当前面板重合时的位移（切换完成后的落点） */
+  function homeX() { var p = paneBox(); return sameOrigin(p) ? (p.offsetLeft - ghost.offsetLeft) : 0; }
+  /* 幽灵层紧贴当前面板右缘（side=1）或左缘（side=-1）时的位移 */
+  function sideX(side) {
+    var p = paneBox();
+    if (!sameOrigin(p)) { var w = el.clientWidth || window.innerWidth; return side > 0 ? w : -w; }
+    return side > 0 ? (p.offsetLeft + p.offsetWidth - ghost.offsetLeft)
+                    : (p.offsetLeft - p.offsetWidth - ghost.offsetLeft);
+  }
   function start(x, y) {
     if (!document.body.classList.contains('schedule-result')) return;
     /* 未登录的空壳课表也接手势：切周只是重画空表，不会发请求 */
@@ -752,15 +771,17 @@ function initWeekSwipe() {
       return;
     }
     moved = true; const w = scheduleWeek() + (dx < 0 ? 1 : -1);
-    const width = el.clientWidth || window.innerWidth;
     if (!adjacent || adjacent.week !== w) {
       adjacent = { week:w, cached:w >= 1 ? scheduleCache(w) : null };
       ghost.innerHTML = w < 1 ? '<div class="demo-empty">已经是第1周</div>' : buildSchedulePane(adjacent.cached ? adjacent.cached.data : {courses:[]}, w, true, !adjacent.cached);
       ghost.style.display = 'block';
     }
     const drag = w < 1 ? dx * .2 : dx;
+    /* 拖动期间两个面板都不许有 transition：上一轮回弹会把 transform .22s 留在 el 上，
+       不清掉的话当前面板会慢半拍地追手指，幽灵层却已经到位，两者之间就被拽开一块空白。 */
+    el.style.transition = 'none'; ghost.style.transition = 'none';
     el.style.transform = 'translateX('+drag+'px)';
-    ghost.style.transform = 'translateX('+(drag + (dx < 0 ? width : -width))+'px)';
+    ghost.style.transform = 'translateX('+(sideX(dx < 0 ? 1 : -1) + drag)+'px)';
     if (e.cancelable) e.preventDefault();
   }
   function end() {
@@ -781,7 +802,7 @@ function initWeekSwipe() {
       return;
     }
     const w = adjacent && adjacent.week;
-    const width = el.clientWidth || window.innerWidth;
+    const width = paneW();
     const shouldSwitch = axis === 'h' && Math.abs(dx) > width * .18 && w >= 1;
     if (!shouldSwitch) {
       if (moved) {
@@ -789,9 +810,12 @@ function initWeekSwipe() {
         el.style.transition = 'transform .22s cubic-bezier(.22,.61,.36,1)';
         el.style.transform = '';
         ghost.style.transition = 'transform .22s cubic-bezier(.22,.61,.36,1)';
-        ghost.style.transform = 'translateX(' + (dx < 0 ? width : -width) + 'px)';
+        ghost.style.transform = 'translateX(' + sideX(dx < 0 ? 1 : -1) + 'px)';
         const g = ghost;
-        setTimeout(function(){ g.style.display='none'; g.innerHTML=''; g.style.transition=''; g.style.transform=''; }, 230);
+        setTimeout(function(){
+          g.style.display='none'; g.innerHTML=''; g.style.transition=''; g.style.transform='';
+          el.style.transition='';   /* 以前这里漏清，下一次拖动当前面板就会滞后 */
+        }, 230);
       } else { reset(); }
       active = false; axis = null; adjacent = null;
       return;
@@ -799,9 +823,9 @@ function initWeekSwipe() {
     // 达阈值：整屏顺滑滑过去，动画结束后再换数据
     const dir = dx < 0 ? -1 : 1;
     el.style.transition = 'transform .24s cubic-bezier(.22,.61,.36,1)';
-    el.style.transform = 'translateX(' + (dir * width) + 'px)';
+    el.style.transform = 'translateX(' + (dir * paneW()) + 'px)';
     ghost.style.transition = 'transform .24s cubic-bezier(.22,.61,.36,1)';
-    ghost.style.transform = 'translateX(0px)';
+    ghost.style.transform = 'translateX(' + homeX() + 'px)';
     active = false; axis = null; adjacent = null;
     setTimeout(function(){
       el.style.transition = 'none'; el.style.transform = '';

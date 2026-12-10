@@ -1,7 +1,7 @@
 /* ===== 07-motion：动效与点击反馈层 =====
    只加动效，不改任何业务逻辑；所有函数都 try/catch 包住，出错不影响原有交互。
    覆盖：点击涟漪、列表项错峰入场、分组收起动画、数量数字滚动、字母导航联动、
-        面板收起动画、列表滚动边缘渐隐、结果区内容淡入。 */
+        面板收起动画、结果区内容淡入。 */
 (function () {
   'use strict';
 
@@ -11,7 +11,7 @@
   /* 只对白名单元素生效，并临时补 position/overflow；带 .no-fx 的元素跳过。 */
   var RIPPLE_SEL = [
     'button', '.btn-chip', '.set-btn', '.bl-btn', '.bl-chip', '.bl-tcell', '.bl-rcell',
-    '.demo-course', '.today-course-chip', '.today-list-course', '.demo-week', '.demo-sem',
+    '.demo-course', '.today-course-chip', '.today-list-course', '.tl-row', '.tl-next', '.demo-week', '.demo-sem',
     '.es-btn', '.tb-icon-btn', '.type-item', '.fd-tab', '.bl-ln.on'
   ].join(',');
 
@@ -38,7 +38,7 @@
   document.addEventListener('click', ripple, true);
 
   /* ---------- 2. 错峰入场：给新插入的列表项写 --i ---------- */
-  var STAGGER_SEL = '.bl-chip, .bl-tcell, .bl-rcell, .today-list-course, .today-course-chip, .demo-course';
+  var STAGGER_SEL = '.bl-chip, .bl-tcell, .bl-rcell, .today-list-course, .tl-row, .today-course-chip, .demo-course';
   var STAGGER_MAX = 26;
   function stagger(root) {
     try {
@@ -148,22 +148,6 @@
     syncLetter();
   }
 
-  /* ---------- 6. 列表滚动边缘渐隐 ---------- */
-  function bindEdgeFade() {
-    var body = document.getElementById('browseContent');
-    if (!body || body._fxEdgeBound) return;
-    body._fxEdgeBound = true;
-    function upd() {
-      try {
-        body.classList.toggle('fx-top', body.scrollTop > 6);
-        body.classList.toggle('fx-bottom', body.scrollTop + body.clientHeight < body.scrollHeight - 6);
-      } catch (err) {}
-    }
-    body.addEventListener('scroll', upd, { passive: true });
-    FX.updateEdge = upd;
-    upd();
-  }
-
   /* ---------- 7. 列表面板收起动画 ---------- */
   function wrapCloseBrowse() {
     if (typeof window.closeBrowse !== 'function' || window.closeBrowse._fxWrapped) return;
@@ -220,7 +204,6 @@
       raf = requestAnimationFrame(function () {
         raf = 0;
         stagger(el);
-        if (FX.updateEdge) FX.updateEdge();
         syncLetter();
       });
     }).observe(el, { childList: true, subtree: true });
@@ -242,7 +225,6 @@
 
   function boot() {
     try { bindLetterSync(); } catch (e) {}
-    try { bindEdgeFade(); } catch (e) {}
     try { wrapCloseBrowse(); } catch (e) {}
     try { bindResultFade(); } catch (e) {}
     try { bindBrowseWatch(); } catch (e) {}

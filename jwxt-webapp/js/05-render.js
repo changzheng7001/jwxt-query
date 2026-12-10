@@ -202,6 +202,11 @@ async function runQuery(forceRefresh) {
   var ck = cacheKey(type, params);
   if (FULL_SEM_TYPES.indexOf(type) >= 0) ck = cacheKey(type, { name: params.name, semester: params.semester }) + '_all';
   var cached = getCache(ck);
+  /* 整学期课表：键拼法对不上时再扫一遍，避免「缓存面板里有、查询却读不到」 */
+  if (!cached && FULL_SEM_TYPES.indexOf(type) >= 0 && typeof findAllSemCache === 'function') {
+    var alt = findAllSemCache(type, params.name, params.semester);
+    if (alt) { cached = alt; ck = cacheKey(type, { name: params.name, semester: params.semester }) + '_all'; }
+  }
   /* 兼容老版本留下的按周缓存：整学期还没拉过时，至少先把上次那一周画出来，不跳空白页 */
   if (!cached && FULL_SEM_TYPES.indexOf(type) >= 0) cached = getCache(cacheKey(type, params));
 
@@ -732,10 +737,29 @@ function initWeekSwipe() {
   let sx = 0, sy = 0, dx = 0, axis = null, active = false, adjacent = null, moved = false;
   /* 单日列表横滑只动卡片层（.tl-cards），日期条留在原地不动 */
   function listBox() { return (el.querySelector ? el.querySelector('.tl-cards') : null) || el; }
+  function listInd() { return el.querySelector ? el.querySelector('.tl-ind') : null; }
+  function listHost() { return el.querySelector ? el.querySelector('.today-schedule-list') : null; }
+  function isCards(node) { return !!(node && node.classList && node.classList.contains('tl-cards')); }
+  /* 选中块一格的距离 = 自身宽 + 日期块之间的 6px 间隙 */
+  function indStep(ind) { try { return (ind.getBoundingClientRect().width || 44) + 6; } catch (e) { return 50; } }
+  /* 相邻那一天的卡片：拖动期间就摆在当前卡片旁边，跟着手指一起滑进来，
+     和周课表的幽灵层一个道理——不是「滑走再换一页」，而是两页一起动。 */
+  function listGhost() {
+    var host = listHost(); if (!host) return null;
+    var g = host.querySelector('.tl-ghost');
+    if (!g) {
+      g = document.createElement('div'); g.className = 'tl-ghost';
+      g.style.cssText = 'position:absolute;left:0;top:0;display:none;pointer-events:none;z-index:1';
+      host.appendChild(g);
+    }
+    return g;
+  }
   function reset() {
     el.style.transform = ''; ghost.style.display = 'none'; ghost.innerHTML = ''; active = false; axis = null; adjacent = null;
     var lb = el.querySelector ? el.querySelector('.tl-cards') : null;
     if (lb) { lb.style.transition = ''; lb.style.transform = ''; }
+    var lg = el.querySelector ? el.querySelector('.tl-ghost') : null;
+    if (lg) { lg.style.display = 'none'; lg.innerHTML = ''; }
   }
   /* 幽灵层必须紧贴当前面板的边缘。原来用 el.clientWidth 当宽度：
      真机上 #resultContent 只要有内边距或滚动条占位，clientWidth 就比面板实际右缘小一截，
@@ -769,11 +793,43 @@ function initWeekSwipe() {
     if (!axis && Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
     if (!axis) axis = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
     if (axis !== 'h') return;
-    if (S.scheduleForm === 'list') { // 单列：只让卡片层跟手，日期条不动
+    if (S.scheduleForm === 'list') { // 单列：卡片层 1:1 跟手，相邻天同步滑进来，日期条上的选中块同步走
       moved = true;
       var lb = listBox();
-      lb.style.transition = 'none';
-      lb.style.transform = 'translateX('+dx*0.55+'px)';
+      if (isCards(lb)) {
+        var dir0 = dx < 0 ? 1 : -1;
+        var adjDay = ((listDay() - 1 + dir0 + 7) % 7) + 1;
+        var gw = lb.offsetWidth || el.clientWidth || window.innerWidth;
+        var gap = gw + 24;
+        if (!adjacent || adjacent.day !== adjDay) {
+          adjacent = { day: adjDay };
+          var g = listGhost();
+          if (g) {
+            g.innerHTML = renderTodayCards(S._tlData || S.lastData || { courses: [] }, scheduleWeek(), adjDay);
+            g.style.display = 'block';
+            g.style.top = lb.offsetTop + 'px';
+            g.style.left = lb.offsetLeft + 'px';
+            g.style.width = gw + 'px';
+          }
+        }
+        lb.style.transition = 'none';
+        lb.style.transform = 'translateX(' + dx + 'px)';
+        var g2 = listGhost();
+        if (g2) { g2.style.transition = 'none'; g2.style.transform = 'translateX(' + (dir0 * gap + dx) + 'px)'; }
+        /* 顶部日期条不位移，但黑色选中块必须跟着手指一起走 */
+        var ind = listInd();
+        if (ind) {
+          /* 整屏卡片滑完 = 选中块正好走一格；这样手指走多少、黑块就走多少比例，不会一滑就窜过好几格 */
+          var step = indStep(ind), base = (listDay() - 1) * step;
+          var ratio = Math.min(1, Math.abs(dx) / gw);
+          var off = dir0 * ratio * step;
+          ind.style.animation = 'none'; ind.style.transition = 'none';
+          ind.style.transform = 'translateX(' + (base + off) + 'px)';
+        }
+      } else {
+        lb.style.transition = 'none';
+        lb.style.transform = 'translateX(' + dx * 0.55 + 'px)';
+      }
       if (e.cancelable) e.preventDefault();
       return;
     }
@@ -797,33 +853,35 @@ function initWeekSwipe() {
       const width2 = el.clientWidth || window.innerWidth;
       const lb = listBox();
       const sw = axis === 'h' && Math.abs(dx) > width2 * .18;
+      const dir = dx < 0 ? 1 : -1;   // 左滑=下一天，右滑=前一天
+      const gap2 = ((lb && lb.offsetWidth) || width2) + 24;
+      const gg = listGhost(), ind2 = listInd();
+      const EASE = 'cubic-bezier(.22,.61,.36,1)';
       if (!sw) {
-        lb.style.transition='transform .22s cubic-bezier(.22,.61,.36,1)'; lb.style.transform='';
-        active=false; axis=null; setTimeout(function(){ lb.style.transition=''; },240);
+        /* 没到阈值：当前卡片、相邻卡片、选中块一起弹回原位 */
+        lb.style.transition = 'transform .22s ' + EASE; lb.style.transform = '';
+        if (gg) { gg.style.transition = 'transform .22s ' + EASE; gg.style.transform = 'translateX(' + (dir * gap2) + 'px)'; }
+        if (ind2) { ind2.style.transition = 'transform .22s ' + EASE; ind2.style.transform = 'translateX(' + ((listDay() - 1) * indStep(ind2)) + 'px)'; }
+        active = false; axis = null; adjacent = null;
+        setTimeout(function () {
+          lb.style.transition = '';
+          if (gg) { gg.style.display = 'none'; gg.innerHTML = ''; gg.style.transition = ''; }
+          if (ind2) ind2.style.transition = '';
+        }, 240);
         return;
       }
-      const dir = dx < 0 ? 1 : -1;   // 左滑=下一天，右滑=前一天
-      /* 旧卡片滑出去 → 换天重画 → 新卡片从反方向滑进来。
-         日期条不参与位移，只由渲染时的指示块动画把黑色块送到新那一天。 */
-      lb.style.transition = 'transform .22s cubic-bezier(.4,0,.6,1)';
-      lb.style.transform = 'translateX(' + (-dir * width2 * 0.42) + 'px)';
-      lb.style.opacity = '0';
-      active = false; axis = null;
-      setTimeout(function(){
-        setListDay(listDay() + dir);
-        var nb = el.querySelector ? el.querySelector('.tl-cards') : null;
-        if (!nb) return;
-        nb.style.transition = 'none';
-        nb.style.transform = 'translateX(' + (dir * width2 * 0.42) + 'px)';
-        nb.style.opacity = '0';
-        requestAnimationFrame(function(){
-          requestAnimationFrame(function(){
-            nb.style.transition = 'transform .26s cubic-bezier(.22,.61,.36,1), opacity .2s ease';
-            nb.style.transform = ''; nb.style.opacity = '';
-            setTimeout(function(){ nb.style.transition = ''; }, 300);
-          });
-        });
-      }, 210);
+      /* 达阈值：当前卡片滑出去，相邻卡片正好滑到原位，选中块落到新那一天 */
+      const targetDay = ((listDay() - 1 + dir + 7) % 7) + 1;
+      lb.style.transition = 'transform .24s ' + EASE;
+      lb.style.transform = 'translateX(' + (-dir * gap2) + 'px)';
+      if (gg) { gg.style.transition = 'transform .24s ' + EASE; gg.style.transform = 'translateX(0px)'; }
+      if (ind2) { ind2.style.transition = 'transform .24s ' + EASE; ind2.style.transform = 'translateX(' + ((targetDay - 1) * indStep(ind2)) + 'px)'; }
+      active = false; axis = null; adjacent = null;
+      setTimeout(function () {
+        /* 选中块已经手动滑到位：把「上一次的天」记成目标天，重画后不再重复滑一次 */
+        try { S._tlLastDay = targetDay; } catch (e) {}
+        setListDay(targetDay);
+      }, 250);
       return;
     }
     const w = adjacent && adjacent.week;
@@ -1126,7 +1184,8 @@ function showCourseByIndex(idx, scope) {
   /* 复制按钮直接读这个对象：网格下标来自按周过滤数组、列表下标来自全量数组，
      共用一个下标去查另一份数组必然串位（复制全部复制到别的课就是这里）。 */
   S.detailCourse = c;
-  var h = '<div style="text-align:center; margin-bottom:14px;"><div style="font-size:20px; font-weight:700; color:var(--green); line-height:1.3;">'+esc(c.name||'')+'</div>';
+  /* 课程名本身也能点：跳到这门课的课程课表。长按同样是复制。 */
+  var h = '<div style="text-align:center; margin-bottom:14px;"><button type="button" class="dt-name" data-k="course" data-v="'+esc(c.name||'')+'" aria-label="查「'+esc(c.name||'')+'」的课程课表"><span>'+esc(c.name||'')+'</span><i>查课表</i></button>';
   if (c.periodLabel) h += '<div class="mono" style="color:var(--pink-deep); margin-top:6px; font-size:12px; white-space:pre-line;">'+esc(c.periodLabel)+'</div>';
   h += '</div>';
   h += '<div style="display:flex; gap:8px; margin-bottom:14px;">';
@@ -1155,7 +1214,7 @@ function showCourseByIndex(idx, scope) {
          '<span class="dt-v">'+esc(v)+'</span></button>';
   });
   h += '</div>';
-  h += '<div class="dt-hint">长按任意一项复制 · 点教师 / 教室 / 班级直接查它的课表</div>';
+  h += '<div class="dt-hint">长按任意一项复制 · 点课程名 / 教师 / 教室 / 班级直接查它的课表</div>';
   // 分段授课：不同周由不同教师授课时，逐段列出教师与教室
   if (c.teacherPlan && c.teacherPlan.length) {
     c.teacherPlan = c.teacherPlan.slice().sort(function (a, b) {

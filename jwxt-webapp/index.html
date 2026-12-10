@@ -1445,7 +1445,10 @@ html[data-theme] body #todaySection.panel-floating.open[class] .today-course-scr
 }
 
 /* ==== V324：单日课程列表 —— 课程格保持卡片形态，顶部换成参考图那种日期条 ==== */
-.today-schedule-list{ padding:16px 34px 60px 18px !important; max-width:780px; }
+.today-schedule-list{ padding:16px 34px 60px 18px !important; max-width:780px; position:relative; }
+/* 横滑换天时相邻那一天的卡片：绝对定位叠在当前卡片旁边，跟着手指一起滑 */
+.tl-ghost{ will-change:transform; }
+.tl-ghost .today-list-course{ pointer-events:none; }
 .tl-weekbar{ margin:0 0 14px; }
 .tl-range{ font:600 11px var(--ap-font); color:var(--label-secondary); opacity:.82; letter-spacing:.01em; }
 .tl-strip{ position:relative; display:flex; gap:6px; margin:8px 0 10px; }
@@ -1615,6 +1618,24 @@ html[data-theme="dark"] body #detailSection > .card-header button{
 }
 html[data-theme="dark"] body #detailBody > div[style*="text-align:center"] > div:first-child{ color:#f3eee1 !important; }
 #detailBody > div[style*="text-align:center"]{ margin-bottom:12px !important; }
+/* 课程名改成可点：点一下跳到这门课的课程课表，长按复制 */
+#detailBody .dt-name{
+  display:inline-flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:6px;
+  max-width:100%; padding:5px 10px; margin:0; border:0; border-radius:12px;
+  background:transparent; box-shadow:none; font-family:var(--ap-font); cursor:pointer;
+  font-size:17px !important; font-weight:700 !important; color:#232a22 !important;
+  line-height:1.35 !important; letter-spacing:-.01em; text-align:center;
+  -webkit-tap-highlight-color:transparent;
+}
+#detailBody .dt-name span{ white-space:normal; }
+#detailBody .dt-name i{
+  font:600 10px/1 var(--ap-font); font-style:normal; color:#5f8259; white-space:nowrap;
+  border:1px solid rgba(95,130,89,.45); border-radius:99px; padding:3px 7px;
+}
+#detailBody .dt-name:active{ background:rgba(112,145,101,.16); }
+#detailBody .dt-name.copied{ background:rgba(112,145,101,.22); }
+html[data-theme="dark"] body #detailBody .dt-name{ color:#f3eee1 !important; }
+html[data-theme="dark"] body #detailBody .dt-name i{ color:#a9c9a2; border-color:rgba(169,201,162,.45); }
 /* 字段块：从「左色条米色块」改成玻璃胶囊（去掉左侧色条，改圆角描边） */
 #detailBody div[style*="border-left:3px solid"]{
   background:rgba(255,255,255,.80) !important;
@@ -1905,7 +1926,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V325</span>
+    <span class="settings-version" id="appVNum">V326</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1978,7 +1999,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.43 · V325</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.44 · V326</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

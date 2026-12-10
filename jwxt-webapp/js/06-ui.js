@@ -617,41 +617,28 @@ function renderTodayScheduleList(data,w) {
   var now=new Date(), base=new Date(SEMESTER_START);
   base.setDate(base.getDate()+(w-1)*7+(listDay()-1));
   var isToday = listDay()===(new Date().getDay()||7)&&w===currentWeek();
-  var entries=todayScheduleEntries(data,w,now);
+  var entries=todayScheduleEntries(data,w,now),date=base.toLocaleDateString('zh-CN',{month:'long',day:'numeric'});
   var wdName=['一','二','三','四','五','六','日'][listDay()-1];
-  var date=base.toLocaleDateString('zh-CN',{month:'long',day:'numeric'});
-  function minOf(t){var m=/^(\d{1,2}):(\d{2})$/.exec(t||'');return m?(+m[1])*60+(+m[2]):-1;}
-  var nowMin=now.getHours()*60+now.getMinutes();
-  /* 布局照参考图：一条「今天 · 星期一」的小字 → 一张「下一节」大卡 → 时间｜课程｜节次 的行列表。
-     配色沿用现有体系（大卡用界面里已经在用的墨黑实底，行用现有文字层级），只换布局。 */
-  var html='<div class="today-schedule-list">';
-  html+='<div class="tl-day"><span>'+(isToday?'今天 · 星期'+wdName:'星期'+wdName)+'</span><em>'+esc(date)+' · 第'+w+'周 · '+entries.length+' 门</em></div>';
-  if(!entries.length){html+=emptyStateHtml(data.error||'这一天没有课程安排','左右滑动可切换相邻日期。','cal');return html+'</div>';}
-  /* 下一节：只有「看的是今天，且还有没开始的课」才给这张卡；别的日子不硬造一张假的 */
-  var nextIdx=-1;
-  entries.forEach(function(item,k){
-    if(nextIdx>=0)return;var sp=courseSpan(item.c),st=sp&&SCHEDULE_TIMES[sp.s-1];
-    if(st&&minOf(st[0])>nowMin)nextIdx=k;
-  });
-  if(isToday&&nextIdx>=0){
-    var nc=entries[nextIdx].c,nsp=courseSpan(nc),nst=nsp&&SCHEDULE_TIMES[nsp.s-1];
-    html+='<button type="button" class="tl-next" onclick="showCourseByIndex('+entries[nextIdx].i+')">'+
-      '<span class="tl-next-label">下一节</span>'+
-      '<strong class="tl-next-name">'+esc(nc.name||'未命名课程')+'</strong>'+
-      '<span class="tl-next-meta">'+esc([nc.classroom||'待确认',teacherWithTitle(nc)||'待确认',nsp?('第'+nsp.s+'节'):'节次待确认'].join(' · '))+'</span>'+
-      '<span class="tl-next-time">'+esc(nst?nst[0]:'待定')+'</span></button>';
+  /* 顶部日期条：一行日期区间 + 七个日期块（当天实心），块可点，切的是 listDay。
+     样式是「看一下这周哪几天有课、今天在哪」，不重复顶栏已有的周次大字。 */
+  var mon=new Date(SEMESTER_START); mon.setDate(mon.getDate()+(w-1)*7);
+  var sun=new Date(mon); sun.setDate(sun.getDate()+6);
+  function md(d){return (d.getMonth()+1)+'月'+d.getDate()+'日';}
+  var summer=(now.getMonth()+1)>=6&&(now.getMonth()+1)<=9?'夏季':'秋季';
+  var todayWd=now.getDay()||7;
+  var bar='<div class="tl-weekbar"><div class="tl-range">'+esc(base.getFullYear()+' '+summer+' · '+md(mon)+' — '+md(sun))+'</div><div class="tl-strip">';
+  for(var d=1;d<=7;d++){
+    var dd=new Date(mon); dd.setDate(dd.getDate()+d-1);
+    var on=d===listDay(), isNow=(w===currentWeek()&&d===todayWd);
+    bar+='<button type="button" class="tl-daybtn'+(on?' on':'')+(isNow&&!on?' isnow':'')+'" onclick="setListDay('+d+')" aria-pressed="'+on+'">'+
+      '<span>'+['一','二','三','四','五','六','日'][d-1]+'</span><strong>'+dd.getDate()+'</strong></button>';
   }
-  html+='<div class="tl-rows">';
-  entries.forEach(function(item){
-    var c=item.c,span=courseSpan(c),color=scheduleColor(c.name),start=span&&SCHEDULE_TIMES[span.s-1],end=span&&SCHEDULE_TIMES[span.e-1];
-    var past=isToday&&end&&minOf(end[1])>0&&minOf(end[1])<nowMin;
-    var periodTxt=span?(span.s===span.e?('第'+span.s+'节'):('第'+span.s+'–'+span.e+'节')):(c.periodLabel||'待确认');
-    html+='<button type="button" class="tl-row'+(past?' past':'')+'" onclick="showCourseByIndex('+item.i+')" style="--course-accent:'+color+'">'+
-      '<div class="tl-time"><strong>'+esc(start?start[0]:'待定')+'</strong><span>'+esc(end?end[1]:'')+'</span></div>'+
-      '<div class="tl-main"><h3>'+esc(c.name||'未命名课程')+'</h3><p>'+esc([c.classroom||'待确认',teacherWithTitle(c)||'待确认',c.classes||'待确认'].join(' · '))+'</p></div>'+
-      '<span class="tl-period">'+esc(periodTxt)+'</span></button>';
-  });
-  return html+'</div></div>';
+  bar+='</div><div class="tl-today">'+(isToday?'今天 · 星期'+wdName:'星期'+wdName)+'<em>'+esc(date)+' · 第'+w+'周 · '+entries.length+' 门</em></div></div>';
+  var html='<div class="today-schedule-list">'+bar;
+  if(!entries.length)html+=emptyStateHtml(data.error||'这一天没有课程安排','左右滑动可切换相邻日期。','cal');
+  entries.forEach(function(item){var c=item.c,span=courseSpan(c),color=scheduleColor(c.name),start=span&&SCHEDULE_TIMES[span.s-1],end=span&&SCHEDULE_TIMES[span.e-1];
+    html+='<button type="button" class="today-list-course" onclick="showCourseByIndex('+item.i+')" style="--course-accent:'+color+'"><div class="today-list-time"><strong>'+esc(start?start[0]:'待定')+'</strong><span>'+esc(end?end[1]:'')+'</span><small>'+esc(span?'第'+span.s+'–'+span.e+'节':c.periodLabel||'节次待确认')+'</small></div><div class="today-list-detail"><div class="today-list-head-row"><h3>'+esc(c.name||'未命名课程')+'</h3><span class="today-list-week">'+esc(c.week||'本周')+'</span></div><dl><div><dt>教室</dt><dd>'+esc(c.classroom||'待确认')+'</dd></div><div><dt>教师</dt><dd>'+esc(teacherWithTitle(c)||'待确认')+'</dd></div><div><dt>班级</dt><dd>'+esc(c.classes||'待确认')+'</dd></div></dl></div></button>';
+  });return html+'</div>';
 }
 /* 周日期条单独抽出来：查询进行中也要显示「当前学期这一周」的真实日期，
    否则切学期后查询期间还挂着上一个学期的日期（春季配 11 月 30 日）。 */

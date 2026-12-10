@@ -1100,14 +1100,39 @@ html[data-theme] body .panel-floating[class]{
   will-change:height, top;
 }
 /* 展开时内容淡入、收起时淡出，避免宽度一步到位时内容「跳出来」 */
-@keyframes fxPanelIn{ from{ opacity:0; transform:translateX(10px); } to{ opacity:1; transform:none; } }
-html[data-theme] body .panel-floating.open[class] > .card{ animation:fxPanelIn .24s cubic-bezier(.22,.61,.36,1) both; }
-html[data-theme] body .panel-floating.open.edge-l[class] > .card{ animation-name:fxPanelInL; }
-@keyframes fxPanelInL{ from{ opacity:0; transform:translateX(-10px); } to{ opacity:1; transform:none; } }
-/* 收起时磁贴本身那一下轻压，给「收回去了」的反馈 */
-html[data-theme] body .panel-floating[class] > .fd-tab{ transition:transform .16s ease, background .16s ease; }
+/* V324：展开/收起动效重做。宽度仍然不做过渡（V313 真机「先偏宽再闪一下」的根因是
+   两条宽度规则在过渡期间插值不一致），宽度直接到位，突变感交给高度 + 内容位移抵消。
+   展开：卡片从磁贴那一侧「长」出来（位移 + 微缩放），比原来纯淡入更贴合「磁贴变成面板」。
+   收起：卡片先向内退场（上部略收、淡出），高度收缩落定后再露出磁贴标签。 */
+@keyframes fxPanelGrow     { from{ opacity:0; transform:translateX(9px)  scale(.972); } to{ opacity:1; transform:none; } }
+@keyframes fxPanelGrowL    { from{ opacity:0; transform:translateX(-9px) scale(.972); } to{ opacity:1; transform:none; } }
+@keyframes fxPanelSink     { from{ opacity:1; transform:none; } to{ opacity:0; transform:translateX(5px)  scale(.985); } }
+@keyframes fxPanelSinkL    { from{ opacity:1; transform:none; } to{ opacity:0; transform:translateX(-5px) scale(.985); } }
+html[data-theme] body .panel-floating.fx-in[class] > .card{
+  animation:fxPanelGrow .28s cubic-bezier(.22,.61,.36,1) both;
+  transform-origin:100% 0;
+}
+html[data-theme] body .panel-floating.fx-in.edge-l[class] > .card{ animation-name:fxPanelGrowL; transform-origin:0 0; }
+html[data-theme] body .panel-floating.fx-out[class] > .card{
+  animation:fxPanelSink .18s cubic-bezier(.4,0,.75,.3) both;
+  transform-origin:100% 0;
+}
+html[data-theme] body .panel-floating.fx-out.edge-l[class] > .card{ animation-name:fxPanelSinkL; transform-origin:0 0; }
+/* 磁贴标签：展开时快速退场，收起落定后带一点回弹出现（「变回磁贴」的那一下）。
+   fx-out 期间标签仍是 display:none（开放态规则），所以只做 fx-in 的淡出。 */
+html[data-theme] body .panel-floating.fx-in[class] > .fd-tab{ animation:fxTabOut .16s ease both; }
+@keyframes fxTabOut{ from{ opacity:1; transform:scale(1); } to{ opacity:0; transform:scale(.9); } }
+html[data-theme] body .panel-floating[class] > .fd-tab{ transition:transform .16s ease, background .16s ease, opacity .16s ease; }
 html[data-theme] body .panel-floating[class] > .fd-tab:active{ transform:scale(.94); }
-
+/* 收起落定那一刻：磁贴上给一次 1.06 的轻微回弹，明确「收回来了」 */
+html[data-theme] body .panel-floating.tile-back[class] > .fd-tab{ animation:fxTabBack .3s cubic-bezier(.22,.61,.36,1) both; }
+@keyframes fxTabBack{ 0%{ transform:scale(.92); opacity:.4; } 60%{ transform:scale(1.05); opacity:1; } 100%{ transform:scale(1); } }
+@media (prefers-reduced-motion: reduce){
+  html[data-theme] body .panel-floating.fx-in[class] > .card,
+  html[data-theme] body .panel-floating.fx-out[class] > .card,
+  html[data-theme] body .panel-floating.fx-in[class] > .fd-tab,
+  html[data-theme] body .panel-floating.tile-back[class] > .fd-tab{ animation-duration:.01ms !important; }
+}
 /* 设备不支持 backdrop-filter 时，18% 白会把底图直接透出来、字压不住：给一档更实的底 */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
   html[data-theme] body #todaySection.panel-floating.open[class],
@@ -1410,51 +1435,123 @@ html[data-theme] body #todaySection.panel-floating.open[class] .today-course-scr
   padding-left:13px !important; padding-right:13px !important;
 }
 
-/* ==== V323：单日课程列表按参考图重排（只换布局，配色沿用现有体系）==== */
-.today-schedule-list{ padding:18px 34px 60px 20px !important; max-width:780px; }
-.tl-day{ display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin:2px 0 12px; }
-.tl-day span{ font:650 13px var(--ap-font); color:var(--label-secondary); letter-spacing:.02em; }
-.tl-day em{ font:500 11px var(--ap-font); font-style:normal; color:var(--label-secondary); opacity:.78; }
-.tl-next{
-  position:relative; display:block; width:100%; margin:0 0 4px; padding:16px 18px 17px;
-  border:0; border-radius:18px; background:#2b2721; color:#fbf7ee;
-  text-align:left; font-family:var(--ap-font); cursor:pointer;
-  box-shadow:0 10px 26px rgba(20,30,20,.22);
+/* ==== V324：单日课程列表 —— 课程格保持卡片形态，顶部换成参考图那种日期条 ==== */
+.today-schedule-list{ padding:16px 34px 60px 18px !important; max-width:780px; }
+.tl-weekbar{ margin:0 0 14px; }
+.tl-range{ font:600 11px var(--ap-font); color:var(--label-secondary); opacity:.82; letter-spacing:.01em; }
+.tl-strip{ display:flex; gap:6px; margin:8px 0 10px; }
+.tl-daybtn{
+  flex:1 1 0; min-width:0; display:flex; flex-direction:column; align-items:center; gap:2px;
+  padding:7px 0 8px; border:0; border-radius:13px;
+  background:rgba(255,255,255,.42); color:var(--label-primary);
+  font-family:var(--ap-font); cursor:pointer;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.72);
+  transition:background .16s ease, color .16s ease, transform .1s ease, box-shadow .16s ease;
 }
-.tl-next-label{ display:block; font:600 11px var(--ap-font); color:rgba(251,247,238,.60); }
-.tl-next-name{ display:block; margin-top:6px; padding-right:88px; font:700 22px/1.3 var(--ap-font); letter-spacing:-.02em; }
-.tl-next-meta{ display:block; margin-top:8px; padding-right:88px; font:500 12px/1.4 var(--ap-font); color:rgba(251,247,238,.66); }
-.tl-next-time{
-  position:absolute; right:16px; bottom:16px; padding:5px 11px; border-radius:9px;
-  background:#fbf7ee; color:#2b2721; font:700 13px var(--ap-font);
-}
-.tl-rows{ display:block; margin-top:4px; }
-.tl-row{
-  display:flex; align-items:center; gap:14px; width:100%; padding:14px 2px;
-  border:0; border-bottom:1px solid var(--ap-line); background:transparent;
-  border-radius:0; box-shadow:none;
-  color:var(--label-primary); text-align:left; font-family:var(--ap-font); cursor:pointer;
-}
-.tl-time{ flex:0 0 52px; }
-.tl-time strong{ display:block; font:700 15px/1.2 var(--ap-font); letter-spacing:-.02em; }
-.tl-time span{ display:block; margin-top:3px; font:500 11px/1.2 var(--ap-font); color:var(--label-secondary); }
-.tl-main{ flex:1; min-width:0; }
-.tl-main h3{ margin:0; font:650 15px/1.35 var(--ap-font); overflow-wrap:anywhere; }
-.tl-main p{ margin:4px 0 0; font:500 12px/1.4 var(--ap-font); color:var(--label-secondary); overflow-wrap:anywhere; }
-.tl-period{
-  flex-shrink:0; padding:4px 9px; border-radius:8px;
-  background:rgba(95,128,88,.10); color:var(--label-secondary); font:600 11px var(--ap-font);
-}
-.tl-row.past .tl-main h3, .tl-row.past .tl-time strong{ color:var(--label-secondary); }
-.tl-row.past .tl-main p{ opacity:.8; }
-html[data-theme="dark"] .tl-next{ background:#e9dfc8; color:#26302a; box-shadow:0 10px 26px rgba(0,0,0,.45); }
-html[data-theme="dark"] .tl-next-label, html[data-theme="dark"] .tl-next-meta{ color:rgba(38,48,42,.66); }
-html[data-theme="dark"] .tl-next-time{ background:#26302a; color:#e9dfc8; }
-@media(max-width:520px){
-  .today-schedule-list{ padding:16px 32px 44px 16px !important; }
-  .tl-next-name{ font-size:20px; }
-}
+.tl-daybtn span{ font:600 10px/1 var(--ap-font); color:var(--label-secondary); letter-spacing:.04em; }
+.tl-daybtn strong{ font:700 15px/1 var(--ap-font); letter-spacing:-.02em; }
+.tl-daybtn.isnow span, .tl-daybtn.isnow strong{ color:var(--green-deep); }
+.tl-daybtn.on{ background:#2b2721; color:#fbf7ee; box-shadow:0 4px 12px rgba(20,30,20,.26); }
+.tl-daybtn.on span{ color:rgba(251,247,238,.66); }
+.tl-daybtn:active{ transform:scale(.94); }
+html[data-theme="dark"] .tl-daybtn{ background:rgba(255,255,255,.10); color:#f0eadc; box-shadow:inset 0 1px 0 rgba(255,255,255,.10); }
+html[data-theme="dark"] .tl-daybtn span{ color:#b4aca1; }
+html[data-theme="dark"] .tl-daybtn.on{ background:#e9dfc8; color:#26302a; }
+html[data-theme="dark"] .tl-daybtn.on span{ color:rgba(38,48,42,.62); }
+.tl-today{ display:flex; align-items:baseline; justify-content:space-between; gap:10px; font:650 13px var(--ap-font); color:var(--label-secondary); }
+.tl-today em{ font-style:normal; font-weight:500; font-size:11px; opacity:.76; }
 
+/* ==== V324：课程详情面板改统一玻璃质感（与右侧浮层面板同一套材质） ==== */
+#detailOverlay{
+  background:rgba(24,30,24,.44) !important;
+  backdrop-filter:blur(3px) saturate(120%); -webkit-backdrop-filter:blur(3px) saturate(120%);
+}
+#detailSection{
+  background:rgba(252,250,244,.62) !important;
+  border:1px solid rgba(255,255,255,.90) !important;
+  border-bottom:none !important;
+  border-radius:28px 28px 0 0 !important;
+  box-shadow:0 -24px 60px rgba(18,28,20,.34), inset 0 1px 0 rgba(255,255,255,.95) !important;
+  backdrop-filter:blur(34px) saturate(190%) !important;
+  -webkit-backdrop-filter:blur(34px) saturate(190%) !important;
+}
+html[data-theme="dark"] body #detailSection{
+  background:rgba(30,36,30,.88) !important;
+  border-color:rgba(255,255,255,.18) !important;
+  box-shadow:0 -24px 60px rgba(0,0,0,.58), inset 0 1px 0 rgba(255,255,255,.12) !important;
+  color:#efe9db !important;
+}
+#detailSection > .card-header{
+  position:relative !important; background:transparent !important;
+  backdrop-filter:none !important; -webkit-backdrop-filter:none !important;
+  border-bottom:1px solid rgba(40,50,40,.12) !important;
+  padding:16px 18px 10px !important;
+  display:flex !important; align-items:center; justify-content:space-between;
+}
+html[data-theme="dark"] body #detailSection > .card-header{ border-bottom-color:rgba(255,255,255,.14) !important; }
+#detailSection > .card-header:before{
+  content:''; position:absolute; left:50%; top:7px; transform:translateX(-50%);
+  width:38px; height:4px; border-radius:99px; background:rgba(40,50,40,.18);
+}
+html[data-theme="dark"] body #detailSection > .card-header:before{ background:rgba(255,255,255,.22); }
+#detailSection #detailTitle{ font-size:11px !important; letter-spacing:.12em !important; color:#6d7a67 !important; }
+html[data-theme="dark"] body #detailSection #detailTitle{ color:#a9b3a2 !important; }
+#detailSection > .card-header button{
+  border:0 !important; background:rgba(43,39,33,.90) !important; color:#fbf7ee !important;
+  border-radius:99px !important; padding:7px 16px !important; min-width:62px !important;
+  font:650 12px var(--ap-font) !important; white-space:nowrap !important; line-height:1.2 !important;
+  box-shadow:0 4px 12px rgba(24,34,26,.20) !important;
+}
+html[data-theme="dark"] body #detailSection > .card-header button{
+  background:rgba(255,255,255,.16) !important; color:#f0eadc !important;
+}
+#detailBody{ padding:14px 18px calc(22px + var(--sab, 0px)) !important; }
+/* 课程名：20px 太大，浅玻璃上压不住，收到 17px 并加深 */
+#detailBody > div[style*="text-align:center"] > div:first-child{
+  font-size:17px !important; font-weight:700 !important; color:#232a22 !important;
+  line-height:1.35 !important; letter-spacing:-.01em;
+}
+html[data-theme="dark"] body #detailBody > div[style*="text-align:center"] > div:first-child{ color:#f3eee1 !important; }
+#detailBody > div[style*="text-align:center"]{ margin-bottom:12px !important; }
+/* 字段块：从「左色条米色块」改成玻璃胶囊（去掉左侧色条，改圆角描边） */
+#detailBody div[style*="border-left:3px solid"]{
+  background:rgba(255,255,255,.80) !important;
+  border:1px solid rgba(255,255,255,.95) !important;
+  border-left-width:1px !important;
+  border-radius:14px !important;
+  box-shadow:0 2px 8px rgba(28,44,30,.08) !important;
+  padding:9px 12px !important;
+}
+html[data-theme="dark"] body #detailBody div[style*="border-left:3px solid"]{
+  background:rgba(255,255,255,.10) !important;
+  border-color:rgba(255,255,255,.16) !important;
+  border-left-width:1px !important;
+  box-shadow:none !important;
+}
+/* 按钮：主操作墨黑胶囊，次操作玻璃白胶囊，等高 */
+#detailBody button.small{
+  border:1px solid rgba(255,255,255,.95) !important;
+  background:rgba(255,255,255,.80) !important;
+  color:#332e27 !important; border-radius:14px !important;
+  box-shadow:0 2px 8px rgba(28,44,30,.08) !important;
+  font-weight:650 !important; min-height:46px !important; font-size:13px !important;
+}
+#detailBody button.small:first-of-type{
+  background:#2b2721 !important; border-color:#2b2721 !important; color:#fbf7ee !important;
+  box-shadow:0 8px 20px rgba(20,30,20,.28) !important;
+}
+html[data-theme="dark"] body #detailBody button.small{
+  background:rgba(255,255,255,.10) !important; border-color:rgba(255,255,255,.18) !important; color:#f0eadc !important;
+}
+html[data-theme="dark"] body #detailBody button.small:first-of-type{
+  background:#e9dfc8 !important; border-color:#e9dfc8 !important; color:#26302a !important;
+}
+@media(max-width:520px){
+  .today-schedule-list{ padding:14px 32px 44px 14px !important; }
+  .tl-daybtn strong{ font-size:14px; }
+}
+  .tl-daybtn strong{ font-size:14px; }
+}
 </style>
 </head>
 <script>
@@ -1704,7 +1801,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V323</span>
+    <span class="settings-version" id="appVNum">V324</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -1777,7 +1874,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.41 · V323</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.42 · V324</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

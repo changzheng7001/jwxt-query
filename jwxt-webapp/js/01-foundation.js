@@ -206,7 +206,24 @@ function layoutOpenFloats(force) {
 function toggleDockFloat(id) {
   if (isOneShotTile(id)) return;
   var target=document.getElementById(id);if(!target||target._justDragged||!target.classList.contains('panel-floating'))return;
+  var willOpen=!target.classList.contains('open');
   target.classList.toggle('open');
+  /* V324：展开/收起各走一条动效。收起时先让卡片内容退场、面板再缩回磁贴，
+     避免高度收缩过程中文字挤成一团；两类标记 420ms 后清掉，不留在 DOM 上。 */
+  target.classList.remove('fx-in','fx-out');
+  void target.offsetWidth;
+  target.classList.add(willOpen?'fx-in':'fx-out');
+  clearTimeout(target._fxT);
+  target._fxT=setTimeout(function(){target.classList.remove('fx-in','fx-out');},420);
+  clearTimeout(target._backT);
+  if(!willOpen){
+    /* 磁贴标签要等面板高度基本收完再出现，否则会在收缩中途被面板盖住 */
+    target._backT=setTimeout(function(){
+      target.classList.remove('tile-back'); void target.offsetWidth;
+      target.classList.add('tile-back');
+      target._backT2=setTimeout(function(){target.classList.remove('tile-back');},320);
+    },190);
+  }
   if(id==='cacheInfoSection'&&target.classList.contains('open'))document.getElementById('cacheBody').style.display='block';
   layoutOpenFloats();
 }

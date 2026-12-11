@@ -90,6 +90,86 @@ test('whole-semester cache wins over a stale per-week entry',()=>{
   ctx.switchScheduleWeek(12);
   assert.equal(ctx.rendered.data.courses.length,2);
 });
+function emptyRoomContext(t) {
+  const {JSDOM} = require('jsdom');
+  const {window:w} = new JSDOM(
+    '<body class="empty-result"><input id="queryWeek" value="5"><div id="resultContent"></div>',
+    {runScripts:'outside-only'}
+  );
+  t.after(()=>w.close());
+  const result = w.document.getElementById('resultContent');
+  const semester = '2026-2027-1';
+  const messages = [], cache = new Map(), timers = new Map();
+  let nextTimer = 0;
+  const roomsFor = (week, ids=['1','2','3']) => ({
+    week, semester,
+    buildings:ids.map(id=>{
+      const rooms = [id+'-101'];
+      return {building:id,label:id+'教',rooms,grid:Array.from({length:6},()=>Array.from({length:5},()=>rooms))};
+    })
+  });
+  w.S = {lastData:roomsFor(5), emptyBuilding:'1', loggedIn:true};
+  Object.assign(w,{
+    currentWeek:()=>5, semesterWeekCount:()=>20, selectedSemester:()=>semester, esc:String,
+    SCHEDULE_TIMES:Array.from({length:12},()=>['08:00','08:45']),
+    cacheKey:(type,params)=>type+'_'+params.semester+'_w'+params.week,
+    getCache:key=>cache.get(key),
+    setCache:(key,data)=>cache.set(key,{data}),
+    scheduleTip:message=>messages.push(message),
+    setTimeout:callback=>{timers.set(++nextTimer,callback);return nextTimer;},
+    clearTimeout:id=>timers.delete(id)
+  });
+  w.eval(fs.readFileSync(path.join(__dirname,'../jwxt-webapp/js/05-render.js'),'utf8'));
+  w.renderEmptyPane(result,w.S.lastData);
+  w.initEmptySwipe();
+  const stage = result.querySelector('#ebStage');
+  Object.defineProperty(stage,'offsetWidth',{value:380});
+  const swipe = (dx, dy, end='touchend')=>{
+    for (const [type,x,y] of [['touchstart',190,300],['touchmove',190+dx,300+dy],[end,190+dx,300+dy]]) {
+      const event = new w.Event(type,{bubbles:true,cancelable:true});
+      Object.defineProperty(event,'touches',{value:type==='touchend'||type==='touchcancel' ? [] : [{clientX:x,clientY:y}]});
+      stage.dispatchEvent(event);
+    }
+  };
+  const settle = ()=>{
+    for (const [id,callback] of [...timers]) {
+      if (timers.delete(id)) callback();
+    }
+  };
+  return {w, result, semester, roomsFor, messages, swipe, settle};
+}
+test('rapid empty-room swipes and a cancelled touch leave a complete building grid',t=>{
+  const {w,result,swipe,settle} = emptyRoomContext(t);
+  swipe(-32,0);  // 回弹还没有结束
+  swipe(-190,0);
+  swipe(-190,0); // 上一次切楼动效还没有结束
+  settle();
+  assert.equal(w.S.emptyBuilding,'3');
+  assert.equal(result.querySelectorAll('#ebCur .eb-cell').length,30);
+  swipe(155,0,'touchcancel');
+  settle();
+  assert.equal(w.S.emptyBuilding,'3');
+  assert.equal(result.querySelector('#ebGhost').children.length,0);
+});
+test('an uncached week keeps the displayed empty-room grid on failure and can be retried',async t=>{
+  const {w,result,semester,roomsFor,messages} = emptyRoomContext(t);
+  w.doQuery = async ()=>{throw new Error('network unavailable');};
+  await w.changeEmptyWeek(6);
+  assert.equal(w.S.emptyWeek,5);
+  assert.equal(result.querySelectorAll('#ebCur .eb-cell').length,30);
+  assert.match(messages.at(-1),/加载失败/);
+  w.doQuery = async (type,params)=>{
+    assert.equal(type,'empty');
+    assert.equal(params.semester,semester);
+    assert.equal(params.week,'6');
+    return roomsFor(6,['1','4']);
+  };
+  await w.changeEmptyWeek(6);
+  assert.equal(w.S.emptyWeek,6);
+  assert.equal(w.getCache('empty_'+semester+'_w6').data.week,6);
+  assert.equal(result.querySelector('.eb-bbtn.on').textContent,'1教');
+  assert.equal(result.querySelectorAll('#ebCur .eb-cell').length,30);
+});
 test('front-end, packaged HTML and all bundled assets stay identical',()=>{
   const root=path.join(__dirname,'..');assert.equal(rawHtml,fs.readFileSync(path.join(root,'cicp-jwxt-android/app/src/main/assets/index.html'),'utf8'));
   for(const name of fs.readdirSync(path.join(root,'jwxt-webapp/schedule-assets')))assert.deepEqual(fs.readFileSync(path.join(root,'jwxt-webapp/schedule-assets',name)),fs.readFileSync(path.join(root,'cicp-jwxt-android/app/src/main/assets/schedule-assets',name)));

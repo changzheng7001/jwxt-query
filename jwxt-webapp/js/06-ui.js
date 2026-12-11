@@ -64,45 +64,58 @@ function doCopy(text) {
 
 /* ============ 课程详情面板：拖动调高度 / 长按复制 / 单击跳转 ============ */
 var DETAIL_H_KEY = 'jwxt_detail_h';
-function ensureDetailResize() {
+function openDetailSheet(title, html) {
   var sec = document.getElementById('detailSection');
+  if (!sec.classList.contains('sheet-visible')) {
+    var saved = 0;
+    try { saved = parseInt(localStorage.getItem(DETAIL_H_KEY), 10); } catch (e) {}
+    sec.style.height = saved > 0 ? saved + 'px' : '';
+  }
+  hideDetailPicker();
+  document.getElementById('detailTitle').textContent = title;
+  var body = document.getElementById('detailBody');
+  body.innerHTML = html;
+  body.scrollTop = 0;
+  ensureDetailResize(sec);
+  sheetOpen(sec, document.getElementById('detailOverlay'), 'flex');
+}
+
+function ensureDetailResize(sec) {
   var grab = document.getElementById('dtGrab');
-  if (!sec || !grab || grab._inited) return;
+  if (grab._inited) return;
   grab._inited = true;
-  try {
-    var saved = parseInt(localStorage.getItem(DETAIL_H_KEY), 10);
-    if (saved > 160) sec.style.height = Math.min(saved, window.innerHeight * .92) + 'px';
-  } catch (e) {}
-  var sy = 0, sh = 0, dragging = false;
-  function down(e) {
-    var p = e.touches ? e.touches[0] : e;
-    sy = p.clientY; sh = sec.getBoundingClientRect().height;
-    dragging = true; sec.style.transition = 'none';
-    if (e.cancelable) e.preventDefault();
-  }
-  function move(e) {
-    if (!dragging) return;
-    var p = e.touches ? e.touches[0] : e;
-    var h = sh + (sy - p.clientY);            // 往上拖变高
-    h = Math.max(200, Math.min(window.innerHeight * .92, h));
-    sec.style.height = h + 'px';
-    if (e.cancelable) e.preventDefault();
-  }
-  function up() {
-    if (!dragging) return;
-    dragging = false; sec.style.transition = '';
-    try { localStorage.setItem(DETAIL_H_KEY, String(Math.round(sec.getBoundingClientRect().height))); } catch (e) {}
-    try { if (window.Android && Android.vibrate) Android.vibrate(12); } catch (e) {}
-  }
-  grab.addEventListener('touchstart', down, { passive: false });
-  grab.addEventListener('touchmove', move, { passive: false });
-  grab.addEventListener('touchend', up);
-  grab.addEventListener('touchcancel', up);
-  grab.addEventListener('mousedown', function (e) {
-    down(e);
-    function mv(ev) { move(ev); }
-    function uu() { up(); document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', uu); }
-    document.addEventListener('mousemove', mv); document.addEventListener('mouseup', uu);
+  var pointer = null, startY, startHeight, startStyle, desiredHeight, minHeight, maxHeight;
+
+  grab.addEventListener('pointerdown', function (event) {
+    if (!event.isPrimary || event.button !== 0 || !sec.classList.contains('sheet-visible')) return;
+    pointer = event.pointerId;
+    grab.setPointerCapture(pointer);
+    startY = event.clientY;
+    startStyle = sec.style.height;
+    startHeight = desiredHeight = sec.offsetHeight;
+    maxHeight = Math.floor(window.innerHeight * .92);
+    minHeight = Math.min(200, startHeight, maxHeight);
+  });
+  grab.addEventListener('pointermove', function (event) {
+    if (event.pointerId !== pointer) return;
+    desiredHeight = startHeight + startY - event.clientY;
+    sec.style.height = Math.max(minHeight, Math.min(maxHeight, desiredHeight)) + 'px';
+  });
+  grab.addEventListener('pointerup', function (event) {
+    if (event.pointerId !== pointer) return;
+    pointer = null;
+    if (desiredHeight < minHeight - 64) {
+      closeDetail();
+    } else if (Math.abs(desiredHeight - startHeight) > 3) {
+      try { localStorage.setItem(DETAIL_H_KEY, String(sec.offsetHeight)); } catch (e) {}
+    } else {
+      sec.style.height = startStyle;
+    }
+  });
+  grab.addEventListener('lostpointercapture', function (event) {
+    if (event.pointerId !== pointer) return;
+    pointer = null;
+    sec.style.height = startStyle;
   });
 }
 /* 字段原始值：教师/班级可能不止一个，教室按官网名单原样保留（名单里就带括号说明） */
@@ -200,33 +213,34 @@ function bindDetailFields() {
     });
   }
 }
-/* ==== 底部弹出面板统一开合动效 ====
-   所有从底部弹出的面板（课程详情 / 全校列表 / 周次 / 学期 / 空教室详情）共用：
-   弹出时整块从屏幕下滑入，关闭时向下滑出再隐藏——不再是「啪一下没了」。 */
-var SHEET_ANIM_MS = 260;
+// 先提交隐藏位置，再滑入。已打开的面板更换内容时保持原位。
 function sheetOpen(sec, overlay, display) {
-  if (!sec) return;
+  if (!sec || sec.classList.contains('sheet-visible')) return;
   clearTimeout(sec._shTimer);
-  sec.classList.remove('hidden', 'sh-out');
-  sec.style.display = display || sec.dataset.sheetDisplay || 'flex';
-  void sec.offsetWidth;
-  sec.classList.add('sh-in');
-  if (overlay) { overlay.style.display = 'block'; overlay.classList.remove('ov-out'); void overlay.offsetWidth; overlay.classList.add('ov-in'); }
-  sec._shTimer = setTimeout(function () { sec.classList.remove('sh-in'); }, SHEET_ANIM_MS + 60);
+  var wasHidden = sec.classList.contains('hidden') || sec.style.display === 'none';
+  sec.classList.add('sheet-motion');
+  sec.classList.remove('hidden');
+  sec.style.display = display;
+  if (overlay) {
+    overlay.classList.add('sheet-shade');
+    overlay.style.display = 'block';
+  }
+  if (wasHidden) void sec.offsetWidth;
+  sec.classList.add('sheet-visible');
+  if (overlay) overlay.classList.add('sheet-visible');
 }
-function sheetClose(sec, overlay, after) {
-  if (!sec) { if (after) after(); return; }
-  if (sec.style.display === 'none' || sec.classList.contains('hidden')) { if (after) after(); return; }
-  clearTimeout(sec._shTimer);
-  sec.classList.remove('sh-in');
-  void sec.offsetWidth;
-  sec.classList.add('sh-out');
-  if (overlay) { overlay.classList.remove('ov-in'); overlay.classList.add('ov-out'); }
-  sec._shTimer = setTimeout(function () {
-    sec.classList.remove('sh-out'); sec.classList.add('hidden'); sec.style.display = 'none';
-    if (overlay) { overlay.classList.remove('ov-out'); overlay.style.display = 'none'; }
-    if (after) after();
-  }, SHEET_ANIM_MS);
+function sheetClose(sec, overlay) {
+  if (!sec || !sec.classList.contains('sheet-visible')) return;
+  sec.classList.remove('sheet-visible');
+  if (overlay) overlay.classList.remove('sheet-visible');
+
+  function hide() {
+    sec.classList.add('hidden');
+    sec.style.display = 'none';
+    if (overlay) overlay.style.display = 'none';
+  }
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) hide();
+  else sec._shTimer = setTimeout(hide, 240);
 }
 function closeDetail() {
   sheetClose(document.getElementById('detailSection'), document.getElementById('detailOverlay'));
@@ -246,9 +260,7 @@ function showCellCourses(weekday, s) {
       + '<span>' + esc(teacherWithTitle(c) || '教师待确认') + (c.classroom ? ' · ' + esc(c.classroom) : '') + '</span>'
       + '<em>第' + sp.s + '-' + sp.e + '节</em></button>';
   });
-  document.getElementById('detailBody').innerHTML = h;
-  sheetOpen(document.getElementById('detailSection'), document.getElementById('detailOverlay'), 'flex');
-  try { ensureDetailResize(); } catch (e) {}
+  openDetailSheet('同一时段的课程', h);
 }
 
 // ============ 浏览列表 ============

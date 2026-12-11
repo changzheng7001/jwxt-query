@@ -154,7 +154,16 @@ function autoRefreshStale(type, params, ck, cached) {
       setCache(ck, data);
       if (S.view !== 'result' || S.queryType !== type) return;
       if (params.semester && selectedSemester() !== params.semester) return;
-      renderResult(type, data);
+      if (type === 'empty') {
+        var p = emptyParts();
+        var visible = emptyData();
+        if (!p || !visible || emptyWeekOf(visible) !== Number(params.week) ||
+            S.emptySemester !== params.semester || p.stage._ebTimer || p.stage._ebLoading ||
+            p.cur.style.transform || !data.buildings || !data.buildings.length) return;
+        emptyApplyWeek(p, data, Number(params.week));
+      } else {
+        renderResult(type, data);
+      }
       var cn = document.getElementById('cacheNotice');
       if (cn) { cn.textContent = '已自动更新 · 刚刚'; cn.classList.remove('hidden'); }
       try { checkCacheStatus(); renderTodayCourses(); } catch (e) {}
@@ -188,7 +197,7 @@ async function runQuery(forceRefresh) {
     let wk = wkEl.value.trim();
     if (!wk) wk = String(currentWeek());   // 默认查询本周
     params.week = wk;
-    params.weekday = document.getElementById('queryWeekday').value;
+    if (type !== 'empty') params.weekday = document.getElementById('queryWeekday').value;
   }
   /* 课表类必须带学期：整学期缓存按学期分开存，缺了学期会读到别的学期的表 */
   if (NEEDS_SEM.indexOf(type) >= 0 || type === 'self' || type === 'empty' || FULL_SEM_TYPES.indexOf(type) >= 0) params.semester = selectedSemester();
@@ -201,7 +210,7 @@ async function runQuery(forceRefresh) {
 
   var ck = cacheKey(type, params);
   if (FULL_SEM_TYPES.indexOf(type) >= 0) ck = cacheKey(type, { name: params.name, semester: params.semester }) + '_all';
-  var cached = getCache(ck);
+  var cached = type === 'empty' ? emptyWeekCache(params.week, params.semester) : getCache(ck);
   /* 整学期课表：键拼法对不上时再扫一遍，避免「缓存面板里有、查询却读不到」 */
   if (!cached && FULL_SEM_TYPES.indexOf(type) >= 0 && typeof findAllSemCache === 'function') {
     var alt = findAllSemCache(type, params.name, params.semester);
@@ -365,11 +374,16 @@ function emptyBuildingIndex(data, name) {
 function emptyWeekOf(data) {
   return parseInt((data && data.week) || S.emptyWeek || currentWeek(), 10) || currentWeek();
 }
-function emptyCachedWeek(w) {
-  try {
-    var c = getCache(cacheKey('empty', { semester: selectedSemester(), week: String(w) }));
-    return (c && c.data && c.data.buildings && c.data.buildings.length) ? c.data : null;
-  } catch (e) { return null; }
+function emptyWeekCache(week, semester) {
+  var key = cacheKey('empty', {semester: semester, week: week});
+  var cached = getCache(key);
+  // 旧版把星期写进了缓存键，但请求返回的是整周的教学楼数据。
+  for (var day = 1; !cached && day <= 7; day++) cached = getCache(key + '_d' + day);
+  return cached;
+}
+function emptyCachedWeek(week, semester) {
+  var cached = emptyWeekCache(week, semester);
+  return cached && cached.data && cached.data.buildings && cached.data.buildings.length ? cached.data : null;
 }
 /* 左上角周次：只有数字真的变了才写 DOM。
    原来每次重画都无条件写一遍 textContent，07-motion 的 MutationObserver 就会重播一次翻转，
@@ -409,14 +423,14 @@ function emptyPlaceInd(instant) {
   }
 }
 /* 拖动中：选中块在当前楼和相邻楼之间按拖动比例走，1:1 跟手 */
-function emptyIndDrag(from, to, ratio) {
+function emptyIndDrag(from, to, ratio, animate) {
   var p = emptyParts(); if (!p || !p.ind || !p.strip) return;
   var btns = p.strip.querySelectorAll('.eb-bbtn');
   var a = btns[from], b = btns[to];
   if (!a || !b) return;
   var x = a.offsetLeft + (b.offsetLeft - a.offsetLeft) * ratio;
   var w = a.offsetWidth + (b.offsetWidth - a.offsetWidth) * ratio;
-  p.ind.style.transition = 'none';
+  p.ind.style.transition = animate ? '' : 'none';
   p.ind.style.width = w + 'px';
   p.ind.style.transform = 'translateX(' + x + 'px)';
 }
@@ -431,43 +445,21 @@ function emptyMarkActive(i) {
   var btns = p.strip.querySelectorAll('.eb-bbtn');
   for (var k = 0; k < btns.length; k++) btns[k].classList.toggle('on', k === i);
 }
-/* 点教学楼按钮：不走整页重画，选中块滑过去、格子跟着换 */
-function emptyPickBuilding(i) {
-  var data = emptyData(); if (!data) return;
+function emptyPickBuilding(index) {
+  var p = emptyParts();
+  var data = emptyData();
+  var building = data && data.buildings[index];
+  if (!p || !building) return;
+  emptyFinishSlide(p);
+  p = emptyParts();
+  data = emptyData();
+  index = emptyBuildingIndex(data, building.building);
   var from = emptyBuildingIndex(data, S.emptyBuilding);
-  if (from < 0 || from === i) return;
-  var p = emptyParts(); if (!p || !p.cur || !p.ghost) return;
-  /* 取消可能还在排队的滑动弹回定时器，免得它中途清掉本次点按的换楼动画 */
-  var rc = document.getElementById('resultContent');
-  if (rc) clearTimeout(rc._ebBounceTimer);
-  var dir = i > from ? 1 : -1;
-  var bd = data.buildings[i];
-  p.ghost.innerHTML = emptyGridHtml(bd, emptyWeekOf(data));
-  p.ghost.style.display = 'block';
-  var gap = (p.stage.offsetWidth || window.innerWidth) + 16;
-  var EASE = 'cubic-bezier(.22,.61,.36,1)';
-  p.cur.style.transition = 'transform .26s ' + EASE;
-  p.cur.style.transform = 'translateX(' + (-dir * gap) + 'px)';
-  p.ghost.style.transition = 'none';
-  p.ghost.style.transform = 'translateX(' + (dir * gap) + 'px)';
+  if (index < 0 || index === from) return;
+  var info = {kind:'b', dir:index > from ? 1 : -1, from:from, to:index, bd:data.buildings[index]};
+  emptyPreview(p, info, 0);
   void p.ghost.offsetWidth;
-  p.ghost.style.transition = 'transform .26s ' + EASE;
-  p.ghost.style.transform = 'translateX(0px)';
-  if (p.strip) p.strip.classList.add('eb-drag');
-  emptyIndDrag(from, i, 1);
-  void p.ind.offsetWidth;
-  p.ind.style.transition = 'transform .26s ' + EASE + ', width .26s ' + EASE;
-  setTimeout(function () {
-    S.emptyBuilding = bd.building;
-    emptyMarkActive(i);
-    emptySyncLabels(bd);
-    p.cur.innerHTML = p.ghost.innerHTML;
-    p.ghost.innerHTML = ''; p.ghost.style.display = 'none';
-    p.cur.style.transition = ''; p.cur.style.transform = '';
-    p.ghost.style.transition = ''; p.ghost.style.transform = '';
-    if (p.strip) { p.strip.classList.remove('eb-drag'); emptyScrollStripTo(i); }
-    emptyPlaceInd(true);
-  }, 280);
+  emptyAnimateSlide(p, info);
 }
 function emptyScrollStripTo(i) {
   var p = emptyParts(); if (!p || !p.strip) return;
@@ -494,83 +486,13 @@ function showEmptyDetail(dayIdx, slotIdx) {
     byFloor[fl].push(r);
   });
   var floors = Object.keys(byFloor).sort(function (a, b) { return parseInt(a, 10) - parseInt(b, 10); });
-  var body = '<div class="eb-dt-head"><div class="eb-dt-tt"><b>' + esc(bd.label) + '</b><span>' + DAY_LABELS[dayIdx] + ' · ' + SLOT_LABEL[slotIdx] + '</span></div>'
-    + '<button type="button" class="eb-dt-x" onclick="closeEmptyDetail()" aria-label="关闭">✕</button></div>'
+  var body = '<div class="eb-dt-tt"><b>' + esc(bd.label) + '</b><span>' + DAY_LABELS[dayIdx] + ' · ' + SLOT_LABEL[slotIdx] + '</span></div>'
     + '<div class="eb-dt-count">共 ' + free.length + ' 间空教室</div>';
   if (!floors.length) body += '<div class="eb-dt-none">这一格没有空教室</div>';
   floors.forEach(function (fl) {
     body += '<div class="eb-dt-floor"><b>' + (fl === '0' ? '其他' : fl + '楼') + '</b><div>' + esc(byFloor[fl].join('、')) + '</div></div>';
   });
-  var modal = ensureEmptyModal();
-  if (!modal) return;
-  clearTimeout(modal._ebCloseTimer);
-  modal.classList.remove('eb-closing');
-  var sh = modal.querySelector('.eb-sheet');
-  if (sh) { sh.style.transition = ''; sh.style.transform = ''; }
-  modal.querySelector('.eb-sheet-body').innerHTML = body;
-  modal.classList.add('on');
-}
-function closeEmptyDetail() {
-  var m = document.getElementById('emptyModal');
-  if (!m || !m.classList.contains('on') || m.classList.contains('eb-closing')) return;
-  m.classList.add('eb-closing');
-  clearTimeout(m._ebCloseTimer);
-  m._ebCloseTimer = setTimeout(function () {
-    m.classList.remove('on', 'eb-closing');
-    var sh = m.querySelector('.eb-sheet');
-    if (sh) { sh.style.transition = ''; sh.style.transform = ''; }
-  }, 240);
-}
-function ensureEmptyModal() {
-  var m = document.getElementById('emptyModal');
-  if (!m) {
-    m = document.createElement('div');
-    m.id = 'emptyModal'; m.className = 'eb-modal';
-    m.onclick = function (e) { if (e.target === m) closeEmptyDetail(); };
-    m.innerHTML = '<div class="eb-sheet"><span class="eb-grab"><i></i></span><div class="eb-sheet-body"></div></div>';
-    document.body.appendChild(m);
-    bindEmptyGrab(m);
-  }
-  return m;
-}
-/* 抓手下拉关闭：跟手把整块浮层往下拖，松手超过阈值就滑出关闭，没到就弹回。 */
-function bindEmptyGrab(m) {
-  var sheet = m.querySelector('.eb-sheet'), grab = m.querySelector('.eb-grab');
-  if (!sheet || !grab || grab._ebBound) return;
-  grab._ebBound = true;
-  var sy = 0, dy = 0, dragging = false;
-  function down(e) {
-    if (e.touches && e.touches.length !== 1) return;
-    var p = e.touches ? e.touches[0] : e;
-    sy = p.clientY; dy = 0; dragging = true;
-    sheet.style.transition = 'none';
-    if (e.cancelable) e.preventDefault();
-  }
-  function move(e) {
-    if (!dragging) return;
-    var p = e.touches ? e.touches[0] : e;
-    dy = Math.max(0, p.clientY - sy);
-    sheet.style.transform = 'translateY(' + dy + 'px)';
-    if (e.cancelable) e.preventDefault();
-  }
-  function up() {
-    if (!dragging) return;
-    dragging = false;
-    if (dy > 90) { sheet.style.transform = ''; closeEmptyDetail(); return; }
-    sheet.style.transition = 'transform .22s cubic-bezier(.22,.61,.36,1)';
-    sheet.style.transform = '';
-    setTimeout(function () { sheet.style.transition = ''; }, 240);
-  }
-  grab.addEventListener('touchstart', down, { passive: false });
-  grab.addEventListener('touchmove', move, { passive: false });
-  grab.addEventListener('touchend', up);
-  grab.addEventListener('touchcancel', up);
-  grab.addEventListener('mousedown', function (e) {
-    down(e);
-    function mv(ev) { move(ev); }
-    function uu() { up(); document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', uu); }
-    document.addEventListener('mousemove', mv); document.addEventListener('mouseup', uu);
-  });
+  openDetailSheet('空教室详情', body);
 }
 /* 一栋楼的矩阵：表头日期按「当前周 + 偏移」算，相邻周滑进来时日期也跟着对 */
 function emptyGridHtml(bd, week) {
@@ -763,6 +685,8 @@ function renderEmptyPane(el, data) {
     S.emptyBuilding = data.buildings[0].building;
   }
   var week = emptyWeekOf(data);
+  S.emptyWeek = week;
+  S.emptySemester = data.semester || selectedSemester();
   var bi = emptyBuildingIndex(data, S.emptyBuilding);
   var bd = data.buildings[bi >= 0 ? bi : 0];
   S._ebStripSig = emptyStripSig(data);
@@ -776,7 +700,7 @@ function renderEmptyPane(el, data) {
     + '</div>';
   el.innerHTML = h;
   emptyPlaceInd(true);
-  ensureEmptyModal();
+  updateEmptyScrollMode();
 }
 
 function renderResultImpl(type, data, {preserveFloats = false} = {}) {
@@ -1155,11 +1079,14 @@ function pickWeek(w) {
   closeWeekPicker();
   var t = (typeof S !== 'undefined' && (S.lastType || S.queryType)) || '';
   if (t === 'empty') {
-    /* 空教室按周重新拉取，交互与课表一致 */
-    S.emptyWeek = w;
-    try { document.getElementById('queryWeek').value = String(w); } catch (e) {}
-    scheduleTip('正在查询第 ' + w + ' 周空教室');
-    runQuery(true);
+    if (emptyParts() && emptyData()) {
+      changeEmptyWeek(w);
+    } else {
+      S.queryType = 'empty';
+      S.emptyWeek = w;
+      document.getElementById('queryWeek').value = String(w);
+      runQuery(false);
+    }
     return true;
   }
   return switchScheduleWeek(w);
@@ -1433,191 +1360,226 @@ function showCourseByIndex(idx, scope) {
     });
     h += '</div>';
   }
-  document.getElementById('detailBody').innerHTML = h;
-  sheetOpen(document.getElementById('detailSection'), document.getElementById('detailOverlay'), 'flex');
-  try { ensureDetailResize(); } catch (e) {}
+  openDetailSheet('课程详情', h);
   try { bindDetailFields(); } catch (e) {}
 }
 
-/* ==== 空教室结果页手势：左右切教学楼，上下切周次 ====
-   只接管「空教室」结果页（body.empty-result）。纵向手势有个前提：
-   内容本身没超出屏幕才切周，超出一屏时让给正常滚动，否则会抢掉滚动。
-   拖动期间当前页和相邻页一起动（1:1 跟手），顶部教学楼条的选中块同步走；
-   左上角周次在拖动期间一律不动，只有上下滑松手、真正换周之后才更新。 */
-function emptySettle(info) {
+/* 空教室手势：可滚动时保留纵向滚动，其余情况下左右切楼、上下切周。 */
+function updateEmptyScrollMode() {
   var p = emptyParts();
-  if (!p || !p.cur) return;
-  if (info.kind === 'b') {
-    S.emptyBuilding = info.bd.building;
-    emptyMarkActive(info.to);
-    emptySyncLabels(info.bd);
-    p.cur.innerHTML = p.ghost.innerHTML;
-    p.ghost.innerHTML = ''; p.ghost.style.display = 'none';
-    p.ghost.style.transition = ''; p.ghost.style.transform = '';
-    p.cur.style.transition = ''; p.cur.style.transform = '';
-    if (p.strip) p.strip.classList.remove('eb-drag');
-    emptyScrollStripTo(info.to);
-    emptyPlaceInd(true);
-    return;
-  }
-  /* 换周：只有这一步才动左上角的周次 */
-  S.emptyWeek = info.to;
-  var qw = document.getElementById('queryWeek'); if (qw) qw.value = String(info.to);
-  setTopbarWeek(info.to);
-  if (!info.cached) {
-    if (p.ghost) { p.ghost.innerHTML = ''; p.ghost.style.display = 'none'; }
-    p.cur.style.transition = ''; p.cur.style.transform = '';
-    try { scheduleTip('正在查询第 ' + info.to + ' 周空教室'); } catch (e) {}
-    runQuery(false);
-    return;
-  }
-  S.lastData = info.cached;
-  var bi = emptyBuildingIndex(info.cached, S.emptyBuilding);
-  var nb = info.cached.buildings[bi >= 0 ? bi : 0];
-  S.emptyBuilding = nb.building;
-  if (emptyStripSig(info.cached) !== S._ebStripSig) {
-    var strip = document.getElementById('ebStrip');
-    if (strip) strip.outerHTML = emptyStripHtml(info.cached, bi >= 0 ? bi : 0);
-    S._ebStripSig = emptyStripSig(info.cached);
-    p = emptyParts();
-  } else {
-    emptyMarkActive(bi >= 0 ? bi : 0);
-  }
-  emptySyncLabels(nb, info.to);
-  p.cur.innerHTML = p.ghost.innerHTML;
-  p.ghost.innerHTML = ''; p.ghost.style.display = 'none';
-  p.ghost.style.transition = ''; p.ghost.style.transform = '';
-  p.cur.style.transition = ''; p.cur.style.transform = '';
-  if (p.strip) p.strip.classList.remove('eb-drag');
+  if (!p) return;
+  var el = document.getElementById('resultContent'), doc = document.scrollingElement;
+  var scrolls = el.scrollHeight > el.clientHeight + 6 || (doc && doc.scrollHeight > doc.clientHeight + 6);
+  p.stage.classList.toggle('eb-scrolls', !!scrolls);
+}
+function emptySlideDist(p, kind) {
+  return (kind === 'b' ? p.stage.offsetWidth : p.stage.offsetHeight) + 16;
+}
+function emptySlideTransform(kind, offset) {
+  return (kind === 'b' ? 'translateX(' : 'translateY(') + offset + 'px)';
+}
+function emptyResetSlide(p) {
+  clearTimeout(p.stage._ebTimer);
+  p.stage._ebTimer = null;
+  p.stage._ebFinish = null;
+  p.cur.style.transition = '';
+  p.cur.style.transform = '';
+  p.ghost.replaceChildren();
+  p.ghost.style.display = 'none';
+  p.ghost.style.transition = '';
+  p.ghost.style.transform = '';
+  p.strip.classList.remove('eb-drag');
   emptyPlaceInd(true);
-  try { scheduleTip('第 ' + info.to + ' 周'); } catch (e) {}
+}
+function emptyFinishSlide(p) {
+  if (p.stage._ebFinish) p.stage._ebFinish();
+  else emptyResetSlide(p);
+}
+function emptyPreview(p, info, offset) {
+  var week = info.kind === 'b' ? emptyWeekOf(emptyData()) : info.to;
+  p.ghost.innerHTML = info.bd ? emptyGridHtml(info.bd, week) : emptyPendingHtml(week);
+  p.ghost.style.transition = 'none';
+  p.ghost.style.transform = emptySlideTransform(info.kind, info.dir * emptySlideDist(p, info.kind) + offset);
+  p.ghost.style.display = 'block';
+}
+function emptyAnimateSlide(p, info) {
+  var motion = 'transform .26s cubic-bezier(.22,.61,.36,1)';
+  p.cur.style.transition = p.ghost.style.transition = motion;
+  p.cur.style.transform = emptySlideTransform(info.kind, -info.dir * emptySlideDist(p, info.kind));
+  p.ghost.style.transform = emptySlideTransform(info.kind, 0);
+  if (info.kind === 'b') {
+    p.strip.classList.add('eb-drag');
+    emptyIndDrag(info.from, info.to, 1, true);
+  }
+  p.stage._ebFinish = function () {
+    if (!p.stage.isConnected) return;
+    if (info.kind === 'w') {
+      emptyApplyWeek(p, info.cached, info.to);
+    } else {
+      emptyResetSlide(p);
+      S.emptyBuilding = info.bd.building;
+      p.cur.innerHTML = emptyGridHtml(info.bd, emptyWeekOf(emptyData()));
+      emptyMarkActive(info.to);
+      emptySyncLabels(info.bd);
+      emptyPlaceInd(true);
+      emptyScrollStripTo(info.to);
+    }
+  };
+  p.stage._ebTimer = setTimeout(p.stage._ebFinish, 270);
+}
+function emptyBounce(p, info) {
+  var motion = 'transform .22s cubic-bezier(.22,.61,.36,1)';
+  p.cur.style.transition = p.ghost.style.transition = motion;
+  p.cur.style.transform = '';
+  if (info) {
+    p.ghost.style.transform = emptySlideTransform(info.kind, info.dir * emptySlideDist(p, info.kind));
+    if (info.kind === 'b') emptyIndDrag(info.from, info.to, 0, true);
+  }
+  p.stage._ebTimer = setTimeout(function () {
+    if (p.stage.isConnected) emptyResetSlide(p);
+  }, 230);
+}
+function emptyApplyWeek(p, data, week) {
+  emptyResetSlide(p);
+  S.lastData = data;
+  S.emptyWeek = week;
+  S.lastParams = {semester:S.emptySemester, week:String(week)};
+  S.lastPerformedType = 'empty';
+  document.getElementById('queryWeek').value = String(week);
+  setTopbarWeek(week);
+
+  var index = Math.max(0, emptyBuildingIndex(data, S.emptyBuilding));
+  var bd = data.buildings[index];
+  S.emptyBuilding = bd.building;
+  var signature = emptyStripSig(data);
+  if (signature !== S._ebStripSig) {
+    p.strip.outerHTML = emptyStripHtml(data, index);
+    S._ebStripSig = signature;
+  } else {
+    emptyMarkActive(index);
+  }
+  p.cur.innerHTML = emptyGridHtml(bd, week);
+  emptySyncLabels(bd, week);
+  emptyPlaceInd(true);
+  emptyScrollStripTo(index);
+}
+async function changeEmptyWeek(week) {
+  var p = emptyParts();
+  if (!p) return;
+  if (p.stage._ebFinish) {
+    p.stage._ebFinish();
+    p = emptyParts();
+  }
+  var current = emptyData();
+  if (!current || week === emptyWeekOf(current) || p.stage._ebLoading) return;
+
+  var semester = S.emptySemester;
+  var cached = emptyCachedWeek(week, semester);
+  if (cached) {
+    emptyApplyWeek(p, cached, week);
+    return;
+  }
+  if (!S.loggedIn) {
+    scheduleTip('第 ' + week + ' 周无离线缓存，登录后可查询');
+    return;
+  }
+
+  p.stage._ebLoading = true;
+  scheduleTip('正在查询第 ' + week + ' 周空教室');
+  try {
+    var params = {semester:semester, week:String(week)};
+    var data = await doQuery('empty', params);
+    if (!data || data.error || !data.buildings || !data.buildings.length) throw new Error('没有空教室数据');
+    setCache(cacheKey('empty', params), data);
+    if (p.stage.isConnected && S.lastData === current) {
+      emptyApplyWeek(p, data, week);
+      scheduleTip('已切换到第 ' + week + ' 周');
+    }
+  } catch (e) {
+    if (p.stage.isConnected && S.lastData === current) {
+      scheduleTip('第 ' + week + ' 周加载失败，当前课表已保留，可再滑一次重试');
+    }
+  } finally {
+    p.stage._ebLoading = false;
+  }
 }
 function initEmptySwipe() {
   var el = document.getElementById('resultContent');
   if (!el || el._emptySwipe) return;
   el._emptySwipe = true;
-  var sx = 0, sy = 0, dx = 0, dy = 0, axis = null, active = false, adj = null;
-  var V_DIST = 46;
-  var EASE = 'cubic-bezier(.22,.61,.36,1)';
+  if (window.ResizeObserver) new ResizeObserver(updateEmptyScrollMode).observe(el);
+  window.addEventListener('resize', updateEmptyScrollMode);
 
-  function scrollsV() { return (el.scrollHeight - el.clientHeight) > 6; }
-  function gapX() { var p = emptyParts(); return ((p && p.stage.offsetWidth) || el.clientWidth || window.innerWidth) + 16; }
-  function gapY() { var p = emptyParts(); return ((p && p.stage.offsetHeight) || el.clientHeight || window.innerHeight) + 16; }
-
-  function prepare(kind, dir) {
-    var data = emptyData(); if (!data) return null;
-    var p = emptyParts(); if (!p || !p.cur || !p.ghost) return null;
-    if (kind === 'b') {
-      var i = emptyBuildingIndex(data, S.emptyBuilding); if (i < 0) return null;
-      var j = (i + dir + data.buildings.length) % data.buildings.length;
-      if (j === i) return null;
-      p.ghost.innerHTML = emptyGridHtml(data.buildings[j], emptyWeekOf(data));
-      p.ghost.style.display = 'block';
-      return { kind: 'b', dir: dir, from: i, to: j, bd: data.buildings[j] };
-    }
-    var cur = emptyWeekOf(data), next = cur + dir;
-    if (next < 1 || next > semesterWeekCount()) return null;
-    var cached = emptyCachedWeek(next);
-    var bi = cached ? emptyBuildingIndex(cached, S.emptyBuilding) : -1;
-    var nb = cached ? cached.buildings[bi >= 0 ? bi : 0] : null;
-    p.ghost.innerHTML = cached ? emptyGridHtml(nb, next) : emptyPendingHtml(next);
-    p.ghost.style.display = 'block';
-    return { kind: 'w', dir: dir, from: cur, to: next, cached: cached, bd: nb };
+  var p, axis, preview, startX, startY, offset;
+  function stop() {
+    if (p && p.stage.isConnected && axis) emptyBounce(p, preview);
+    p = null;
   }
-  function dropGhost() {
-    var p = emptyParts(); if (!p || !p.ghost) return;
-    p.ghost.innerHTML = ''; p.ghost.style.display = 'none';
-    p.ghost.style.transition = ''; p.ghost.style.transform = '';
-  }
-  function park() {
-    var p = emptyParts(); if (!p) return;
-    if (p.strip) p.strip.classList.remove('eb-drag');
-    if (p.cur) { p.cur.style.transition = ''; p.cur.style.transform = ''; }
-    if (p.ind) p.ind.style.transition = '';
-  }
+  el.addEventListener('touchstart', function (event) {
+    if (!document.body.classList.contains('empty-result') || event.touches.length !== 1 || !event.target.closest('#ebStage')) return;
+    var parts = emptyParts();
+    if (!parts || parts.stage._ebLoading) return;
+    emptyFinishSlide(parts);
+    p = emptyParts();
+    startX = event.touches[0].clientX;
+    startY = event.touches[0].clientY;
+    axis = preview = null;
+    offset = 0;
+  }, {passive:true});
 
-  el.addEventListener('touchstart', function (e) {
-    if (!document.body.classList.contains('empty-result')) return;
-    if (e.touches.length !== 1) return;
-    var t = e.touches[0];
-    sx = t.clientX; sy = t.clientY; dx = 0; dy = 0; axis = null; adj = null; active = true;
-  }, { passive: true });
-
-  el.addEventListener('touchmove', function (e) {
-    if (!active) return;
-    var t = e.touches[0]; dx = t.clientX - sx; dy = t.clientY - sy;
+  el.addEventListener('touchmove', function (event) {
+    if (!p) return;
+    if (!p.stage.isConnected || event.touches.length !== 1) { stop(); return; }
+    var dx = event.touches[0].clientX - startX;
+    var dy = event.touches[0].clientY - startY;
     if (!axis) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
-      axis = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
-      if (axis === 'v' && scrollsV()) { active = false; return; }
+      axis = Math.abs(dx) > Math.abs(dy) ? 'b' : 'w';
+      if (axis === 'w' && p.stage.classList.contains('eb-scrolls')) { p = null; return; }
     }
-    var p = emptyParts(); if (!p || !p.cur || !p.ghost) return;
-    var kind = axis === 'h' ? 'b' : 'w';
-    var dir = axis === 'h' ? (dx < 0 ? 1 : -1) : (dy < 0 ? 1 : -1);
-    if (!adj || adj.kind !== kind || adj.dir !== dir) adj = prepare(kind, dir);
+    var data = emptyData();
+    if (!data) { stop(); return; }
+    offset = axis === 'b' ? dx : dy;
+    var dir = offset < 0 ? 1 : -1;
+    if (!preview || preview.dir !== dir) {
+      var from = axis === 'b' ? emptyBuildingIndex(data, S.emptyBuilding) : emptyWeekOf(data);
+      var to = axis === 'b' ? (from + dir + data.buildings.length) % data.buildings.length : from + dir;
+      var valid = axis === 'b' ? from >= 0 && from !== to : to >= 1 && to <= semesterWeekCount();
+      if (valid) {
+        var cached = axis === 'w' ? emptyCachedWeek(to, S.emptySemester) : null;
+        var index = cached ? Math.max(0, emptyBuildingIndex(cached, S.emptyBuilding)) : to;
+        preview = {kind:axis, dir:dir, from:from, to:to, cached:cached, bd:axis === 'b' ? data.buildings[to] : cached && cached.buildings[index]};
+        emptyPreview(p, preview, offset);
+      } else {
+        emptyResetSlide(p);
+        preview = null;
+      }
+    }
     p.cur.style.transition = 'none';
-    if (!adj) {
-      /* 已经到头（只有一栋楼 / 第一周 / 最后一周）：只跟手，不换页 */
-      p.cur.style.transform = axis === 'h' ? 'translateX(' + (dx * 0.25) + 'px)' : 'translateY(' + (dy * 0.25) + 'px)';
-      if (e.cancelable) e.preventDefault();
-      return;
+    p.cur.style.transform = emptySlideTransform(axis, preview ? offset : offset * .25);
+    if (preview) {
+      var gap = emptySlideDist(p, axis);
+      p.ghost.style.transform = emptySlideTransform(axis, dir * gap + offset);
+      if (axis === 'b') {
+        p.strip.classList.add('eb-drag');
+        emptyIndDrag(preview.from, preview.to, Math.min(1, Math.abs(offset) / gap));
+      }
     }
-    p.ghost.style.transition = 'none';
-    if (axis === 'h') {
-      p.cur.style.transform = 'translateX(' + dx + 'px)';
-      p.ghost.style.transform = 'translateX(' + (dir * gapX() + dx) + 'px)';
-      if (p.strip) p.strip.classList.add('eb-drag');
-      emptyIndDrag(adj.from, adj.to, Math.min(1, Math.abs(dx) / gapX()));
-    } else {
-      p.cur.style.transform = 'translateY(' + dy + 'px)';
-      p.ghost.style.transform = 'translateY(' + (dir * gapY() + dy) + 'px)';
-    }
-    if (e.cancelable) e.preventDefault();
-  }, { passive: false });
+    if (event.cancelable) event.preventDefault();
+  }, {passive:false});
 
   el.addEventListener('touchend', function () {
-    if (!active) return;
-    active = false;
-    /* 纯点按（没产生位移、axis 仍为 null）：直接交给 click，绝不弹回/清幽灵。
-       以前这里会排一个 240ms 的 dropGhost+park，正好把点教学楼按钮触发的
-       emptyPickBuilding 动画中途清掉，导致「滑动能切、点按钮切不出来」。 */
-    if (!axis) { adj = null; return; }
-    var p = emptyParts();
-    var kind = axis === 'h' ? 'b' : 'w';
-    var commit = !!adj && (kind === 'b' ? Math.abs(dx) > gapX() * 0.18 : Math.abs(dy) > V_DIST);
-    if (!commit || !p || !p.cur || !p.ghost) {
-      /* 没到阈值：两页一起弹回原位 */
-      if (p && p.cur) {
-        p.cur.style.transition = 'transform .22s ' + EASE; p.cur.style.transform = '';
-        if (p.ghost && adj) {
-          p.ghost.style.transition = 'transform .22s ' + EASE;
-          p.ghost.style.transform = kind === 'b'
-            ? 'translateX(' + (adj.dir * gapX()) + 'px)' : 'translateY(' + (adj.dir * gapY()) + 'px)';
-        }
-        if (p.ind && adj && kind === 'b') {
-          emptyIndDrag(adj.from, adj.to, 0);
-          void p.ind.offsetWidth;
-          p.ind.style.transition = 'transform .22s ' + EASE + ', width .22s ' + EASE;
-        }
-      }
-      adj = null; axis = null;
-      clearTimeout(el._ebBounceTimer);
-      el._ebBounceTimer = setTimeout(function () { dropGhost(); park(); }, 240);
-      return;
-    }
-    var info = adj; adj = null; axis = null;
-    p.cur.style.transition = 'transform .26s ' + EASE;
-    p.ghost.style.transition = 'transform .26s ' + EASE;
-    if (info.kind === 'b') {
-      p.cur.style.transform = 'translateX(' + (-info.dir * gapX()) + 'px)';
-      p.ghost.style.transform = 'translateX(0px)';
-      emptyIndDrag(info.from, info.to, 1);
-      void p.ind.offsetWidth;
-      p.ind.style.transition = 'transform .26s ' + EASE + ', width .26s ' + EASE;
+    if (!p || !p.stage.isConnected || !axis) { p = null; return; }
+    var threshold = axis === 'b' ? emptySlideDist(p, axis) * .18 : 46;
+    if (!preview || Math.abs(offset) <= threshold) {
+      emptyBounce(p, preview);
+    } else if (axis === 'w' && !preview.cached) {
+      emptyBounce(p, preview);
+      changeEmptyWeek(preview.to);
     } else {
-      p.cur.style.transform = 'translateY(' + (-info.dir * gapY()) + 'px)';
-      p.ghost.style.transform = 'translateY(0px)';
+      emptyAnimateSlide(p, preview);
     }
-    setTimeout(function () { emptySettle(info); }, 280);
-  }, { passive: true });
+    p = null;
+  }, {passive:true});
+  el.addEventListener('touchcancel', stop, {passive:true});
 }

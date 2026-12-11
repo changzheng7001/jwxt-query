@@ -336,7 +336,7 @@ async function doQuery(type, params) {
       let allRooms = [];
       try { const bc = getCache('browse_classroom'); if (bc && bc.data && bc.data.classrooms) allRooms = bc.data.classrooms.slice(); } catch(e) {}
       (matrix.rooms||[]).forEach(r => { if (allRooms.indexOf(r.name)<0) allRooms.push(r.name); });
-      return buildEmptyRooms(matrix.rooms||[], allRooms, wk);
+      return {...buildEmptyRooms(matrix.rooms||[], allRooms, wk), semester:sem};
     }
     default: throw new Error('未知查询类型');
   }

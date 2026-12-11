@@ -1582,20 +1582,19 @@ html[data-theme="dark"] body .dt-pick-i{ background:rgba(255,255,255,.10); borde
 
 /* ==== V324：课程详情面板改统一玻璃质感（与右侧浮层面板同一套材质） ==== */
 #detailOverlay{
-  background:rgba(24,30,24,.44) !important;
-  backdrop-filter:blur(3px) saturate(120%); -webkit-backdrop-filter:blur(3px) saturate(120%);
+  background:rgba(18,24,20,.22) !important;
 }
 #detailSection{
-  background:rgba(252,250,244,.62) !important;
-  border:1px solid rgba(255,255,255,.90) !important;
+  background:rgba(252,250,244,.48) !important;
+  border:1px solid rgba(255,255,255,.78) !important;
   border-bottom:none !important;
   border-radius:28px 28px 0 0 !important;
-  box-shadow:0 -24px 60px rgba(18,28,20,.34), inset 0 1px 0 rgba(255,255,255,.95) !important;
-  backdrop-filter:blur(34px) saturate(190%) !important;
-  -webkit-backdrop-filter:blur(34px) saturate(190%) !important;
+  box-shadow:0 -16px 44px rgba(18,28,20,.24), inset 0 1px 0 rgba(255,255,255,.85) !important;
+  backdrop-filter:blur(20px) saturate(155%) !important;
+  -webkit-backdrop-filter:blur(20px) saturate(155%) !important;
 }
 html[data-theme="dark"] body #detailSection{
-  background:rgba(30,36,30,.88) !important;
+  background:rgba(24,31,26,.58) !important;
   border-color:rgba(255,255,255,.18) !important;
   box-shadow:0 -24px 60px rgba(0,0,0,.58), inset 0 1px 0 rgba(255,255,255,.12) !important;
   color:#efe9db !important;
@@ -1619,12 +1618,13 @@ html[data-theme="dark"] body #detailSection #detailTitle{ color:#a9b3a2 !importa
   border:0 !important; background:rgba(43,39,33,.90) !important; color:#fbf7ee !important;
   border-radius:99px !important; padding:7px 16px !important; min-width:62px !important;
   font:650 12px var(--ap-font) !important; white-space:nowrap !important; line-height:1.2 !important;
+  touch-action:manipulation;
   box-shadow:0 4px 12px rgba(24,34,26,.20) !important;
 }
 html[data-theme="dark"] body #detailSection > .card-header button{
   background:rgba(255,255,255,.16) !important; color:#f0eadc !important;
 }
-#detailBody{ padding:14px 18px calc(22px + var(--sab, 0px)) !important; }
+#detailBody{ min-height:0; overscroll-behavior:contain; padding:14px 18px calc(22px + var(--sab, 0px)) !important; }
 /* 课程名：20px 太大，浅玻璃上压不住，收到 17px 并加深 */
 #detailBody > div[style*="text-align:center"] > div:first-child{
   font-size:17px !important; font-weight:700 !important; color:#232a22 !important;
@@ -1719,18 +1719,19 @@ html[data-theme="dark"] body .panel-floating.dock-left.is-dragging:not(.open){
 /* ==== V329：空教室页 —— 教学楼条带选中块、格子区相邻页同步滑入、玻璃详情浮层 ==== */
 .empty-pane-inner{ padding:4px 2px 24px; }
 .eb-head{ padding:4px 2px 8px; font-size:12px; color:var(--ink-light); }
-.eb-strip{ position:relative; display:flex; gap:6px; overflow-x:auto; padding:4px 0 12px; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+.eb-strip{ --eb-tab-height:32px; position:relative; display:flex; gap:6px; overflow-x:auto; padding:4px 0 12px; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
 .eb-strip::-webkit-scrollbar{ display:none; }
 /* 选中块单独一层，在教学楼按钮之间滑动；宽度不固定，跟着按钮宽走 */
 .eb-ind{
-  position:absolute; left:0; top:4px; height:32px; z-index:0; pointer-events:none;
+  position:absolute; left:0; top:4px; height:var(--eb-tab-height); z-index:0; pointer-events:none;
   border-radius:10px; background:var(--accent);
   box-shadow:0 4px 12px rgba(20,30,20,.22);
   transition:transform .26s cubic-bezier(.22,.61,.36,1), width .26s cubic-bezier(.22,.61,.36,1);
   will-change:transform, width;
 }
 .eb-bbtn{
-  position:relative; z-index:1; flex-shrink:0; height:32px; padding:0 14px;
+  position:relative; z-index:1; flex-shrink:0; height:var(--eb-tab-height); min-height:var(--eb-tab-height); padding:0 14px;
+  display:grid; place-items:center; line-height:1;
   border-radius:10px; border:1px solid var(--border); background:transparent;
   color:var(--ink); font-size:13px; font-weight:600; font-family:inherit; cursor:pointer;
   transition:color .2s ease, border-color .2s ease, background .2s ease, transform .1s ease;
@@ -1742,7 +1743,8 @@ html[data-theme="dark"] body .panel-floating.dock-left.is-dragging:not(.open){
 .eb-strip.eb-drag .eb-bbtn.on{ color:var(--ink); border-color:var(--border); }
 .eb-title{ font-weight:700; font-size:16px; margin:4px 0 2px; color:var(--ink); }
 .eb-sub{ font-size:11px; color:var(--ink-light); margin-bottom:12px; }
-.eb-stage{ position:relative; overflow:hidden; }
+.eb-stage{ position:relative; overflow:hidden; touch-action:none; }
+.eb-stage.eb-scrolls{ touch-action:pan-y; }
 .eb-cur{ will-change:transform; }
 .eb-ghost{ position:absolute; left:0; top:0; width:100%; display:none; pointer-events:none; will-change:transform; }
 .eb-grid{ display:grid; grid-template-columns:40px repeat(5,1fr); gap:4px; padding:4px; }
@@ -1750,72 +1752,45 @@ html[data-theme="dark"] body .panel-floating.dock-left.is-dragging:not(.open){
 .eb-day{ text-align:center; padding:4px 0 8px; }
 .eb-day span{ display:block; font-size:12px; color:var(--ink-light); font-weight:600; margin-bottom:2px; }
 .eb-day b{ font-size:13px; color:var(--ink); font-weight:600; }
-.eb-day.on b{ display:inline-block; width:26px; height:26px; line-height:26px; border-radius:8px; background:var(--accent); color:#fff; font-weight:700; }
+.eb-day.on b{ display:inline-grid; place-items:center; width:26px; height:26px; line-height:1; border-radius:8px; background:var(--accent); color:#fff; font-weight:700; }
 .eb-slot{ display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:13px; font-weight:700; color:var(--ink-light); line-height:1.2; }
 .eb-slot span{ font-size:8px; font-weight:400; margin-top:2px; text-align:center; }
 .eb-cell{
-  border-radius:10px; padding:10px 4px; text-align:center; cursor:pointer; min-height:48px;
-  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  border-radius:10px; padding:0 4px; text-align:center; cursor:pointer; min-height:48px;
+  display:grid; grid-template-rows:1fr auto 1fr; justify-items:center;
   background:color-mix(in srgb, var(--accent) 7%, transparent); border:0; font-family:inherit;
   transition:transform .12s ease, background .2s ease;
 }
 .eb-cell.now{ background:color-mix(in srgb, var(--accent) 15%, transparent); }
-.eb-cell b{ font-size:17px; color:var(--accent); line-height:1.1; }
-.eb-cell span{ font-size:9px; color:var(--ink-light); margin-top:2px; }
+.eb-cell b{ grid-row:2; font-size:17px; color:var(--accent); line-height:1.1; }
+.eb-cell span{ grid-row:3; font-size:9px; color:var(--ink-light); line-height:1.1; margin-top:2px; }
 .eb-cell.none{ background:transparent; cursor:default; }
 .eb-cell:not(.none):active{ transform:scale(.96); }
 .eb-pending{ min-height:340px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; color:var(--ink-light); }
 .eb-pending b{ font-size:16px; color:var(--ink); }
 .eb-pending span{ font-size:12px; }
-/* 格子详情：和主页面板同一套玻璃浮层材质 */
-.eb-modal{ display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,26,20,.28); }
-.eb-modal.on{ display:block; animation:ebFade .2s ease both; }
-.eb-sheet{
-  position:absolute; left:0; right:0; bottom:0; max-height:72vh; overflow-y:auto; box-sizing:border-box;
-  padding:6px 18px calc(20px + env(safe-area-inset-bottom,0px)); border-radius:22px 22px 0 0;
-  background:rgba(252,250,244,.72); border:1px solid rgba(255,255,255,.72); border-bottom:0;
-  -webkit-backdrop-filter:blur(26px) saturate(1.7); backdrop-filter:blur(26px) saturate(1.7);
-  box-shadow:0 -12px 40px rgba(25,37,28,.18), inset 0 1px 0 rgba(255,255,255,.5);
-  animation:ebRise .3s cubic-bezier(.22,.61,.36,1) both;
-}
-html[data-theme="dark"] .eb-sheet{
-  background:rgba(28,34,29,.66); border-color:rgba(218,241,215,.18);
-  box-shadow:0 -12px 40px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.08);
-}
-@keyframes ebFade{ from{ opacity:0; } to{ opacity:1; } }
-@keyframes ebRise{ from{ transform:translateY(28px); opacity:.4; } to{ transform:none; opacity:1; } }
-.eb-grab{ display:flex; align-items:center; justify-content:center; height:22px; cursor:grab; touch-action:none; }
-.eb-grab:active{ cursor:grabbing; }
-.eb-grab i{ display:block; width:38px; height:4px; border-radius:2px; background:rgba(43,39,33,.22); }
-html[data-theme="dark"] .eb-grab i{ background:rgba(255,255,255,.32); }
-.eb-dt-head{ display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin:2px 0 6px; }
 .eb-dt-tt b{ display:block; font-size:16px; color:var(--ink); }
 .eb-dt-tt span{ display:block; margin-top:3px; font-size:12px; color:var(--ink-light); }
-.eb-dt-x{ width:30px; height:30px; border-radius:15px; border:0; background:rgba(43,39,33,.08); color:var(--ink-light); font-size:14px; cursor:pointer; flex-shrink:0; }
-html[data-theme="dark"] .eb-dt-x{ background:rgba(255,255,255,.12); }
-.eb-dt-count{ font-size:12px; color:var(--ink-light); margin-bottom:12px; }
+.eb-dt-count{ font-size:12px; color:var(--ink-light); margin:10px 0 12px; }
 .eb-dt-floor{ margin-bottom:12px; }
 .eb-dt-floor b{ display:block; font-weight:700; font-size:13px; color:var(--accent); margin-bottom:4px; }
 .eb-dt-floor div{ font-size:14px; line-height:1.8; word-break:keep-all; color:var(--ink); }
 .eb-dt-none{ padding:18px 0 8px; font-size:13px; color:var(--ink-light); text-align:center; }
-@media (prefers-reduced-motion: reduce){ .eb-sheet, .eb-modal.on{ animation-duration:.01ms !important; } }
-/* 空教室详情浮层关闭：整块向下滑出 + 遮罩淡出，不再瞬间消失 */
-.eb-modal.eb-closing{ animation:ebFadeOut .24s ease both; }
-.eb-modal.eb-closing .eb-sheet{ animation:ebSink .24s cubic-bezier(.4,0,.6,1) both; }
-@keyframes ebSink{ from{ transform:translateY(0); opacity:1; } to{ transform:translateY(100%); opacity:.5; } }
-@keyframes ebFadeOut{ from{ opacity:1; } to{ opacity:0; } }
-
-/* ==== V330：底部弹出面板统一开合动效 ====
-   课程详情 / 全校列表 / 周次 / 学期面板共用：弹入从屏幕底滑上来，关闭向下滑出再隐藏。 */
-@keyframes shIn{ from{ transform:translateY(100%); } to{ transform:translateY(0); } }
-@keyframes shOut{ from{ transform:translateY(0); } to{ transform:translateY(100%); } }
-@keyframes ovIn{ from{ opacity:0; } to{ opacity:1; } }
-@keyframes ovOut{ from{ opacity:1; } to{ opacity:0; } }
-.sh-in{ animation:shIn .28s cubic-bezier(.22,.61,.36,1) both !important; }
-.sh-out{ animation:shOut .24s cubic-bezier(.4,0,.6,1) both !important; }
-.ov-in{ animation:ovIn .24s ease both !important; }
-.ov-out{ animation:ovOut .24s ease both !important; }
-@media (prefers-reduced-motion: reduce){ .sh-in,.sh-out,.ov-in,.ov-out,.eb-modal.eb-closing,.eb-modal.eb-closing .eb-sheet{ animation-duration:.01ms !important; } }
+/* 底部面板共用连续过渡，位移独立于原有定位。 */
+.sheet-motion{
+  animation:none !important;
+  translate:0 100%;
+  transition:translate .22s cubic-bezier(.4,0,.65,1);
+}
+.sheet-motion.sheet-visible{
+  translate:0 0;
+  transition-duration:.28s;
+  transition-timing-function:cubic-bezier(.22,.61,.36,1);
+}
+.sheet-motion:not(.sheet-visible){ pointer-events:none; }
+.sheet-shade{ animation:none !important; opacity:0; transition:opacity .22s ease; }
+.sheet-shade.sheet-visible{ opacity:1; }
+@media (prefers-reduced-motion: reduce){ .sheet-motion,.sheet-shade{ transition:none !important; } }
 
 /* 同一时段多门课的选择列表（点格子弹出） */
 .cell-pick-h{ font-size:13px; font-weight:650; color:var(--ink-light); text-align:center; margin:2px 0 12px; }

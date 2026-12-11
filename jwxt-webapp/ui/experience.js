@@ -38,7 +38,6 @@ function applyThemePreference() {
   var wasDark=document.documentElement.getAttribute&&document.documentElement.getAttribute('data-theme')==='dark';
   document.documentElement.setAttribute('data-theme',dark?'dark':'');
   document.documentElement.style.colorScheme=dark?'dark':'light';
-  var names={system:'跟随系统',light:'浅色模式',dark:'深色模式'};
   /* 主题切换入口在设置页「外观模式」 */
   ['system','light','dark'].forEach(function(mode){var b=document.getElementById('theme-'+mode);if(b){b.classList.toggle('on',themePreference===mode);b.setAttribute('aria-pressed',String(themePreference===mode));}});
   try {if(window.Android && Android.setStatusTheme)Android.setStatusTheme(dark);}catch(e){}
@@ -52,13 +51,11 @@ function syncFloatingPanels() {
     var el=document.getElementById(id);if(!el)return;
     /* 面板永远保持磁贴态（panel-floating 是“窄条磁贴”的样式来源，去掉会让卡片铺满屏），
        open 时才展开；磁贴点开即弹出 */
-    var floating=true;
-    el.classList.toggle('panel-floating',floating);
+    el.classList.add('panel-floating');
     if (typeof isOneShotTile === 'function' && isOneShotTile(id)) {
       el.classList.add('tile-once');
       el.classList.remove('open');
     }
-    if(!floating){el.classList.remove('open');['top','height','maxHeight','transform','transition'].forEach(function(k){el.style[k]='';});}
     var tab=el.querySelector('.fd-tab');if(tab)tab.setAttribute('aria-expanded',String(el.classList.contains('open')));
   });
 }
@@ -173,19 +170,22 @@ function cacheWeekLabel(entry) {
   var day = entry.weekday ? ' · 周' + '一二三四五六日'[entry.weekday - 1] : '';
   return entry.all ? '整学期' : entry.week ? '第' + entry.week + '周' + day : '本地离线数据';
 }
-function canOpenCacheEntry(entry) {
+function canOpenCacheEntry(entry, ranges) {
   if (!entry.link) return false;
   if (entry.type !== 'empty') return true;
-  var range = emptyWeekRange(entry.semester || currentSemester());
+  var semester = entry.semester || currentSemester();
+  var range = ranges ? ranges.get(semester) : emptyWeekRange(semester);
   return entry.week >= range.first && entry.week <= range.last;
 }
-function renderCacheItem(item) {
+var cacheDateFormatter;
+function renderCacheItem(item, ranges) {
   var records = item.records.slice().sort(function (a,b) {
     return Number(a.damaged) - Number(b.damaged) || Number(b.all) - Number(a.all) || b.time - a.time;
   });
-  var target = records.find(canOpenCacheEntry);
+  var target = records.find(entry => canOpenCacheEntry(entry, ranges));
   var best = target || records[0];
-  var time = item.time ? new Date(item.time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}) : '时间未知';
+  if (!cacheDateFormatter) cacheDateFormatter = new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  var time = item.time && Number.isFinite(new Date(item.time).getTime()) ? cacheDateFormatter.format(item.time) : '时间未知';
   var detail = cacheWeekLabel(best) + (records.length > 1 ? ' · 已合并 ' + records.length + ' 份' : '');
   var inner = '<div><b>' + esc(item.label) + '</b><small>' + esc(detail) + '</small></div><div class="cache-entry-meta">' +
     '<span>' + cacheSize(item.bytes) + '</span><time>' + esc(item.damaged ? '可重新查询' : time) + '</time></div>';
@@ -195,7 +195,7 @@ function renderCacheItem(item) {
     var weeks = new Map();
     records.forEach(function (entry) {
       var label = cacheWeekLabel(entry);
-      if (entry.week && canOpenCacheEntry(entry) && !weeks.has(label)) weeks.set(label, entry);
+      if (entry.week && canOpenCacheEntry(entry, ranges) && !weeks.has(label)) weeks.set(label, entry);
     });
     if (weeks.size > 1) {
       html += '<details class="cache-weeks"><summary>选择缓存周次</summary><div>';
@@ -228,7 +228,7 @@ function renderCacheInventory(info, opts = {}) {
     Array.from(bySemester.keys()).sort().reverse().forEach(function (semester) {
       var rows = bySemester.get(semester).sort(function (a,b) { return b.time - a.time; });
       html += '<div class="cache-semester"><div class="cache-semester-head"><span>' + esc(semester) +
-        '</span><span>' + rows.length + ' 项</span></div>' + rows.map(renderCacheItem).join('') + '</div>';
+        '</span><span>' + rows.length + ' 项</span></div>' + rows.map(item => renderCacheItem(item, opts.ranges)).join('') + '</div>';
     });
     html += '</div></details>';
   });

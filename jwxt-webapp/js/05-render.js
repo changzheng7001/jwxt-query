@@ -16,27 +16,17 @@ function emptyStateHtml(title, sub, kind) {
     + '</div>';
 }
 
-function renderTodayCourses() {
+function renderTodayCourses(courses) {
   const el = document.getElementById('todayCourses');
   const sec = document.getElementById('todaySection');
   if (!el || !sec) return;
-  const today = new Date().getDay(); const wd = today === 0 ? 7 : today;
-  const list = [];
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!isActivePersonalCacheKey(k)) continue;
-      const obj = JSON.parse(localStorage.getItem(k) || 'null');
-      const data = obj && obj.data;
-      if (!data || !data.courses) continue;
-      data.courses.forEach(c => {
-        if (c.weekday !== wd) return;
-        if (c.week && !weekInRange(c.week, currentWeek())) return;
-        const key = c.name + '|' + (c.period || c.periodLabel || '') + '|' + (c.classroom || '');
-        if (!list.some(x => x._k === key)) { c._k = key; list.push(c); }
-      });
-    }
-  } catch (e) {}
+  const seen = new Set();
+  const list = (courses || todayPersonalCourses()).filter(c => {
+    const key = [c.name, c.period || c.periodLabel || '', c.classroom || ''].join('|');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   if (!list.length) {
     el.innerHTML = '<div class="today-course-empty">今日无课</div>';
     const cnt0 = document.getElementById('todayCount');
@@ -72,34 +62,59 @@ function selectType(v) {
 
 function checkCacheStatus() {
   refreshCacheList();
+  const dot = document.getElementById('statusDotResult');
+  if (!dot) return;
+  if (S.loggedIn) { dot.style.background = 'var(--green)'; return; }
   const scope = activeAccountScope() || 'guest';
   const hasCache = hasCachePrefix(CK+'self_u'+scope+'_'+currentSemester()+'_') || hasCachePrefix(CK+'score_u'+scope+'_');
-  var sdr = document.getElementById('statusDotResult');
-  if (S.loggedIn) {
-    if (sdr) sdr.style.background = 'var(--green)';
-    return;
-  }
-  if (hasCache) {
-    if (sdr) sdr.style.background = '#b5544f';
-  }
+  dot.style.background = hasCache ? '#b5544f' : '';
 }
 
-/* 缓存显示的唯一出口：一次快照同时写磁贴面板、设置页明细、设置页份数。
-   以前 refreshCacheList 只写前两处、refreshSettingsCache 只写后两处，
-   两条路径时机不同，磁贴展开的内容就会和设置页对不上。 */
+// 缓存面板在磁贴展开或设置可见时才需要 DOM。两处共享同一份按账户的清单。
+var cacheSnapshot;
+var paintedCache = new WeakMap();
 function refreshCacheList() {
-  var info = cacheInventory(localStorage, activeAccountScope());
-  ['cacheList','settingsCacheSummary'].forEach(function (id) {
-    var el = document.getElementById(id);
-    if (!el) return;
-    var open = Array.from(el.querySelectorAll('.cache-category[open]'), function (section) {
-      return section.dataset.cacheCategory;
-    });
-    el.innerHTML = renderCacheInventory(info, {collapsed:id === 'cacheList', open:el.querySelector('.cache-category') ? open : null});
-  });
-  var count = document.getElementById('cacheCount2');
-  if (count) count.textContent = info.items + ' 项';
+  const settings = document.body.classList.contains('show-settings');
+  const tile = document.getElementById('cacheInfoSection').classList.contains('open');
+  if (!settings && !tile) return;
+  const scope = activeAccountScope();
+  if (!cacheSnapshot || cacheSnapshot.scope !== scope || cacheSnapshot.revision !== cacheRevision) {
+    cacheSnapshot = {scope, revision:cacheRevision, info:cacheInventory(localStorage, scope)};
+  }
+  const info = cacheSnapshot.info;
+  // 隔周重开或改校历后，空教室的可选周界限也要更新。
+  const ranges = new Map();
+  for (const item of info.groups[CACHE_LABELS.empty] || []) {
+    const sem = item.semester || currentSemester();
+    if (!ranges.has(sem)) ranges.set(sem, emptyWeekRange(sem));
+  }
+  const calendar = JSON.stringify(Array.from(ranges));
+  function paint(id) {
+    const el = document.getElementById(id);
+    const old = paintedCache.get(el);
+    if (old && old.info === info && old.calendar === calendar) return;
+    const open = el.querySelector('.cache-category') ? Array.from(
+      el.querySelectorAll('.cache-category[open]'), section => section.dataset.cacheCategory
+    ) : null;
+    el.innerHTML = renderCacheInventory(info, {collapsed:id === 'cacheList', open, ranges});
+    paintedCache.set(el, {info, calendar});
+  }
+  if (tile) paint('cacheList');
+  if (settings) {
+    paint('settingsCacheSummary');
+    document.getElementById('cacheCount2').textContent = info.items + ' 项';
+  }
 }
+window.addEventListener('storage', function (event) {
+  if (event.storageArea !== localStorage) return;
+  if (event.key === null || event.key.startsWith(CK)) {
+    if (event.key === null) _cacheMemClear();
+    else { delete _CACHE_MEM[event.key.slice(CK.length)]; cacheRevision++; }
+    refreshCacheList();
+  } else if (event.key === 'jwxt_active_account' || event.key.startsWith('jwxt_sem')) {
+    refreshCacheList();
+  }
+});
 function openCacheEntry(key) {
   var entry = cacheEntry(CK + key, activeAccountScope());
   if (!entry || !canOpenCacheEntry(entry)) return;
@@ -813,7 +828,7 @@ function renderResultImpl(type, data, {preserveFloats = false} = {}) {
   else if (type === 'courselist') renderCourseList(data);
   else renderScheduleResult(type, data);
   /* 走到这里还是一片空白，说明某个分支静默没画出内容：补一张最小空态 */
-  if (el && !el.innerHTML.trim()) {
+  if (el && !el.firstChild) {
     el.innerHTML = emptyStateHtml('暂无数据', '点右上角的刷新再试一次。', 'doc');
   }
 }
@@ -1012,7 +1027,7 @@ function initWeekSwipe() {
     moved = true; const w = scheduleWeek() + (dx < 0 ? 1 : -1);
     if (!adjacent || adjacent.week !== w) {
       adjacent = { week:w, cached:w >= 1 ? scheduleCache(w) : null };
-      ghost.innerHTML = w < 1 ? '<div class="demo-empty">已经是第1周</div>' : buildSchedulePane(adjacent.cached ? adjacent.cached.data : {courses:[]}, w, true, !adjacent.cached);
+      ghost.innerHTML = w < 1 ? '<div class="demo-empty">已经是第1周</div>' : buildSchedulePane(adjacent.cached ? adjacent.cached.data : {courses:[]}, w, true);
       ghost.style.display = 'block';
     }
     const drag = w < 1 ? dx * .2 : dx;
@@ -1108,7 +1123,7 @@ function initWeekSwipe() {
   el.addEventListener('touchstart', e => start(e.touches[0].clientX, e.touches[0].clientY), {passive:true});
   el.addEventListener('touchmove', e => move(e.touches[0].clientX, e.touches[0].clientY, e), {passive:false});
   el.addEventListener('touchend', end, {passive:true});
-  el.addEventListener('touchcancel', reset, {passive:true});
+  el.addEventListener('touchcancel', () => { moved = false; reset(); }, {passive:true});
   el.addEventListener('mousedown', e => { if (e.button === 0) start(e.clientX, e.clientY); });
   window.addEventListener('mousemove', e => move(e.clientX, e.clientY, e));
   window.addEventListener('mouseup', end);

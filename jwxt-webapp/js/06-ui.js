@@ -467,6 +467,7 @@ function renderBrowse() {
       (groups[py] = groups[py] || []).push(t);
     });
     const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+    if (groups['#']) ALPHABET.push('#');
     var navH = '';
     ALPHABET.forEach(function (l) {
       const has = groups[l] !== undefined;
@@ -806,16 +807,9 @@ function getBuilding(name) {
 
 // 常见姓氏首字母映射
 function pinyinFirst(name) {
-  if (name === null || name === undefined) return '#';
-  if (typeof name !== 'string') name = String(name);
-  name = name.trim();
-  if (!name) return '#';
-  var first = name.charAt(0);
-  // 查映射表
-  for (var letter in SURNAMES) {
-    if (SURNAMES[letter].indexOf(first) >= 0) return letter;
-  }
-  return '#';
+  if (name == null) return '#';
+  const code = String(name).trim().charCodeAt(0);
+  return code >= 0x4e00 ? PINYIN_INITIALS.charAt(code - 0x4e00) || '#' : '#';
 }
 
 // Shared by the visible week and its swipe preview; no demo courses enter query storage.
@@ -841,9 +835,8 @@ function findAllSemCache(type, name, semester) {
     for (var i = 0; i < localStorage.length; i++) {
       var full = localStorage.key(i);
       if (!full || full.indexOf(pre) !== 0 || !/_all$/.test(full)) continue;
-      var tail = full.slice(pre.length);
-      if (semester && tail.indexOf('_' + semester) < 0) continue;
-      if (name && tail.indexOf('_' + name) < 0) continue;
+      const entry = cacheEntry(full, activeAccountScope());
+      if (!entry || entry.semester !== semester || entry.name !== (name || '')) continue;
       var c = getCache(full.slice(PFX.length));
       if (c && c.data && Array.isArray(c.data.courses)) return c;
     }
@@ -930,7 +923,11 @@ function setListDay(d) {
 function todayScheduleEntries(data,w,now,day) {
   var wd = day || listDay();
   /* 单列也要能看别的周：只按“这一天＋这一周”过滤，不再因为不是本周就清空 */
-  return (data.courses||[]).map(function(c,i){return {c:c,i:i};}).filter(function(x){return Number(x.c.weekday)===wd&&(!x.c.week||weekInRange(x.c.week,w));}).sort(function(a,b){return (courseSpan(a.c)||{s:99}).s-(courseSpan(b.c)||{s:99}).s;});
+  const entries = [];
+  (data.courses || []).forEach((c, i) => {
+    if (Number(c.weekday) === wd && (!c.week || weekInRange(c.week,w))) entries.push({c,i,span:courseSpan(c)});
+  });
+  return entries.sort((a,b) => (a.span ? a.span.s : 99) - (b.span ? b.span.s : 99));
 }
 /* 上一次渲染时的 listDay：日期条上的黑色选中块要从它滑到当前这一天。
    同一周内只有「换天」才会让两者不同；切周、切学期时两者相等，指示块原地不动。
@@ -961,14 +958,14 @@ function renderTodayScheduleList(data,w) {
   }
   bar+='</div><div class="tl-today">'+(isToday?'今天 · 星期'+wdName:'星期'+wdName)+'<em>'+esc(date)+' · 第'+w+'周 · '+entries.length+' 门</em></div></div>';
   /* 卡片区单独包一层：横滑时只动这一层，日期条留在原地 */
-  return '<div class="today-schedule-list">'+bar+'<div class="tl-cards">'+renderTodayCards(data,w,listDay())+'</div></div>';
+  return '<div class="today-schedule-list">'+bar+'<div class="tl-cards">'+renderTodayCards(data,w,listDay(),entries)+'</div></div>';
 }
 /* 只画某一天的卡片。横滑换天时，相邻天要先跟手滑进来，所以这里必须能脱离
    当前 listDay 单独渲染；没课时给一个空态，不留白。 */
-function renderTodayCards(data,w,day) {
-  var entries=todayScheduleEntries(data,w,new Date(),day), html='';
+function renderTodayCards(data,w,day,entries = todayScheduleEntries(data,w,new Date(),day)) {
+  var html='';
   if(!entries.length)html+=emptyStateHtml((data&&data.error)||'这一天没有课程安排','左右滑动可切换相邻日期。','cal');
-  entries.forEach(function(item){var c=item.c,span=courseSpan(c),color=scheduleColor(c.name),start=span&&SCHEDULE_TIMES[span.s-1],end=span&&SCHEDULE_TIMES[span.e-1];
+  entries.forEach(function(item){var c=item.c,span=item.span,color=scheduleColor(c.name),start=span&&SCHEDULE_TIMES[span.s-1],end=span&&SCHEDULE_TIMES[span.e-1];
     html+='<button type="button" class="today-list-course" onclick="showCourseByIndex('+item.i+')" style="--course-accent:'+color+'"><div class="today-list-time"><strong>'+esc(start?start[0]:'待定')+'</strong><span>'+esc(end?end[1]:'')+'</span><small>'+esc(span?'第'+span.s+'–'+span.e+'节':c.periodLabel||'节次待确认')+'</small></div><div class="today-list-detail"><div class="today-list-head-row"><h3>'+esc(c.name||'未命名课程')+'</h3><span class="today-list-week">'+esc(c.week||'本周')+'</span></div><dl><div><dt>教室</dt><dd>'+esc(c.classroom||'待确认')+'</dd></div><div><dt>教师</dt><dd>'+esc(teacherWithTitle(c)||'待确认')+'</dd></div><div><dt>班级</dt><dd>'+esc(c.classes||'待确认')+'</dd></div></dl></div></button>';
   });
   return html;
@@ -986,36 +983,59 @@ function buildWeekHead(w) {
   }
   return h + '</div></div>';
 }
-function buildSchedulePane(data, w, preview, missing) {
-  /* 只画这一周真正要上的课，否则 16-17 周、13-14 周的课会叠到别的周上 */
-  let courses = (data.courses || []).filter(function (c) {
-    return !c.week || weekInRange(c.week, w);
+// 按接口返回的数组复用合并结果；刷新后的新数组会建立自己的索引。
+const scheduleModels = new WeakMap();
+function scheduleModel(data) {
+  const source = data.courses || [];
+  let model = scheduleModels.get(source);
+  if (!model) {
+    const courses = coalesceCoTeachers(source);
+    model = {courses, unplaced:courses.filter(c => !courseSpan(c)).length, weeks:new Map()};
+    scheduleModels.set(source, model);
+  }
+  return model;
+}
+function weekGrid(model, w) {
+  if (model.weeks.has(w)) return model.weeks.get(w);
+  const matches = new Map();
+  const weekly = model.courses.filter(c => {
+    if (!c.week) return true;
+    if (!matches.has(c.week)) matches.set(c.week, weekInRange(c.week, w));
+    return matches.get(c.week);
   });
-  /* 同格同课再并一次（周次串不同但都落在本周的双教师课），避免画成两格 */
-  courses = coalesceCoTeachers(courses, true);
-  /* 网格点击的序号必须回指这份过滤后的数组，否则会串到别的课程 */
-  S.gridCourses = courses;
+  const courses = coalesceCoTeachers(weekly, true);
+  const cells = new Map();
+  let overflow = 0;
+  courses.forEach((c, i) => {
+    const sp = courseSpan(c);
+    if (!sp || sp.s < 1 || sp.e < sp.s || sp.e > SCHEDULE_TIMES.length || !(c.weekday >= 1 && c.weekday <= 7)) return;
+    const key = c.weekday + '|' + sp.s;
+    const first = cells.get(key);
+    if (first) { first.extra++; overflow++; }
+    else cells.set(key, {c,i,sp,extra:0});
+  });
+  const grid = {courses, cells, overflow};
+  // 只留当前和相邻周。长时间翻页不必持有整学期的格子和索引。
+  if (model.weeks.size === 3) model.weeks.delete(model.weeks.keys().next().value);
+  model.weeks.set(w, grid);
+  return grid;
+}
+function buildSchedulePane(data, w, preview) {
+  const grid = weekGrid(scheduleModel(data), w);
+  if (!preview) {
+    S.gridCourses = grid.courses;
+    S.gridOverflow = grid.overflow;
+  }
   let h = '<div class="demo-pane">' + buildWeekHead(w) + '<div class="demo-scroll"><div class="demo-periods">';
   SCHEDULE_TIMES.forEach((t,i) => { h += '<div class="demo-period"><div class="no">'+(i+1)+'</div><div class="tm">'+t[0]+'<br>'+t[1]+'</div></div>'; });
   h += '</div><div class="demo-grid" style="height:'+SCHEDULE_TIMES.length*78+'px">';
   for (let i=1;i<SCHEDULE_TIMES.length;i++) h += '<div class="demo-line" style="top:'+i*78+'px"></div>';
-  /* 真没缓存时不再往空表里塞「第N周暂无缓存 / 可以切换周次…」两行字：
-     空表本身已经说明问题，这团字只会压住底图。 */
-  /* 同格多课：先统计每个「星期+起始节次」的课程数，绘制时只画首门，其余计数后用角标提示 */
-  const cellCount = {}, drawnCell = {};
-  let overflow = 0;
-  courses.forEach(c => {
-    const sp = courseSpan(c); if (!sp) return;
-    const k = c.weekday + '|' + sp.s;
-    cellCount[k] = (cellCount[k] || 0) + 1;
-  });
-  S.gridOverflow = 0;
-  courses.forEach((c,i) => {
-    const sp = courseSpan(c); if (!sp || sp.s < 1 || sp.e < sp.s || sp.e > SCHEDULE_TIMES.length || c.weekday < 1 || c.weekday > 7 || !c.weekday) return;
-    const cellKey = c.weekday + '|' + sp.s;
-    if (drawnCell[cellKey]) { overflow++; return; }
-    drawnCell[cellKey] = 1;
-    const extra = (cellCount[cellKey] || 1) - 1;
+  h += '<div class="week-courses">' + gridButtonsHtml(grid, preview) + '</div>';
+  return h + '</div></div></div>';
+}
+function gridButtonsHtml(grid, preview) {
+  let h = '';
+  grid.cells.forEach(({c,i,sp,extra}) => {
     const color = scheduleColor(c.name);
     const click = extra > 0 ? 'showCellCourses(' + c.weekday + ',' + sp.s + ')' : 'showCourseByIndex(' + i + ',\'grid\')';
     h += '<button class="demo-course" '+(preview?'tabindex="-1"':'onclick="'+click+'"')+' aria-label="'+esc((c.name||'')+' 第'+sp.s+'-'+sp.e+'节'+(c.teacher?' '+c.teacher:''))+'" style="top:'+(sp.s-1)*78+'px;height:'+((sp.e-sp.s+1)*78-4)+'px;left:calc('+((c.weekday-1)*100/7)+'% + 1px);width:calc('+(100/7)+'% - 2px);background:'+scheduleFill(color)+';border-color:'+color+';color:'+color+'"><div class="cn">'+formatGridCourseName(c.name||'')+'</div>';
@@ -1025,14 +1045,12 @@ function buildSchedulePane(data, w, preview, missing) {
     if (extra > 0) h += '<span class="demo-more" aria-hidden="true">+' + extra + '</span>';
     h += '</button>';
   });
-  S.gridOverflow = overflow;
-  return h + '</div></div></div>';
+  return h;
 }
 function renderScheduleResult(type, data) {
-  /* 缓存可能是旧代码解析出的“同周双教师两条记录”，解析层合并够不到缓存，
-     这里在渲染前再并一次，保证格子/列表/详情都只看到一门课。 */
-  if (data && Array.isArray(data.courses)) data.courses = coalesceCoTeachers(data.courses);
-  const courses = data.courses || []; S.lastCourses = courses;
+  const model = scheduleModel(data);
+  const courses = model.courses;
+  S.lastCourses = courses;
   /* #6 失配检测：只对真实解析产物（allWeeks 标记）检查；未登录空态不查。
      只挂警告条，不改数据、不自动修。 */
   var sanityHtml = '';
@@ -1053,30 +1071,38 @@ function renderScheduleResult(type, data) {
   var _isCurSem = selectedSemester() === currentSemester();
   document.getElementById('tbWeekText').parentElement.classList.toggle('other-week', _isCurSem && w !== currentWeek());
   document.getElementById('backCurrentWeek').hidden = !_isCurSem || w === currentWeek();
-  /* 学期文案用“2026-秋季”这种，和学期面板里的选项一致 */
-  updateSemesterText();
   document.getElementById('tbIconGrid').style.display = S.scheduleForm === 'list' ? 'none' : '';
   document.getElementById('tbIconList').style.display = S.scheduleForm === 'list' ? '' : 'none';
   const el = document.getElementById('resultContent');
   if (S.scheduleForm !== 'list') {
-    el.innerHTML = buildSchedulePane(data,w,false,!!data.emptyWeek);
+    const buttons = el.querySelector('.week-courses');
+    if (buttons) {
+      // 时间轴和分隔线是固定的，翻周时保留原节点和纵向滚动位置。
+      const grid = weekGrid(model, w);
+      S.gridCourses = grid.courses;
+      S.gridOverflow = grid.overflow;
+      buttons.innerHTML = gridButtonsHtml(grid, false);
+      el.querySelector('.demo-head').outerHTML = buildWeekHead(w);
+      el.querySelectorAll('.demo-unplaced').forEach(node => node.remove());
+    } else {
+      el.innerHTML = buildSchedulePane(data,w,false);
+    }
     if (sanityHtml) el.querySelector('.demo-head').insertAdjacentHTML('afterend', sanityHtml);
-    const unplaced = courses.filter(c => !courseSpan(c));
     if (S.gridOverflow > 0) {
       const tip = document.createElement('div'); tip.className = 'demo-unplaced demo-overflow-tip';
       tip.textContent = '同时段多门课，格内显示首门（+N 为门数），列表可看全部';
       el.querySelector('.demo-head').after(tip);
     }
-    if (unplaced.length) {
+    if (model.unplaced) {
       const notice = document.createElement('div'); notice.className = 'demo-unplaced';
-      notice.textContent = unplaced.length+'门课程缺少节次信息，可切换列表查看';
+      notice.textContent = model.unplaced+'门课程缺少节次信息，可切换列表查看';
       el.querySelector('.demo-head').after(notice);
     }
     return;
   }
   /* 横滑换天要拿同一份数据渲染相邻天，先存一份当前正在显示的 */
-  try { S._tlData = data; } catch (e) {}
-  el.innerHTML = sanityHtml + renderTodayScheduleList(data,w);
+  S._tlData = Object.assign({}, data, {courses});
+  el.innerHTML = sanityHtml + renderTodayScheduleList(S._tlData,w);
 }
 
 /* 启动流程：每一步单独兜住异常，任何一步出错都不能把后面的初始化一起掐掉。

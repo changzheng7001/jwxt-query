@@ -132,18 +132,6 @@
     return true;
   }
 
-  function silentCheck() {
-    try {
-      if (!window.Android || !Android.httpRequest) return false;
-      if (localStorage.getItem(K_LOGIN) !== '1') return false;
-      var h = http('GET', '/jsxsd/framework/mainV_index.jsp', '');
-      if (h.length < 500 || looksLikeLogin(h)) return false;
-      S.logged = true;
-      paintAccount();
-      return true;
-    } catch (e) { return false; }
-  }
-
   function askLogin() {
     if (window.Android && Android.showNativeLogin) { try { Android.showNativeLogin(); return; } catch (e) {} }
     toast('当前环境没有系统登录框，请在手机上打开本应用');
@@ -173,8 +161,14 @@
 
   function parseMatrix(html) {
     var doc = new DOMParser().parseFromString(html, 'text/html');
+    if (doc.querySelector('input[name="userAccount"],input[name="userPassword"],input[type="password"]')) {
+      return { rooms: [], error: '登录状态已失效' };
+    }
     var table = doc.querySelector('table');
-    if (!table) return { rooms: [], error: '没找到课表矩阵' };
+    if (!table) {
+      var text = doc.body ? doc.body.textContent : '';
+      return { rooms: [], error: /请登录|登录超时|重新登录/.test(text) ? '登录状态已失效' : '没找到课表矩阵' };
+    }
     var rows = table.querySelectorAll('tr');
     if (rows.length < 2) return { rooms: [], error: '课表是空的' };
 
@@ -277,7 +271,7 @@
   function readCache(week) {
     try {
       var item = JSON.parse(localStorage.getItem(cacheKey(week)) || 'null');
-      if (item && item.data && item.data.buildings) return item.data;
+      if (item && item.data && Array.isArray(item.data.buildings) && item.data.buildings.length) return item.data;
     } catch (e) {}
     return null;
   }
@@ -377,8 +371,6 @@
   function paint() {
     renderBuildings();
     renderGrid();
-    $('weekText').textContent = '第 ' + S.week + ' 周';
-    $('weekBtn').classList.toggle('other', S.week !== curWeek());
   }
 
   function paintAccount() {
@@ -461,9 +453,13 @@
 
   /* ---------- 加载 ---------- */
 
+  var pendingLoad;
   function load(week, force) {
+    clearTimeout(pendingLoad);
     week = week || curWeek();
     S.week = week;
+    $('weekText').textContent = '第 ' + week + ' 周';
+    $('weekBtn').classList.toggle('other', week !== curWeek());
     var cached = force ? null : readCache(week);
     if (cached) {
       S.data = cached;
@@ -483,7 +479,7 @@
     }
     hint('正在查询第 ' + week + ' 周…');
     $('grid').innerHTML = '<div class="state">正在查询第 ' + week + ' 周…</div>';
-    setTimeout(function () {
+    pendingLoad = setTimeout(function () {
       try {
         var data = fetchEmpty(week);
         writeCache(data);
@@ -492,8 +488,9 @@
         paint();
       } catch (e) {
         var msg = String(e.message || e);
-        if (/登录|会话|超时/i.test(msg)) {
+        if (/登录|会话/i.test(msg)) {
           S.logged = false;
+          try { localStorage.removeItem(K_LOGIN); } catch (err) {}
           paintAccount();
           hint('');
           $('grid').innerHTML = '<div class="state"><strong>登录状态失效了</strong>重新登录一次就好。' +
@@ -623,12 +620,6 @@
     var week = curWeek();
     S.week = week;
 
-    var cached = readCache(week);
-    if (cached) {
-      S.data = cached;
-      S.building = cached.buildings[0].building;
-    }
-
     /* WebView 里 env(safe-area-inset-top) 基本取不到，状态栏按安卓给的真实高度留出来 */
     try {
       if (window.Android && Android.getStatusBarHeight) {
@@ -640,12 +631,13 @@
       }
     } catch (e) {}
 
-    silentCheck();
-    paint();
-    if (!cached) load(week, false);
+    // 首屏先读本地课表，实际查询遇到登录页时再更新会话状态。
+    try { S.logged = localStorage.getItem(K_LOGIN) === '1'; } catch (e) {}
+    paintAccount();
+    load(week, false);
 
     /* 未登录又没缓存：主界面没什么可看，直接进设置——那里能登录 */
-    if (!S.logged && !cached) {
+    if (!S.logged && !S.data) {
       setTimeout(function () {
         try { openSheet('setSheet'); } catch (e) {}
         toast('先在设置里登录，登录后就能看空教室');

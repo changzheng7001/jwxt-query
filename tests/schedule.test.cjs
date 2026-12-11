@@ -58,6 +58,7 @@ test('first week swipe and cancelled swipe reset safely',()=>{
   handlers.touchstart({touches:[{clientX:100,clientY:100}]});
   assert.doesNotThrow(()=>handlers.touchmove({touches:[{clientX:200,clientY:100}],cancelable:true,preventDefault(){}}));
   handlers.touchcancel();assert.equal(elements.resultContent.style.transform,'');assert.equal(elements.queryWeek.value,'1');
+  handlers.click({preventDefault:()=>assert.fail('取消后应响应下一次课程点击'),stopPropagation(){}});
 });
 test('swipe preview resolves a blank week against current week and commits cached destination',async()=>{
   const {ctx,elements,handlers,cache}=context();cache.set('self_w9',{data:{courses:[]}});ctx.initWeekSwipe();
@@ -192,4 +193,21 @@ test('past weeks are disabled for empty-room selection and stop backward swipes'
 test('front-end, packaged HTML and all bundled assets stay identical',()=>{
   const root=path.join(__dirname,'..');assert.equal(rawHtml,fs.readFileSync(path.join(root,'cicp-jwxt-android/app/src/main/assets/index.html'),'utf8'));
   for(const name of fs.readdirSync(path.join(root,'jwxt-webapp/schedule-assets')))assert.deepEqual(fs.readFileSync(path.join(root,'jwxt-webapp/schedule-assets',name)),fs.readFileSync(path.join(root,'cicp-jwxt-android/app/src/main/assets/schedule-assets',name)));
+});
+
+test('previewing a week leaves the visible course index and semester teacher assignments intact',()=>{
+  const {ctx}=context();
+  ctx.weekInRange=(expr,w)=>expr.split(',').includes(String(w));
+  const first={name:'警体',period:'0102',weekday:1,week:'1,2',teacher:'甲'};
+  const data={courses:[first,{...first,week:'2',teacher:'乙'}]};
+  ctx.buildSchedulePane(data,1,false);
+  const committed=ctx.S.gridCourses;
+  const preview=ctx.buildSchedulePane(data,2,true);
+  assert.match(preview,/甲、乙/);
+  assert.equal(ctx.S.gridCourses,committed);
+  assert.equal(first.teacher,'甲');
+  ctx.buildSchedulePane(data,2,false);
+  assert.equal(ctx.S.gridCourses[0].teacher,'甲、乙');
+  ctx.buildSchedulePane({...data,courses:[{...first,teacher:'新教师'}]},2,false);
+  assert.equal(ctx.S.gridCourses[0].teacher,'新教师');
 });

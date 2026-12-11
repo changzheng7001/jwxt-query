@@ -165,3 +165,75 @@ test('every bundled UI resource matches the source in both Android targets',()=>
 test('inline and external scripts parse before release',()=>{
  for(const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g))new vm.Script(script[1]);new vm.Script(experience);
 });
+
+test('quota recovery evicts only enough old records and restores them if the new result cannot fit',()=>{
+ const {ctx}=context();
+ let quota=3, denied=false;
+ const store=ctx.localStorage=storage();
+ const write=store.setItem;
+ store.setItem=(k,v)=>{
+   if(denied) throw Object.assign(Error('denied'),{name:'SecurityError'});
+   if(v.length>500 || (store.getItem(k)===null && store.length>=quota))
+     throw Object.assign(Error('full'),{name:'QuotaExceededError'});
+   write(k,v);
+ };
+ ctx.scheduleTip=()=>{};
+ vm.runInContext("const CK='jwxt_cache_', PARSER_VER=1; var _CACHE_MEM=Object.create(null), cacheRevision=0;"+
+   ['setCache','writeCacheWithEviction','isQuotaError','readStoredCache'].map(fn).join('\n'),ctx);
+ for(let i=0;i<3;i++) {
+   write('jwxt_cache_k'+i,JSON.stringify({data:{n:i},pv:1,t:i+1}));
+   ctx.readStoredCache('k'+i);
+ }
+ assert.equal(ctx.setCache('fresh',{n:3}),true);
+ assert.equal(ctx.readStoredCache('k0'),null);
+ assert.equal(ctx.readStoredCache('k1').data.n,1);
+ assert.equal(ctx.setCache('oversized',{s:'x'.repeat(600)}),false);
+ for(const k of ['k1','k2','fresh']) assert.ok(ctx.readStoredCache(k),k);
+ denied=true;
+ assert.equal(ctx.setCache('forbidden',{n:4}),false);
+ assert.equal(store.length,quota);
+});
+
+test('the lite app opens a cached week offline and distinguishes network failures from an expired login',async t=>{
+ const {JSDOM}=require('jsdom');
+ const dir=path.join(root,'jwxt-empty');
+ const dom=new JSDOM(fs.readFileSync(path.join(dir,'index.html'),'utf8'),{url:'https://offline.invalid/',runScripts:'outside-only'});
+ t.after(()=>dom.window.close());
+ const w=dom.window, now=new Date(), y=now.getFullYear()-(now.getMonth()<7?1:0);
+ const sem=y+'-'+(y+1)+'-'+(now.getMonth()<7?2:1);
+ w.localStorage.setItem('kwxt_login','1');
+ w.localStorage.setItem('kwxt_sem_start',now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0'));
+ const grid=Array.from({length:6},()=>Array.from({length:5},()=>['1-101']));
+ w.localStorage.setItem('kwxt_empty_'+sem+'_w1',JSON.stringify({data:{week:1,buildings:[{building:'1',label:'一教',rooms:['1-101'],grid}]}}));
+ let response='ERROR:请求超时';
+ const requests=[];
+ w.Android={httpRequest:(method,url)=>{requests.push([method,url]);return response;}};
+ const ready=new Promise(resolve=>w.document.addEventListener('DOMContentLoaded',resolve,{once:true}));
+ w.eval(fs.readFileSync(path.join(dir,'js/app.js'),'utf8'));
+ await ready;
+ assert.equal(w.document.querySelectorAll('#grid .cell[data-d]').length,30);
+ assert.equal(requests.length,0);
+ w.document.getElementById('refreshBtn').click();
+ await new Promise(resolve=>w.setTimeout(resolve,50));
+ assert.ok(w.document.getElementById('retryInline'));
+ assert.equal(w.localStorage.getItem('kwxt_login'),'1');
+ response='<form><input name="userPassword" type="password"></form>';
+ w.document.getElementById('retryInline').click();
+ await new Promise(resolve=>w.setTimeout(resolve,50));
+ assert.ok(w.document.getElementById('loginInline'));
+ assert.equal(w.localStorage.getItem('kwxt_login'),null);
+ assert.deepEqual(requests.map(r=>r[0]),['POST','POST']);
+});
+
+test('a failed directory fallback reports the failure after one full-page request',async()=>{
+ const {ctx}=context();
+ ctx.BASE='https://offline.invalid';
+ ctx._NET_SEQ=0;ctx._NET_TIMEOUT=1000;ctx._LIST_WAIT={};
+ ctx.Android.requestListAsync=id=>ctx._LIST_WAIT[id].resolve(null);
+ let fullRequests=0;
+ ctx.netFetch=async()=>{fullRequests++;throw Error('offline');};
+ vm.runInContext(fn('netListFetch'),ctx);
+ await assert.rejects(ctx.netListFetch('POST','/directory','','teacher'),/offline/);
+ assert.equal(fullRequests,1);
+ for(const call of Object.values(ctx._LIST_WAIT))clearTimeout(call.timer);
+});

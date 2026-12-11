@@ -115,9 +115,6 @@ async function doQuery(type, params) {
     try { setQueryStage('正在取全校教师名录…'); } catch (e) {}
     try { await ensureTeacherSet(); } catch (e) {}
     try { setQueryStage('正在取课表…'); } catch (e) {}
-  } else if (type === 'self') {
-    /* 名录照样在后台热起来，后面查教师/教室时直接用；只是不让它挡住我的课表 */
-    try { ensureTeacherSet(); } catch (e) {}
   }
   switch(type) {
     case 'self': {
@@ -333,9 +330,9 @@ async function doQuery(type, params) {
       const matrix = parseEmptyMatrix(html);
       if (matrix.error) return {error: matrix.error};
       // 教室全集：优先用缓存的全校教室名单
-      let allRooms = [];
-      try { const bc = getCache('browse_classroom'); if (bc && bc.data && bc.data.classrooms) allRooms = bc.data.classrooms.slice(); } catch(e) {}
-      (matrix.rooms||[]).forEach(r => { if (allRooms.indexOf(r.name)<0) allRooms.push(r.name); });
+      const directory = getCache('browse_classroom_' + sem) || getCache('browse_classroom');
+      const allRooms = new Set(directory && Array.isArray(directory.data.classrooms) ? directory.data.classrooms : []);
+      matrix.rooms.forEach(room => allRooms.add(room.name));
       return {...buildEmptyRooms(matrix.rooms||[], allRooms, wk), semester:sem};
     }
     default: throw new Error('未知查询类型');
@@ -420,7 +417,7 @@ function buildEmptyRooms(rooms, allRooms, week) {
       var row = [];
       for (var day=1; day<=5; day++) {
         var busy = (occ[b] && occ[b][day] && occ[b][day][sl]) ? occ[b][day][sl] : {};
-        row.push(all.filter(function(sn){ return !busy[sn]; }).sort());
+        row.push(all.filter(function(sn){ return !busy[sn]; }));
       }
       grid.push(row);
     }
@@ -432,8 +429,9 @@ function buildEmptyRooms(rooms, allRooms, week) {
 // ============ 缓存 ============
 const CK = 'jwxt_cache_';
 function activePersonalCachePrefix() { return CK + 'self_u' + (activeAccountScope() || 'guest') + '_' + selectedSemester() + '_'; }
-function isActivePersonalCacheKey(key) {
-  if(!key)return false;if(key.indexOf(activePersonalCachePrefix())===0)return true;
+function isActivePersonalCacheKey(key, semesterPrefix = activePersonalCachePrefix()) {
+  if (!key || !key.startsWith(CK + 'self_u')) return false;
+  if (key.startsWith(semesterPrefix)) return true;
   var prefix=CK+'self_u'+(activeAccountScope()||'guest')+'_';
   if(key.indexOf(prefix)!==0||!/^w\d+(?:_d[1-7])?$/.test(key.slice(prefix.length)))return false;
   try{var item=JSON.parse(localStorage.getItem(key)||'null');
@@ -447,6 +445,15 @@ function isActivePersonalCacheKey(key) {
     if (!d && !item.t) return false;
     if (d && !d.semester && String(key).indexOf(sem) < 0) return false;
     return true;}catch(e){return false;}
+}
+function personalCacheKeys() {
+  const prefix = activePersonalCachePrefix();
+  const keys = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (isActivePersonalCacheKey(key, prefix)) keys.push(key);
+  }
+  return keys;
 }
 function hasCachePrefix(prefix) {
   for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf(prefix) === 0) return true; }
@@ -470,74 +477,96 @@ function cacheKey(type, params) {
    每次都 JSON.parse 一遍会把主线程卡住——这正是“内存高时点不动”的体感来源之一。
    这里加一层内存缓存：同一进程内只解析一次，写入时同步更新。 */
 var _CACHE_MEM = Object.create(null);
-function _cacheMemDrop(key) { delete _CACHE_MEM[key]; }
-function _cacheMemClear() { _CACHE_MEM = Object.create(null); }
+var cacheRevision = 0;
+function _cacheMemClear() { _CACHE_MEM = Object.create(null); cacheRevision++; }
+
+// 精确读一条。磁盘上的旧记录在首次使用时迁移，枚举时不会误读星期回退项。
+function readStoredCache(key) {
+  if (_CACHE_MEM[key] !== undefined) return _CACHE_MEM[key];
+  try {
+    var item=JSON.parse(localStorage.getItem(CK+key)||'null');
+    // 保留没有解析器版本号的旧缓存，只有显式不兼容的记录才移除。
+    if (item && item.data != null && item.pv == null) {
+      item.pv = PARSER_VER;
+      try { localStorage.setItem(CK + key, JSON.stringify(item)); cacheRevision++; } catch (e) {}
+    }
+    if (item && item.pv !== PARSER_VER) {
+      localStorage.removeItem(CK + key);
+      cacheRevision++;
+      return null;
+    }
+    if (!item || item.data == null || item.data.error) return null;
+    _CACHE_MEM[key] = item;
+    return item;
+  } catch (e) { return null; }
+}
 function getCache(k) {
-  if (_CACHE_MEM[k] !== undefined) return _CACHE_MEM[k];
-  function read(key){
-    if (_CACHE_MEM[key] !== undefined) return _CACHE_MEM[key];
-    try{
-      var item=JSON.parse(localStorage.getItem(CK+key)||'null');
-      /* #7：只有解析器版本明确不符才丢。V304 把「没有 pv 字段的老缓存」也当成不符清掉，
-         结果升级一次就把全库缓存洗了：用户明明有缓存，却看到空课表、还被要求重新登录。
-         V305 改为就地迁移——老缓存按 v1 语义收编、补上 pv 回写，不清库。
-         PARSER_VER 以后真的升到 2，这些已补 pv=1 的条目才会被正确丢弃。 */
-      if(item&&item.data!=null&&item.pv==null){
-        item.pv=PARSER_VER;
-        try{localStorage.setItem(CK+key,JSON.stringify(item));}catch(e){}
-      }
-      if(item&&item.pv!==PARSER_VER){try{localStorage.removeItem(CK+key);}catch(e){}return null;}
-      var ok=item&&item.data!=null&&!item.data.error?item:null;
-      if(ok)_CACHE_MEM[key]=ok;
-      return ok;
-    }catch(e){return null;}
-  }
-  var cached=read(k);if(cached)return cached;
+  var cached = readStoredCache(k);
+  if (cached) return cached;
   // Whole-week caches can satisfy a day filter without a new network request.
   var day=k.match(/_d([1-7])$/);
   if(day){cached=getCache(k.replace(/_d[1-7]$/,''));if(cached&&Array.isArray(cached.data.courses))return Object.assign({},cached,{data:Object.assign({},cached.data,{courses:cached.data.courses.filter(function(c){return Number(c.weekday)===Number(day[1]);})})});}
   // Recover only account-scoped, current-semester caches from the old key format.
   var old=k.match(/^self_u([^_]+)_(\d{4}-\d{4}-[12])(_w\d+(?:_d\d)?)$/);
   if(old&&old[1]===(activeAccountScope()||'guest')&&old[2]===selectedSemester()){
-    cached=read('self_u'+old[1]+old[3]);
+    cached=readStoredCache('self_u'+old[1]+old[3]);
     if(cached&&cached.t)return cached;
   }
   return null;
 }
 function semesterForDate(date){var y=date.getMonth()>=7?date.getFullYear():date.getFullYear()-1;return y+'-'+(y+1)+'-'+(date.getMonth()>=7?'1':'2');}
 function setCache(k, v) {
-  if(v==null||v.error)return false;
-  var payload=JSON.stringify({data:v,t:Date.now(),pv:PARSER_VER});
-  try {localStorage.setItem(CK+k,payload);_CACHE_MEM[k]={data:v,t:JSON.parse(payload).t};return true;}
-  catch(e){
-    /* 整学期课表一份就是几百 KB，写满时不能只是弹个提示就丢数据。
-       先按时间从旧到新逐出与本条无关的缓存，腾出位置再写一次。 */
-    try {
-      if (evictOldCaches(CK + k)) {
-        localStorage.setItem(CK+k,payload);
-        _CACHE_MEM[k]={data:v,t:JSON.parse(payload).t};
-        return true;
-      }
-    } catch(e2) {}
-    scheduleTip('查询成功，但离线缓存保存失败。请检查存储空间或清理不需要的缓存。');
-    return false;
+  if (v == null || v.error) return false;
+  var item = {data:v, t:Date.now(), pv:PARSER_VER};
+  var payload = JSON.stringify(item);
+  try {
+    localStorage.setItem(CK + k, payload);
+  } catch (e) {
+    if (!isQuotaError(e) || !writeCacheWithEviction(CK + k, payload)) {
+      scheduleTip('查询成功，但离线缓存保存失败。请检查存储空间或清理不需要的缓存。');
+      return false;
+    }
   }
+  _CACHE_MEM[k] = item;
+  cacheRevision++;
+  return true;
 }
-/* 逐出最旧的缓存，直到写入成功或没有可逐出的条目；返回是否腾出了空间 */
-function evictOldCaches(keepKey) {
-  var items = [];
-  for (var i = 0; i < localStorage.length; i++) {
-    var key = localStorage.key(i);
-    if (!key || key.indexOf(CK) !== 0 || key === keepKey) continue;
-    var t = 0;
-    try { t = JSON.parse(localStorage.getItem(key) || '{}').t || 0; } catch (e) {}
-    items.push({ k: key, t: t });
+function isQuotaError(error) {
+  return error && (error.name === 'QuotaExceededError' || error.code === 22);
+}
+function writeCacheWithEviction(key, payload) {
+  const candidates = [];
+  const removed = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || k === key || !k.startsWith(CK)) continue;
+      const raw = localStorage.getItem(k);
+      if (raw === null) continue;
+      let time = 0;
+      try { time = (_CACHE_MEM[k.slice(CK.length)] || JSON.parse(raw)).t || 0; } catch (e) {}
+      candidates.push({k, raw, time});
+    }
+    candidates.sort((a,b) => a.time - b.time);
+    for (const entry of candidates) {
+      if (localStorage.getItem(entry.k) !== entry.raw) continue;
+      localStorage.removeItem(entry.k);
+      removed.push(entry);
+      delete _CACHE_MEM[entry.k.slice(CK.length)];
+      cacheRevision++;
+      try {
+        localStorage.setItem(key, payload);
+        return true;
+      } catch (e) {
+        if (!isQuotaError(e)) break;
+      }
+    }
+  } catch (e) {}
+  // 单条结果超过配额时尽量恢复原数据；其他窗口新写入的键优先保留。
+  for (const entry of removed) {
+    try { if (localStorage.getItem(entry.k) === null) localStorage.setItem(entry.k, entry.raw); } catch (e) {}
   }
-  if (!items.length) return false;
-  items.sort(function (a, b) { return a.t - b.t; });
-  var removed = 0;
-  for (var j = 0; j < items.length && removed < 20; j++) { localStorage.removeItem(items[j].k); removed++; }
-  return removed > 0;
+  return false;
 }
 // ============ 页面切换 ============
 function showView(v, pushHistory) {
@@ -577,6 +606,10 @@ function showView(v, pushHistory) {
 }
 function closeBrowse() {
   browseRequest++;
+  if (_browsePaint) {
+    _browsePaint.cancel();
+    _browsePaint = null;
+  }
   var input = document.getElementById('browseSearch');
   if (document.activeElement === input) input.blur();
   sheetClose(document.getElementById('browseSection'), document.getElementById('browseOverlay'));
@@ -740,8 +773,7 @@ function init() {
 
   // 今日课程：延后到空闲时段算，别和首屏抢时间
   var _deferBoot = function(){
-    /* 先回收重复的老缓存，再算今日课程：否则算到一半还会读到即将被删掉的那批 */
-    try { renderTodayCourses(); refreshOngoing(); } catch (e) {}
+    try { refreshToday(); } catch (e) {}
     /* 名录排序要用的中文排序器在这里先热起来，别让用户点开名录时才付这 50ms */
     try { warmZhCollator(); } catch (e) {}
   };
@@ -792,30 +824,37 @@ function weekInRange(expr, cw) {
   if (nums.length) return nums.indexOf(cw) >= 0;
   return true;
 }
-function refreshOngoing() {
+function todayPersonalCourses(week = currentWeek()) {
+  const weekday = new Date().getDay() || 7;
+  const courses = [];
+  for (const k of personalCacheKeys()) {
+    const item = readStoredCache(k.slice(CK.length));
+    if (!item || !Array.isArray(item.data.courses)) continue;
+    item.data.courses.forEach(c => {
+      if (c.weekday === weekday && (!c.week || weekInRange(c.week, week))) courses.push(c);
+    });
+  }
+  return courses;
+}
+function refreshToday() {
+  const courses = todayPersonalCourses();
+  renderTodayCourses(courses);
+  refreshOngoing(courses);
+}
+function refreshOngoing(courses) {
   try {
     if (!(window.Android && Android.showNotification)) return;
     if ((localStorage.getItem('jwxt_notify_on') || '1') === '0') return;
-    const today = new Date().getDay(); const wd = today === 0 ? 7 : today;
     const cw = currentWeek();
     const items = [];
     const seen = new Set();
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!isActivePersonalCacheKey(k)) continue;
-      const obj = JSON.parse(localStorage.getItem(k) || 'null');
-      const data = obj && obj.data;
-      if (!data || !data.courses) continue;
-      data.courses.forEach(c => {
-        if (c.weekday !== wd || !c.name) return;
-        // 周过滤：课程实际周次应含当前周（支持范围"1-15周"/列表/单周）；无周次信息则视为本周课
-        if (c.week && !weekInRange(c.week, cw)) return;
-        const key = c.name + '|' + (c.period || c.periodLabel || '') + '|' + (c.teacher || '') + '|' + (c.classroom || '');
-        if (seen.has(key)) return; seen.add(key);
-        const label = c.name + (c.teacher ? ' ' + c.teacher : '') + (c.classroom ? '·' + c.classroom : '');
-        items.push(label);
-      });
-    }
+    (courses || todayPersonalCourses(cw)).forEach(c => {
+      if (!c.name) return;
+      const key = [c.name, c.period || c.periodLabel || '', c.teacher || '', c.classroom || ''].join('|');
+      if (seen.has(key)) return;
+      seen.add(key);
+      items.push(c.name + (c.teacher ? ' ' + c.teacher : '') + (c.classroom ? '·' + c.classroom : ''));
+    });
     const uniq = items.slice(0, 3);
     let text;
     if (items.length) text = '今日(第' + cw + '周) ' + items.length + '门课：' + uniq.join('、');
@@ -931,11 +970,8 @@ window.__gotoSchedule = function(opt) {
   try {
     var wantWeek = (opt && opt.week) ? opt.week : 0;
     let best = null, bestT = -1, bestWeek = 0;
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!isActivePersonalCacheKey(k)) continue;
-      const raw = localStorage.getItem(k);
-      const obj = raw ? JSON.parse(raw) : null;
+    for (const k of personalCacheKeys()) {
+      const obj = readStoredCache(k.slice(CK.length));
       /* 指定周次时优先命中该周的缓存（从官网返回要回到原周，而不是拿最新周充数） */
       if (obj && obj.data) {
         const km = String(k).match(/_w(\d+)(?:_d[1-7])?$/);
@@ -943,7 +979,7 @@ window.__gotoSchedule = function(opt) {
           best = obj.data; bestT = obj.t; bestWeek = wantWeek; continue;
         }
       }
-      if (obj && obj.data && obj.t > bestT) {
+      if (obj && obj.data && !(wantWeek && bestWeek === wantWeek) && obj.t > bestT) {
         bestT = obj.t; best = obj.data;
         const m = String(k).match(/_w(\d+)(?:_d[1-7])?$/);
         bestWeek = m ? parseInt(m[1], 10) : 0;

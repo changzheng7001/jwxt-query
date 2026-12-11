@@ -33,7 +33,8 @@ function showTab(which, skipHistory) {
     layoutOpenFloats(true);
   }
   document.querySelectorAll('#bottomNav .nav-item').forEach(function(n){n.classList.toggle('active',n.dataset.tab===which);n.setAttribute('aria-current',n.dataset.tab===which?'page':'false');});
-  if(settings)refreshSettingsCache();else layoutOpenFloats();
+  if (settings) refreshCacheList();
+  else layoutOpenFloats();
 }
 /* 设置磁贴的唯一入口：在设置页里点它就是回首页 */
 function onSettingsTabTap() {
@@ -137,16 +138,6 @@ function testNotify() {
   } catch(e) { alert('通知异常: ' + e.message); }
 }
 function openRepo() { try { if (window.Android && Android.openBrowser) Android.openBrowser('https://github.com/changzheng7001/jwxt-query'); } catch(e) {} }
-/* 兼容旧调用名：一律走同一个刷新出口，避免两处显示不同源 */
-function refreshSettingsCache() {
-  if (typeof refreshCacheList === 'function') { refreshCacheList(); return; }
-  const c = document.getElementById('cacheCount2');
-  if (!c) return;
-  var info=cacheInventory(localStorage,activeAccountScope());
-  c.textContent = info.total + ' 份';
-  var summary=document.getElementById('settingsCacheSummary');if(summary)summary.innerHTML=renderCacheInventory(info);
-}
-
 /* ============ 网络层 ============
  * 同步接口 Android.httpRequest 会让 WebView 主线程卡在请求上（页面假死、动画掉帧、
  * 点击没反应）。查询一律走 requestAsync：原生在后台线程跑，完成后回调
@@ -181,9 +172,10 @@ window.__listDone = function (id, err, payload) {
 /* 返回 {scan} 或 {html}：scan 是后台扫好的名字原料，html 是退回老路径时的整份页面 */
 function netListFetch(method, p, body, type) {
   var url = /^https?:/i.test(p) ? p : BASE + p;
-  if (!window.Android || !Android.requestListAsync) {
-    return netFetch(method, p, body).then(function (html) { return { html: html }; });
+  function fetchHtml() {
+    return netFetch(method, p, body).then(html => ({html}));
   }
+  if (!window.Android || !Android.requestListAsync) return fetchHtml();
   return new Promise(function (resolve, reject) {
     var id = 'L' + (++_NET_SEQ);
     var timer = setTimeout(function () {
@@ -197,13 +189,7 @@ function netListFetch(method, p, body, type) {
       clearTimeout(timer);
       reject(e);
     }
-  }).then(function (payload) {
-    if (payload === null) return netFetch(method, p, body).then(function (html) { return { html: html }; });
-    return { scan: payload };
-  }).catch(function () {
-    /* 名录通道任何异常都不让功能断掉：退回整份 HTML 的老路径 */
-    return netFetch(method, p, body).then(function (html) { return { html: html }; });
-  });
+  }).then(payload => payload === null ? fetchHtml() : {scan:payload}, fetchHtml);
 }
 
 /* 统一的名录解析入口：后台扫过就只补语义，否则整份解析 */
@@ -353,6 +339,7 @@ async function doLogin(accIn, pwdIn) {
     localStorage.setItem('jwxt_creds', JSON.stringify(rememberPwdOn() ? {account: acc, password: pwd} : {account: acc}));
     localStorage.setItem('jwxt_login', '1');
     localStorage.setItem('jwxt_active_account', accountScope(acc));
+    refreshCacheList();
     /* 查询时因登录失效被弹登录：登录成功后自动重跑那次查询 */
     if (S.retryAfterLogin) {
       var retry = S.retryAfterLogin;

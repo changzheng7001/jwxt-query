@@ -8,10 +8,10 @@ import android.webkit.WebViewClient;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.FilterInputStream;
+import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.List;
-import java.util.Map;
 
 /**
  * WebViewClient that replays the app's session cookie for every request to the
@@ -102,27 +102,6 @@ public class CookieWebClient extends WebViewClient {
         super.onPageFinished(view, url);
     }
 
-    /** 移动端主框架页面，随 APK 打包在 assets 里，避免在 Java 里拼大段 HTML */
-    private String mobilePage;
-
-    private String loadMobilePage(WebView view) {
-        if (mobilePage != null) return mobilePage;
-        InputStream in = null;
-        try {
-            in = view.getContext().getAssets().open("jwxt-mobile.html");
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-            mobilePage = new String(bos.toByteArray(), "UTF-8");
-        } catch (Throwable t) {
-            mobilePage = null;
-        } finally {
-            try { if (in != null) in.close(); } catch (Throwable ignored) { }
-        }
-        return mobilePage;
-    }
-
     /** 主框架是「侧栏菜单 + iframe」，手机上必须整页替换，压 CSS 救不回来 */
     private static boolean isFrameworkPage(String url) {
         if (url == null) return false;
@@ -141,14 +120,11 @@ public class CookieWebClient extends WebViewClient {
             if (method != null && !"GET".equalsIgnoreCase(method)) return null;
             // 主框架整页换成移动端版：抽屉菜单 + 我的桌面，子页面仍走原站
             if (isFrameworkPage(url)) {
-                String page = loadMobilePage(view);
-                if (page != null) {
-                    try {
-                        return new WebResourceResponse("text/html", "UTF-8",
-                                new ByteArrayInputStream(page.getBytes("UTF-8")));
-                    } catch (Throwable ignored) {
-                        // 读不到就退回下面的原站 + 注入逻辑
-                    }
+                try {
+                    InputStream page = view.getContext().getAssets().open("jwxt-mobile.html");
+                    return new WebResourceResponse("text/html", "UTF-8", page);
+                } catch (IOException ignored) {
+                    // 资源不可用时继续加载原站。
                 }
             }
             // native=1：原站页面彻底原样返回。不删 viewport、不插 viewport、不加 CSS、不加 JS，
@@ -158,24 +134,18 @@ public class CookieWebClient extends WebViewClient {
                 // 摘掉页面自带的 device-width viewport，换成固定 1042 版面宽度：
                 // 这样 WebView 始终按 1042 布局（侧栏才会显示），再自动缩到屏宽（≈0.374）一屏可见。
                 // 页面自己的 CSS/JS/结构一律不动，只补一个 viewport + 一条侧栏保活。
-                return fetch(url, nativeInsetStyle(), true);
+                return fetch(url, true, null);
             }
             // native 会话期内的 iframe 子 frame 同样摘掉自带 viewport，其余原样。
             // 严格限定在 /jsxsd/framework/ 路径：抽屉里点开的其他原站页（成绩、公告等）
             // 在 120 秒窗口内仍然走正常的移动端注入，不会被这里误伤。
             if (System.currentTimeMillis() < nativeUntil && url.contains("/jsxsd/framework/")) {
-                return fetch(url, nativeInsetStyle(), true);
+                return fetch(url, true, null);
             }
             // HTML（含 iframe 子页）都注入适配样式；二进制资源在 fetch 里原样返回，不会损坏
-            boolean nativeMode = url.contains("native=1");
-            String inject = nativeMode ? nativeInsetStyle() : insetStyle(url);
-            // 目标查询页带回填条件：注入脚本把条件填进表单并提交，实现带参数跳转
-            String q = nativeMode ? null : extractQuery(url);
-            if (q != null) {
-                pendingQuery = q;
-                inject = inject + prefillScript(q);
-            }
-            return fetch(url, inject, true);
+            String q = extractQuery(url);
+            if (q != null) pendingQuery = q;
+            return fetch(url, false, q);
         } catch (Throwable t) {
             return null;
         }
@@ -367,7 +337,11 @@ public class CookieWebClient extends WebViewClient {
         return sb.length() == 0 ? null : sb.toString();
     }
 
-    private WebResourceResponse fetch(String url, String injectCss, boolean stripViewport) {
+    private static final java.util.regex.Pattern VIEWPORT_TAG = java.util.regex.Pattern.compile(
+            "(?is)<meta[^>]+name\\s*=\\s*[\"']viewport[\"'][^>]*>");
+    private static final java.util.regex.Pattern HEAD_START = java.util.regex.Pattern.compile("(?i)<head");
+
+    private WebResourceResponse fetch(String url, boolean nativePage, String query) {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
@@ -393,27 +367,36 @@ public class CookieWebClient extends WebViewClient {
                 }
             }
             if (mime == null || mime.length() == 0 || mime.indexOf('/') < 0) mime = guessMime(url);
-            InputStream in = c.getInputStream();
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-            in.close();
-            byte[] raw = bos.toByteArray();
-            boolean isHtml = mime != null && mime.toLowerCase().indexOf("html") >= 0;
-            if (injectCss != null && isHtml && raw.length > 0) {
+            if (!mime.toLowerCase(java.util.Locale.ROOT).contains("html")) {
+                // WebView 关闭响应流时再释放连接，图片、字体等无需整份缓存在 Java 堆。
+                final HttpURLConnection connection = c;
+                InputStream stream = new FilterInputStream(c.getInputStream()) {
+                    @Override public void close() throws IOException {
+                        try { super.close(); } finally { connection.disconnect(); }
+                    }
+                };
+                WebResourceResponse response = new WebResourceResponse(mime, enc, stream);
+                c = null;
+                return response;
+            }
+            byte[] raw;
+            try (InputStream in = c.getInputStream()) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) != -1) output.write(buf, 0, n);
+                raw = output.toByteArray();
+            }
+            if (raw.length > 0) {
+                String inject = nativePage ? nativeInsetStyle() : insetStyle(url);
+                if (query != null) inject += prefillScript(query);
                 String body = new String(raw, enc);
-                if (stripViewport) {
-                    // 原站模式：原页面自带的 viewport 会覆盖我们注入的，按 device-width 排版会挤掉侧栏和快捷入口
-                    body = body.replaceAll("(?is)<meta[^>]+name\\s*=\\s*[\\\"']viewport[\\\"'][^>]*>", "");
-                }
-                int at = body.toLowerCase().indexOf("<head");
-                int gt = at >= 0 ? body.indexOf('>', at) : -1;
-                if (gt > 0) body = body.substring(0, gt + 1) + injectCss + body.substring(gt + 1);
-                else body = injectCss + body;
+                body = VIEWPORT_TAG.matcher(body).replaceAll("");
+                java.util.regex.Matcher head = HEAD_START.matcher(body);
+                int gt = head.find() ? body.indexOf('>', head.end()) : -1;
+                body = gt > 0 ? body.substring(0, gt + 1) + inject + body.substring(gt + 1) : inject + body;
                 raw = body.getBytes(enc);
             }
-            // 非 HTML（CSS/JS/图片）原样返回，不能解码再编码，否则二进制会被破坏
             return new WebResourceResponse(mime, enc, new ByteArrayInputStream(raw));
         } catch (Throwable t) {
             return null;

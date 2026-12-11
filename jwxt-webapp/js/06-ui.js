@@ -494,7 +494,9 @@ function renderBrowse() {
     paintBrowse(el, parts, 3, 3);
 
   } else if (S.browseType === 'class') {
-    const classes = data.classes || [];
+    const classes = (data.classes || []).map(function (item) {
+      return typeof item === 'string' ? {name:item} : item;
+    });
     setBrowseCount(classes.length, ' 个');
     const grades = {};
     classes.forEach(function (c) { const g = c.grade || '其他'; (grades[g] = grades[g] || []).push(c); });
@@ -669,12 +671,13 @@ function initSearchInputs() {
 }
 
 function pickValue(value, source) {
-  selectType(S.browseType);
-  document.getElementById('queryName').value = value;
+  var section = document.getElementById('browseSection');
+  if (!value || !section.classList.contains('sheet-visible')) return;
+  var type = S.browseType;
   source.classList.add('bl-picked');
   try { if (window.Android && Android.vibrate) Android.vibrate(18); } catch (e) {}
-  var request = browseRequest;
-  setTimeout(function () { if (request === browseRequest) closeBrowse(); }, 210);
+  closeBrowse();
+  openQueryResult(type, {name:value});
 }
 
 /* ============ 列表面板：顶部小白条拖动调高度 ============

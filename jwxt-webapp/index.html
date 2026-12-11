@@ -1264,12 +1264,6 @@ html[data-theme="dark"] body #browseSection .bl-srch input::placeholder{ color:#
 #browseSection .bl-gh:active{ background:rgba(255,255,255,.42); }
 html[data-theme="dark"] body #browseSection .bl-gh:active{ background:rgba(255,255,255,.10); }
 #browseSection .bl-grab:active span{ width:46px; background:rgba(43,39,33,.4); }
-/* 遮罩淡入 */
-@keyframes blFade{ from{ opacity:0; } to{ opacity:1; } }
-#browseOverlay[style*="block"]{ animation:blFade .22s ease both; }
-/* 面板整体：出现时轻抬，收起时下沉 */
-@keyframes blRise{ from{ transform:translateY(22px); opacity:0; } to{ transform:translateY(0); opacity:1; } }
-#browseSection.bl-sheet:not(.hidden){ animation:blRise .32s cubic-bezier(.22,.61,.36,1) both; }
 /* 分组展开：内容淡入下落 */
 @keyframes blDrop{ from{ opacity:0; transform:translateY(-6px); } to{ opacity:1; transform:translateY(0); } }
 #browseSection .bl-gb.open{ animation:blDrop .24s cubic-bezier(.22,.61,.36,1) both; }
@@ -1323,11 +1317,6 @@ html[data-theme="dark"] .fx-ripple{ background:rgba(255,255,255,.26); }
 /* 分组收起 */
 @keyframes fxFold{ from{ opacity:1; transform:translateY(0); } to{ opacity:0; transform:translateY(-8px); } }
 #browseSection .bl-gb.fx-folding{ animation:fxFold .19s cubic-bezier(.4,0,.9,.5) both; }
-
-/* 列表面板收起 */
-@keyframes fxSink{ from{ transform:translateY(0); opacity:1; } to{ transform:translateY(46px); opacity:0; } }
-#browseSection.bl-sheet.fx-closing{ animation:fxSink .2s cubic-bezier(.4,0,.9,.5) both !important; }
-#browseOverlay.fx-closing{ opacity:0; transition:opacity .2s ease; }
 
 /* 结果区内容淡入 */
 @keyframes fxIn{ from{ opacity:0; transform:translateY(10px); } to{ opacity:1; transform:none; } }
@@ -1409,7 +1398,7 @@ html[data-theme="dark"] body #browseSection .bl-srch input:focus{
 .tb-r-week.fx-flip{ animation:fxFlip .32s cubic-bezier(.22,.61,.36,1) both; }
 
 @media (prefers-reduced-motion: reduce){
-  .fx-ripple, .fx-rise, .fx-folding, .fx-closing, .fx-in, .fx-flip,
+  .fx-ripple, .fx-rise, .fx-folding, .fx-in, .fx-flip,
   .empty-state .es-icon, .loading .fx-skel{ animation:none !important; }
 }
 

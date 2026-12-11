@@ -128,6 +128,22 @@ test('cache inventory merges duplicate weeks by named query and semester',()=>{
  assert.equal(info.groups['教师课表'].find(item=>item.label==='王_老师'&&item.semester==='2026-2027-1').records.length,3);
  assert.match(ctx.renderCacheInventory(info),/data-cache-key="teacher_王_老师_2026-2027-1_all"/);
 });
+test('a directory selection closes the sheet and submits its named query once',()=>{
+ const {ctx,elements}=context();
+ elements.browseSection={classList:classes(['sheet-visible'])};
+ ctx.S={browseType:'classroom'};
+ const actions=[];
+ ctx.closeBrowse=()=>{
+   actions.push('close');
+   elements.browseSection.classList.remove('sheet-visible');
+ };
+ ctx.openQueryResult=(type,params)=>actions.push([type,params.name]);
+ vm.runInContext(fn('pickValue'),ctx);
+ const source={classList:classes()};
+ ctx.pickValue('2-101（实验室）',source);
+ ctx.pickValue('2-101（实验室）',source);
+ assert.deepEqual(actions,['close',['classroom','2-101（实验室）']]);
+});
 test('today list follows the selected week, excludes other weekdays and week-range mismatches',()=>{
  const {ctx}=context();ctx.currentWeek=()=>8;ctx.weekInRange=(range,w)=>range==='1-20周';ctx.listDay=()=>1;ctx.SEMESTER_START=new Date('2026-08-31T00:00:00');vm.runInContext(fn('courseSpan')+'\n'+fn('todayScheduleEntries')+'\n'+fn('formatGridCourseName'),ctx);
  const data={courses:[{name:'late',weekday:1,period:'0304',week:'1-20周'},{name:'Tuesday',weekday:2,period:'0102'},{name:'wrong week',weekday:1,period:'0102',week:'9-10周'},{name:'early',weekday:1,period:'0102'}]};

@@ -1,7 +1,7 @@
 /* ===== 07-motion：动效与点击反馈层 =====
    只加动效，不改任何业务逻辑；所有函数都 try/catch 包住，出错不影响原有交互。
    覆盖：点击涟漪、列表项错峰入场、分组收起动画、数量数字滚动、字母导航联动、
-        面板收起动画、结果区内容淡入。 */
+        结果区内容淡入。 */
 (function () {
   'use strict';
 
@@ -148,28 +148,6 @@
     syncLetter();
   }
 
-  /* ---------- 7. 列表面板收起动画 ---------- */
-  function wrapCloseBrowse() {
-    if (typeof window.closeBrowse !== 'function' || window.closeBrowse._fxWrapped) return;
-    var orig = window.closeBrowse;
-    var wrapped = function () {
-      var sec = document.getElementById('browseSection');
-      var ov = document.getElementById('browseOverlay');
-      if (!sec || sec.classList.contains('hidden')) { return orig.apply(this, arguments); }
-      try {
-        sec.classList.add('fx-closing');
-        if (ov) ov.classList.add('fx-closing');
-        setTimeout(function () {
-          sec.classList.remove('fx-closing');
-          if (ov) ov.classList.remove('fx-closing');
-          orig.apply(window, arguments);
-        }, 210);
-      } catch (err) { orig.apply(this, arguments); }
-    };
-    wrapped._fxWrapped = true;
-    window.closeBrowse = wrapped;
-  }
-
   /* ---------- 8. 结果区内容淡入 ---------- */
   function bindResultFade() {
     var el = document.getElementById('resultContent');
@@ -233,7 +211,6 @@
 
   function boot() {
     try { bindLetterSync(); } catch (e) {}
-    try { wrapCloseBrowse(); } catch (e) {}
     try { bindResultFade(); } catch (e) {}
     try { bindBrowseWatch(); } catch (e) {}
     try { bindWeekFlip(); } catch (e) {}

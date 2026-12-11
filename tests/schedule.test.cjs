@@ -34,6 +34,8 @@ function context() {
     endAt = Math.max(endAt, html.lastIndexOf(m));
   });
   if (endAt < 0) endAt = html.length;
+  ctx.selectedSemester=()=>elements.querySemester.value;
+  ctx.isExamCourse=()=>false;
   const helpers=html.slice(html.indexOf('const SCHEDULE_COLORS'), endAt);
   vm.runInContext(fn('cacheKey')+'\n'+fn('courseSpan')+'\n'+fn('esc')+'\n'+fn('unionTeachers')+'\n'+fn('joinUnique')+'\n'+fn('coalesceCoTeachers')+'\n'+helpers+'\n'+fn('initWeekSwipe'),ctx);
   ctx.messages=[];ctx.scheduleTip=m=>ctx.messages.push(m);ctx.renderResult=(type,data,options)=>{ctx.rendered={type,data,options}};
@@ -80,8 +82,8 @@ test('grid course names wrap in groups of four while retaining the full accessib
 test('whole-semester cache wins over a stale per-week entry',()=>{
   const {ctx,elements,cache}=context();ctx.S.queryType='teacher';
   const all={courses:[{name:'第一周课',weekday:1,period:'0102',week:'1-6周'},{name:'第十二周课',weekday:2,period:'0304',week:'10-15周'}]};
-  cache.set('teacher_all',{data:all,t:1});
-  cache.set('teacher_w5',{data:{courses:[{name:'旧按周缓存',weekday:3,period:'0102'}]},t:2});
+  cache.set('teacher_2026-2027-1_all',{data:all,t:1});
+  cache.set('teacher_2026-2027-1_w5',{data:{courses:[{name:'旧按周缓存',weekday:3,period:'0102'}]},t:2});
   const hit=ctx.scheduleCache(5);
   // 必须拿整学期那份，不能退回老的按周缓存
   assert.equal(hit.data.courses.length,2);

@@ -70,6 +70,10 @@ function parseTheorySchedule(html) {
             }
           }
           else if (title === '教室') cur.classroom = val;
+          else if (/^(课程编号|课程代码|学分|总学时|学时|考核方式|考核性质)$/.test(title)) {
+            const field = {'课程编号':'code','课程代码':'code','学分':'credit','总学时':'hours','学时':'hours','考核方式':'examType','考核性质':'examType'}[title];
+            cur[field] = val;
+          }
           else if (title === '班级') cur.classes = val.replace(/^班级[:：]\s*/, '');
         }
         if (cur) raw.push(cur);
@@ -186,8 +190,8 @@ function detailTeacherName(c, week) {
   return (c.teacherAll || c.teacher || '');
 }
 /* 教师名+职称展示文本：有职称缀在后面（李娜·副教授），没有就只返回名字 */
-function teacherWithTitle(c) {
-  var name = (typeof detailTeacherName === 'function') ? detailTeacherName(c) : ((c && (c.teacherAll || c.teacher)) || '');
+function teacherWithTitle(c, week) {
+  var name = (typeof detailTeacherName === 'function') ? detailTeacherName(c, week) : ((c && (c.teacherAll || c.teacher)) || '');
   var title = c && c.teacherTitle;
   if (title && name && name.indexOf(title) < 0) return name + '·' + title;
   return name;
@@ -834,7 +838,9 @@ function parseScore(html) {
     courses.push({
       semester: row['开课学期']||'', name: row['课程名称']||'', grade: row['成绩']||'',
       credit: parseFloat(row['学分'])||0, gpa: row['绩点']?parseFloat(row['绩点']):null,
-      examType: row['考核方式']||'', courseNature: row['课程性质']||'',
+      examType: row['考核方式'] || row['考核性质'] || '', courseNature: row['课程性质']||'',
+      code: row['课程编号'] || row['课程代码'] || '',
+      hours: row['总学时'] || row['学时'] || '',
     });
   }
   return {courses, count: courses.length};

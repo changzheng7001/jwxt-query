@@ -1,0 +1,326 @@
+// Course metadata comes from responses already available for this account and semester.
+let courseMetadataIndex;
+function courseMetadata(semester) {
+  const scope = activeAccountScope();
+  if (!courseMetadataIndex || courseMetadataIndex.revision !== cacheRevision || courseMetadataIndex.scope !== scope) {
+    courseMetadataIndex = {revision:cacheRevision, scope, terms:new Map()};
+  }
+  const terms = courseMetadataIndex.terms;
+  if (terms.has(semester)) return terms.get(semester);
+  const names = new Map();
+  function add(row) {
+    if (!row.name) return;
+    if (!names.has(row.name)) names.set(row.name, []);
+    names.get(row.name).push(row);
+  }
+  const electives = getCache(cacheKey('electives', {semester}));
+  (electives?.data.electives || []).forEach(row => add(electiveCourse(row)));
+  const scores = getCache(cacheKey('score', {semester})) || getCache(cacheKey('score'));
+  (scores?.data.courses || []).forEach(row => { if (row.semester === semester) add(row); });
+  terms.set(semester, names);
+  return names;
+}
+function electiveCourse(row) {
+  return {
+    name:row['课程名称'] || row['课程名'], code:row['课程编号'] || row['课程代码'] || row['课程号'],
+    teacher:row['任课教师'] || row['教师姓名'] || row['授课教师'] || row['教师'],
+    credit:row['学分'], hours:row['总学时'] || row['学时'],
+    examType:row['考核方式'] || row['考核性质']
+  };
+}
+function sameStudyCourse(a, b) {
+  return a.name === b.name && (!a.code || !b.code || a.code === b.code);
+}
+function studyFields(course, semester) {
+  const matches = (courseMetadata(semester).get(course.name) || []).filter(row => sameStudyCourse(row, course));
+  const codes = new Set(matches.map(row => row.code).filter(Boolean));
+  const fields = {};
+  for (const key of ['code','credit','hours','examType','teacher']) {
+    const values = new Set(matches.map(row => row[key]).filter(value => value != null && value !== '').map(String));
+    fields[key] = course[key] ?? '';
+    if (fields[key] === '' && values.size === 1 && codes.size < 2) fields[key] = [...values][0];
+  }
+  return fields;
+}
+function isExamCourse(course, semester) {
+  return /^(考试|考试课|闭卷(?:考试)?|开卷(?:考试)?)(?:[\s（(].*)?$/.test(String(studyFields(course, semester).examType).trim());
+}
+
+function openElectiveCourse(index) {
+  const row = S.lastData?.electives?.[index];
+  if (row) openCoursePage(electiveCourse(row), {semester:S.lastParams?.semester || selectedSemester(), type:'electives'});
+}
+function openCoursePage(course, context) {
+  if (!course?.name || !context?.semester) return;
+  closeDetail();
+  if (document.getElementById('coursePage').hidden) {
+    history.pushState({coursePage:true}, '');
+  }
+  S.coursePage = {course, semester:context.semester, type:context.type, scope:activeAccountScope()};
+  renderCoursePage();
+  document.getElementById('coursePage').scrollTop = 0;
+}
+function closeCoursePage() {
+  closeDetail();
+  document.getElementById('coursePage').hidden = true;
+  document.getElementById('main').inert = document.body.classList.contains('show-settings');
+  document.getElementById('mainTopbar').inert = document.body.classList.contains('show-settings');
+}
+function coursePageData(page) {
+  const {course, semester, type} = page;
+  const personal = getCache(cacheKey('self', {semester}) + '_all');
+  const matching = data => (data?.courses || []).filter(c => sameStudyCourse(c, course));
+  if (type === 'self' || type === 'electives') {
+    if (matching(personal?.data).length) return {courses:matching(personal.data), complete:true};
+    const courses = [];
+    const scope = activeAccountScope();
+    for (const key of personalCacheKeys(semester)) {
+      const entry = cacheEntry(key, scope);
+      if (entry?.semester !== semester || !entry.week) continue;
+      matching(readStoredCache(entry.key)?.data).forEach(c => courses.push({...c, week:String(entry.week)}));
+    }
+    if (courses.length) return {courses, complete:false};
+    const known = type === 'self' ? [course] : [];
+    return {courses:known, complete:false};
+  }
+  // Keep the selected teacher, classroom or class context instead of mixing other groups' lessons.
+  const result = S.lastType === type && (S.lastData?.semester || S.lastParams?.semester) === semester ? S.lastData : null;
+  const courses = matching(result);
+  return {courses:courses.length ? courses : [course], complete:!!result?.allWeeks};
+}
+function courseOccurrences(courses, semester) {
+  const lessons = new Map();
+  const weeks = Math.max(semesterWeekCount(semester), ...courses.map(c => {
+    const tokens = String(c.week || '').match(/\d+/g) || [];
+    return Math.max(0, ...tokens.map(Number).filter(n => n <= 30));
+  }));
+  for (const course of courses) {
+    if (!course.weekday || !course.week || !/\d/.test(course.week)) continue;
+    for (let week = 1; week <= weeks; week++) {
+      if (!weekInRange(course.week, week)) continue;
+      const span = courseSpan(course);
+      const plan = (course.teacherPlan || []).filter(part => weekInRange(part.weeks, week));
+      const teacher = plan.reduce((names, part) => unionTeachers(names, part.teacher), '') || course.teacher;
+      const classroom = plan.reduce((rooms, part) => joinUnique(rooms, part.room, '，'), '') || course.classroom;
+      const key = JSON.stringify([week,course.weekday,span?.s,span?.e,classroom,course.classes]);
+      const old = lessons.get(key);
+      if (old) old.teacher = unionTeachers(old.teacher, teacher);
+      else lessons.set(key, {...course, teacher, classroom, occurrenceWeek:week, week:'第'+week+'周'});
+    }
+  }
+  return [...lessons.values()].sort((a,b) => a.occurrenceWeek-b.occurrenceWeek ||
+    Number(a.weekday)-Number(b.weekday) || (courseSpan(a)?.s || 0)-(courseSpan(b)?.s || 0));
+}
+function renderCoursePage() {
+  const page = S.coursePage;
+  if (!page || page.scope !== activeAccountScope()) { closeCoursePage(); return; }
+  const {course, semester} = page;
+  const data = coursePageData(page);
+  const fields = studyFields(course, semester);
+  const lessons = S.coursePageLessons = courseOccurrences(data.courses, semester);
+  const start = new Date(semesterStartDate(semester) + 'T00:00:00');
+  const today = new Date();
+  const completed = lessons.filter(lesson => {
+    const day = new Date(start);
+    day.setDate(day.getDate() + (lesson.occurrenceWeek-1)*7 + Number(lesson.weekday)-1);
+    const end = SCHEDULE_TIMES[(courseSpan(lesson)?.e || 0)-1]?.[1];
+    if (end) day.setHours(...end.split(':').map(Number));
+    else day.setDate(day.getDate()+1);
+    return day <= today;
+  }).length;
+  const teachers = lessons.reduce((names, lesson) => unionTeachers(names, lesson.teacher), '') || fields.teacher;
+  const details = [['课程编号',fields.code],['学分',fields.credit],['学时',fields.hours],['考核方式',fields.examType],['教师',teachers]];
+  let html = '<h1>'+esc(course.name)+'</h1><p>'+esc(semesterLongLabel(semester))+'</p><dl class="study-facts">';
+  for (const [label,value] of details) html += '<div><dt>'+label+'</dt><dd>'+esc(value === '' ? '暂无数据' : value)+'</dd></div>';
+  html += '</dl><h2>课程进度</h2>';
+  html += lessons.length ? '<p>按课表推算，已过 '+completed+' / '+lessons.length+' 次课</p><progress max="'+lessons.length+'" value="'+completed+'"></progress>' :
+    '<p>当前没有带周次的课表记录。</p>';
+  if (!data.complete) {
+    html += '<p>目前显示已缓存的课次。</p>';
+    if (page.type === 'electives' || page.type === 'self') html += '<button type="button" onclick="loadStudySchedule(this)">加载本学期我的课表</button>';
+  }
+  html += studyToolsHtml(course, page, 'course') + '<h2>全部课次</h2><div class="study-lessons">';
+  let lastWeek;
+  lessons.forEach((lesson, i) => {
+    if (lastWeek !== lesson.occurrenceWeek) {
+      lastWeek = lesson.occurrenceWeek;
+      html += '<h3>第 '+lastWeek+' 周</h3>';
+    }
+    const span = courseSpan(lesson);
+    const time = '星期' + ('一二三四五六日'[Number(lesson.weekday)-1] || '') +
+      (span ? ' · 第 '+span.s+(span.e !== span.s ? '–'+span.e : '')+' 节' : '');
+    html += '<button type="button" onclick="showCourseByIndex('+i+',\'coursePage\')"><strong>'+esc(time)+'</strong><span>'+
+      esc([lesson.teacher, lesson.classroom, lesson.classes].filter(Boolean).join(' · '))+'</span></button>';
+  });
+  const section = document.getElementById('coursePage');
+  section.querySelector('.study-content').innerHTML = html + '</div>';
+  document.getElementById('main').inert = true;
+  document.getElementById('mainTopbar').inert = true;
+  section.hidden = false;
+}
+async function loadStudySchedule(button) {
+  if (!S.loggedIn) { scheduleTip('暂无整学期课表缓存，请登录后加载'); showLogin(); return; }
+  const page = S.coursePage;
+  const params = {semester:page.semester, week:'1'};
+  const key = cacheKey('self', {semester:page.semester})+'_all';
+  if (getCache(key)) { scheduleTip('已保存的整学期课表没有这门课程'); return; }
+  button.disabled = true;
+  try {
+    const data = await fetchQuery(key, 'self', params, false);
+    if (page.scope !== activeAccountScope()) return;
+    if (data.error) throw new Error(data.error);
+    setCache(data.allWeeks ? key : cacheKey('self', params), data);
+    if (S.coursePage === page && !document.getElementById('coursePage').hidden) renderCoursePage();
+  } catch(e) { scheduleTip('课表加载失败：'+e.message); }
+  finally { button.disabled = false; }
+}
+
+function studyRecordKey(course, context, level) {
+  const span = courseSpan(course);
+  const lesson = level === 'lesson' ? [Number(context.week),Number(course.weekday),span?.s,span?.e,course.classes || ''] : [];
+  return 'jwxt_study_' + JSON.stringify([activeAccountScope() || 'guest',context.semester,course.name,...lesson]);
+}
+function studyToolsHtml(course, context, level) {
+  const key = studyRecordKey(course, context, level);
+  let record = {};
+  try { record = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch(e) {}
+  const sharedKey = studyRecordKey(course, context, 'course');
+  let shared = {};
+  if (level === 'lesson') {
+    try { shared = JSON.parse(localStorage.getItem(sharedKey) || '{}') || {}; } catch(e) {}
+  }
+  return '<form class="study-tools" data-record="'+esc(key)+'" onsubmit="saveStudyRecord(event)">' +
+    '<label>笔记<textarea name="note" rows="3" maxlength="30000">'+esc(record.note || '')+'</textarea></label>' +
+    '<label>跳转链接 <span>每行一个，可填写「名称 | 链接」</span><textarea name="links" rows="2" maxlength="6000" placeholder="得到笔记、录音或豆包会话链接">'+esc(record.links || '')+'</textarea></label>' +
+    '<button type="submit" class="small">保存</button><span class="study-status" role="status"></span>' +
+    '<div class="study-links">'+studyLinksHtml(record.links || shared.links || '')+'</div></form>';
+}
+function studyLinksHtml(text) {
+  return text.split(/\r?\n/).map(line => {
+    const parts = line.split('|');
+    const url = parts.pop().trim();
+    const title = parts.join('|').trim() || url;
+    if (!validStudyLink(url)) return '';
+    return '<a href="'+esc(url)+'" class="study-link" onclick="openStudyLink(event,this)">'+esc(title)+'</a>';
+  }).join('');
+}
+function validStudyLink(url) {
+  if (!/^[a-z][a-z\d+.-]*:\/\/[^\s]+$/i.test(url)) return false;
+  try {
+    const parsed = new URL(url);
+    return !!parsed.host && !/^(file|content|intent|javascript|data|blob|about|chrome|android-app):$/i.test(parsed.protocol);
+  } catch(e) { return false; }
+}
+function saveStudyRecord(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const note = form.elements.note.value;
+  const links = form.elements.links.value;
+  const status = form.querySelector('.study-status');
+  for (const line of links.split(/\r?\n/)) {
+    if (line.trim() && !validStudyLink(line.split('|').pop().trim())) {
+      status.textContent = '链接格式无效，请粘贴完整的网页或 App 链接';
+      return;
+    }
+  }
+  try {
+    localStorage.setItem(form.dataset.record, JSON.stringify({note,links}));
+    form.querySelector('.study-links').innerHTML = studyLinksHtml(links);
+    status.textContent = '已保存到本机';
+  } catch(e) { status.textContent = '保存失败，请检查设备存储空间'; }
+}
+function openStudyLink(event, anchor) {
+  const url = anchor.getAttribute('href');
+  if (!validStudyLink(url)) { event.preventDefault(); return; }
+  if (window.Android?.openStudyLink) {
+    event.preventDefault();
+    if (!Android.openStudyLink(url)) scheduleTip('设备上没有能打开此链接的应用');
+  } else if (/^https?:/i.test(url)) {
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+  }
+}
+
+const DATA_SOURCES = {
+  self:[['学期理论课表','/jsxsd/xskb/xskb_list.do']],
+  teacher:[['教师课表','/jsxsd/kbcx/kbxx_teacher']],
+  classroom:[['教室课表','/jsxsd/kbcx/kbxx_classroom']],
+  class:[['班级课表','/jsxsd/kbcx/kbxx_xzb']],
+  course:[['课程课表','/jsxsd/kbcx/kbxx_kc']],
+  score:[['成绩查询','/jsxsd/kscj/cjcx_list']],
+  gpa:[['成绩查询','/jsxsd/kscj/cjcx_list']],
+  progress:[['学习进度','/jsxsd/xxwcqk/xxwcqk_idxOntx.do']],
+  exam:[['考试安排','/jsxsd/xsks/xsksap_list']],
+  profile:[['学籍信息','/jsxsd/grxx/xsxx']],
+  electives:[['选课结果','/jsxsd/xkgl/xsxkjgcx']],
+  empty:[['教室课表','/jsxsd/kbcx/kbxx_classroom']],
+  calendar:[['教学周历','/jsxsd/jxzl/jxzl_query']]
+};
+function closeSourceSheet() {
+  sheetClose(document.getElementById('sourceSheet'), document.getElementById('sourceOverlay'));
+}
+function showSourceSheet() {
+  const visible = id => document.getElementById(id)?.classList.contains('sheet-visible');
+  const study = !document.getElementById('coursePage').hidden;
+  let type = visible('browseSection') ? S.browseType : S.lastType || S.queryType;
+  if (visible('detailSection')) {
+    type = document.getElementById('detailBody').querySelector('[data-empty-room]') ? 'empty' : S.detailContext?.type || type;
+  }
+  let sources = DATA_SOURCES[type] || DATA_SOURCES.self;
+  if (visible('semesterPicker')) sources = DATA_SOURCES.self;
+  else if (visible('weekPicker')) sources = DATA_SOURCES.calendar;
+  else if (study) {
+    sources = [DATA_SOURCES[S.coursePage.type]?.[0] || DATA_SOURCES.self[0], DATA_SOURCES.self[0],
+      DATA_SOURCES.electives[0], DATA_SOURCES.score[0]];
+  }
+  const settings = document.body.classList.contains('show-settings') && !visible('browseSection');
+  const intro = settings ? '应用设置与离线缓存保存在本机。' : study ? '课次来自教务课表，课程资料会合并成绩和选课结果中的可用信息。笔记与跳转链接保存在本机。' :
+    type === 'gpa' ? '根据教务成绩在本机计算。' : type === 'empty' ? '由教室课表中的占用记录计算空闲教室。' :
+    '数据来自中央司法警官学院教务系统，已经缓存的数据可离线查看。';
+  const links = settings ? '' : [...new Map(sources.map(([label,path]) => [path, [label,path]])).values()].map(([label, path]) =>
+    '<p><a href="'+esc(BASE+path)+'" onclick="event.preventDefault();openOfficialPage(this.href)">'+esc(label)+' ↗</a></p>').join('');
+  document.getElementById('sourceBody').innerHTML = '<p>'+intro+'</p>'+links;
+  sheetOpen(document.getElementById('sourceSheet'), document.getElementById('sourceOverlay'), 'block');
+}
+function initSourceButton() {
+  const button = document.getElementById('sourceButton');
+  let drag = null, dragged = false;
+  let position;
+  try { position = JSON.parse(localStorage.getItem('jwxt_source_pos') || 'null'); } catch(e) {}
+  function place(left, top) {
+    const viewport = window.visualViewport;
+    const x = viewport?.offsetLeft || 0, y = viewport?.offsetTop || 0;
+    const width = viewport?.width || innerWidth, height = viewport?.height || innerHeight;
+    const edge = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sb')) || 0;
+    const safeTop = Math.max(y + 4, edge + 4);
+    const px = Math.max(x + 4, Math.min(x + width - button.offsetWidth - 4, left));
+    const py = Math.max(safeTop, Math.min(y + height - button.offsetHeight - 10, top));
+    Object.assign(button.style, {left:px+'px',top:py+'px',bottom:'auto'});
+  }
+  function fit() { if (position && Number.isFinite(position.left) && Number.isFinite(position.top)) place(position.left, position.top); }
+  fit();
+  window.addEventListener('resize', fit);
+  window.visualViewport?.addEventListener('resize', fit);
+  button.onpointerdown = event => {
+    if (event.button !== 0) return;
+    button.setPointerCapture(event.pointerId);
+    const rect = button.getBoundingClientRect();
+    drag = {x:event.clientX,y:event.clientY,left:rect.left,top:rect.top};
+    dragged = false;
+  };
+  button.onpointermove = event => {
+    if (!drag) return;
+    const dx = event.clientX-drag.x, dy = event.clientY-drag.y;
+    if (!dragged && Math.hypot(dx,dy) < 5) return;
+    dragged = true;
+    place(drag.left+dx,drag.top+dy);
+  };
+  button.onpointerup = button.onpointercancel = () => {
+    drag = null;
+    if (!dragged) return;
+    const rect = button.getBoundingClientRect();
+    position = {left:rect.left,top:rect.top};
+    try { localStorage.setItem('jwxt_source_pos', JSON.stringify(position)); } catch(e) {}
+  };
+  button.onclick = event => { if (!dragged || event.detail === 0) showSourceSheet(); dragged = false; };
+}

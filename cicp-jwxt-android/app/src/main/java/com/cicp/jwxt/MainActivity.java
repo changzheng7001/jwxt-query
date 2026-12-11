@@ -542,6 +542,25 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean openStudyLink(String url) {
+            try {
+                Uri uri = Uri.parse(url);
+                String scheme = uri.getScheme();
+                if (scheme == null || uri.getHost() == null ||
+                        !scheme.matches("[A-Za-z][A-Za-z0-9+.-]*") ||
+                        scheme.matches("(?i)file|content|intent|javascript|data|blob|about|chrome|android-app")) {
+                    return false;
+                }
+                Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+                intent.addCategory(Intent.CATEGORY_BROWSABLE);
+                startActivity(intent);
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
         public void clearSession() {
             synchronized (cookieLock) {
                 cookieStore = new StringBuilder();

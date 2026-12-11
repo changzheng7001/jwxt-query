@@ -106,7 +106,21 @@ function markFullSemester(res, sem, week) {
   }
   return res;
 }
-async function doQuery(type, params) {
+const scoreRequests = new Map();
+function fetchScores(semester) {
+  const key = cacheKey('score', {semester});
+  if (scoreRequests.has(key)) return scoreRequests.get(key);
+  const body = 'kksj='+encodeURIComponent(semester)+'&kcxz=&kcsx=&kcmc=&xsfs=max&zylx=0&pageIndex=1';
+  const request = netPost('/jsxsd/kscj/cjcx_list', body).then(html => {
+    const data = parseScore(html);
+    if (!data.error && key === cacheKey('score', {semester})) setCache(key, data);
+    return data;
+  }).finally(() => scoreRequests.delete(key));
+  scoreRequests.set(key, request);
+  return request;
+}
+
+async function doQuery(type, params, forceRefresh) {
   const sem = params.semester || selectedSemester();
   /* kbxx_* 系列要靠全校教师名单才能把「课程名+教师」拆干净，必须先等名录。
      但 self 走的学期理论课表（parseTheorySchedule）教师名直接来自 title="教师"，
@@ -122,6 +136,10 @@ async function doQuery(type, params) {
          不再依赖上一份按周接口（它对非当前学期返回空表）。 */
       try { setQueryStage('正在取你的课表…'); } catch (e) {}
       const html = await netGet('/jsxsd/xskb/xskb_list.do?xnxq01id=' + encodeURIComponent(sem));
+      const options = parseSemesterOptions(html);
+      if (options.length && S.loggedIn) {
+        try { localStorage.setItem('jwxt_semesters_v4', JSON.stringify({src:'xskb', list:options})); } catch (e) {}
+      }
       var res = parseTheorySchedule(html);
       if (res.error) {
         /* 只有退回按周接口这条路才需要名录（它要拆教师名），这里再等 */
@@ -131,10 +149,13 @@ async function doQuery(type, params) {
         const rq = weekMonday(params.week || '1');
         const h2 = await netGet('/jsxsd/framework/mainV_index_loadkb.htmlx?rq=' + rq + '&sjmsValue=' + KBJCMSID + '&xnxqid=' + sem + '&xswk=false');
         var r2 = parseSelfSchedule(h2, params.weekday, params.week);
+        r2.week = params.week || currentWeek();
+        r2.semester = sem;
         try { await completeTruncatedTeachers(r2, h2, sem); } catch (e) {}
         return r2;
       }
       res.semester = sem;
+      res.allWeeks = true;
       res.week = params.week || currentWeek();
       return res;
     }
@@ -175,15 +196,12 @@ async function doQuery(type, params) {
       const ch2 = await netPost('/jsxsd/kbcx/kbxx_kc_ifr', body);
       return markFullSemester(await parseSchedule(ch2, 'course'), sem, params.week);
     }
-    case 'score': {
-      const body = 'kksj='+(params.semester||'')+'&kcxz=&kcsx=&kcmc='+encodeURIComponent(params.name||'')+'&xsfs=max&zylx=0&pageIndex=1';
-      const sh = await netPost('/jsxsd/kscj/cjcx_list', body);
-      return parseScore(sh);
-    }
+    case 'score':
+      return fetchScores(params.semester || '');
     case 'gpa': {
-      const body = 'kksj=&kcxz=&kcsx=&kcmc=&xsfs=max&zylx=0&pageIndex=1';
-      const gh = await netPost('/jsxsd/kscj/cjcx_list', body);
-      return calcGPA(parseScore(gh));
+      const scores = forceRefresh ? null : getCache(cacheKey('score'));
+      const result = scores ? scores.data : await fetchScores('');
+      return result.error ? result : calcGPA(result);
     }
     case 'progress': {
       // 学习进度 - 两步查询（对齐 Python 脚本）
@@ -446,8 +464,8 @@ function isActivePersonalCacheKey(key, semesterPrefix = activePersonalCachePrefi
     if (d && !d.semester && String(key).indexOf(sem) < 0) return false;
     return true;}catch(e){return false;}
 }
-function personalCacheKeys() {
-  const prefix = activePersonalCachePrefix();
+function personalCacheKeys(semester = selectedSemester()) {
+  const prefix = CK + 'self_u' + (activeAccountScope() || 'guest') + '_' + semester + '_';
   const keys = [];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
@@ -626,6 +644,15 @@ function goBack() {
 }
 // 监听返回键
 window.addEventListener('popstate', function(e) {
+  if (document.getElementById('sourceSheet')?.classList.contains('sheet-visible')) closeSourceSheet();
+  if (!document.getElementById('coursePage').hidden) {
+    closeCoursePage();
+    return;
+  }
+  if (e.state && e.state.coursePage && S.coursePage) {
+    renderCoursePage();
+    return;
+  }
   if (document.body.classList.contains('show-settings')) {
     try { history.replaceState({ view: S.view || 'main' }, '', location.pathname); } catch (err) {}
     showTab('main', true);
@@ -753,9 +780,13 @@ function init() {
       semSel.appendChild(o);
     });
     semSel.value = cur;
+    syncScoreSemesterOption();
   }
-  fillSemesterSelect(null);
-  try { fetchSemesterList(fillSemesterSelect); } catch (e) {}
+  fetchSemesterList(fillSemesterSelect);
+  semSel.onchange = function () {
+    if (S.queryType === 'score') setScoreAll(semSel.value === '');
+    if (semSel.value) applyQuerySemester(semSel.value);
+  };
 
   // 检查缓存
   checkCacheStatus();
@@ -882,6 +913,7 @@ function saveReturnState(){
       week: (qwEl && qwEl.value) || (S.emptyWeek ? String(S.emptyWeek) : '') || String(currentWeek()),
       weekday: (qwdEl && qwdEl.value) || '',
       name: (nmEl && nmEl.value) || (S.lastParams && S.lastParams.name) || '',
+      scoreAll: S.lastPerformedType === 'score' && S.scoreAll,
       form: S.scheduleForm || 'grid',
       view: S.scheduleView || 'week',
       scroll: window.pageYOffset || document.documentElement.scrollTop || 0,
@@ -953,6 +985,7 @@ function restoreReturnState(st){
         }
       } else if(typeof runQuery === 'function'){
         /* 成绩/空教室/考试等结果页：按离开前的条件重跑，命中缓存会瞬间还原 */
+        if (st.type === 'score') setScoreAll(!!st.scoreAll);
         if(st.type === 'empty' && st.week) S.emptyWeek = parseInt(st.week,10) || 0;
         showTab('main', true);
         setTimeout(function(){ try{ runQuery(false); }catch(e){} }, 0);

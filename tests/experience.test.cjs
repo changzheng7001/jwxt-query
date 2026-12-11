@@ -237,3 +237,50 @@ test('a failed directory fallback reports the failure after one full-page reques
  assert.equal(fullRequests,1);
  for(const call of Object.values(ctx._LIST_WAIT))clearTimeout(call.timer);
 });
+
+test('semester switching through the refresh wrapper uses old offline data in both account states', async t => {
+ const {JSDOM}=require('jsdom');
+ const dom=new JSDOM(rawHtml,{url:'https://offline.invalid/',runScripts:'outside-only',pretendToBeVisual:true});
+ t.after(()=>dom.window.close());
+ const w=dom.window;
+ const requests=[];
+ w.matchMedia=()=>({matches:true,addEventListener(){}});
+ w.Android={
+   httpRequest(){requests.push('httpRequest');throw Error('unexpected network request');},
+   requestAsync(){requests.push('requestAsync');throw Error('unexpected network request');},
+ };
+ // Run the same script order as index.html in one browser context.
+ const scripts=Array.from(rawHtml.matchAll(/<script src="([^"]+)"><\/script>/g),match=>
+   fs.readFileSync(path.join(root,'jwxt-webapp',match[1]),'utf8'));
+ w.scrollTo=()=>{};
+ w.eval(scripts.join('\n')+'\nwindow.setQueryLogin = logged => { S.loggedIn = logged; };');
+ const semester='2025-2026-2';
+ w.localStorage.setItem('jwxt_cache_self_uguest_'+semester+'_all',JSON.stringify({
+   t:1,pv:1,data:{semester,allWeeks:true,courses:[{name:'缓存课程',weekday:2,period:'0102',week:'1-20周'}]},
+ }));
+ for (const logged of [true,false]) {
+   w.setQueryLogin(logged);
+   await w.pickSemester('2025-2026-2');
+   assert.match(w.document.querySelector('#resultContent').textContent,/缓存课程/);
+   assert.match(w.document.querySelector('#scheduleToast').textContent,/已加载缓存数据/);
+ }
+ assert.equal(requests.length,0);
+});
+
+test('course weeks respect parity and preserve lesson notes across the course timeline', () => {
+ const {ctx}=context();
+ ctx.URL=URL;
+ ctx.courseSpan=()=>({s:1,e:2});
+ ctx.activeAccountScope=()=> 'alice';
+ ctx.semesterWeekCount=()=>20;
+ const study=fs.readFileSync(path.join(root,'jwxt-webapp/js/05-study.js'),'utf8');
+ vm.runInContext(fn('weekInRange')+'\n'+fn('unionTeachers')+'\n'+fn('joinUnique')+'\n'+study, ctx);
+ const course={name:'实务', weekday:1, week:'第1-6单周', teacher:'孙老师'};
+ const lessons=ctx.courseOccurrences([course],'2025-2026-2');
+ assert.deepEqual(Array.from(lessons,lesson=>lesson.occurrenceWeek),[1,3,5]);
+ const lessonContext={semester:'2025-2026-2',week:3};
+ assert.equal(ctx.studyRecordKey(course,lessonContext,'lesson'),ctx.studyRecordKey(lessons[1],lessonContext,'lesson'));
+ assert.notEqual(ctx.studyRecordKey(course,lessonContext,'lesson'),ctx.studyRecordKey(course,{...lessonContext,week:5},'lesson'));
+ assert.match(ctx.studyLinksHtml('豆包 | doubao://conversation/123'),/豆包/);
+ assert.equal(ctx.studyLinksHtml('javascript://example.invalid'), '');
+});

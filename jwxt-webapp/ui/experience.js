@@ -59,39 +59,6 @@ function syncFloatingPanels() {
     var tab=el.querySelector('.fd-tab');if(tab)tab.setAttribute('aria-expanded',String(el.classList.contains('open')));
   });
 }
-// 触摸双击识别（标题与收起标签都绑），双击时屏蔽单击
-function bindPanelDoubleTap(node,id){
-  var el=document.getElementById(id);if(!node||!el)return;
-  var lastTap=0,sx=0,sy=0;
-  node.addEventListener('pointerdown',function(e){sx=e.clientX;sy=e.clientY;});
-  node.addEventListener('pointerup',function(e){
-    if(e.pointerType!=='touch'||Math.hypot(e.clientX-sx,e.clientY-sy)>8)return;
-    if(e.target&&e.target.closest&&e.target.closest('button,input,select,a'))return;
-    var now=Date.now();
-    if(now-lastTap<330){
-      e.preventDefault();
-      clearTimeout(el._headerClickTimer);clearTimeout(el._tabClickTimer);
-      el._lastTouchDouble=now;window._dblGuard=now;
-      el._justDragged=true;setTimeout(function(){el._justDragged=false;},420);
-      doubleTapPanel(id);lastTap=0;
-    }else lastTap=now;
-  });
-}
-// 双击：展开 ↔ 收起（面板只存在于课表页）
-function doubleTapPanel(id) {
-  var el=document.getElementById(id);if(!el)return;
-  if(!document.body.classList.contains('in-result'))return;
-  /* 和单击走同一条展开/收起路径，动效才一致 */
-  if(typeof toggleDockFloat==='function'){toggleDockFloat(id);return;}
-  if(el.classList.contains('open')){
-    el.classList.remove('open');
-  } else {
-    el.classList.add('open');
-    el.classList.remove('avoid-left','avoid-right','dock-left');
-    el.style.transform='';el.style.top='';el.style.height='';el.style.maxHeight='';el.style.transition='';
-  }
-  layoutOpenFloats();
-}
 function allocatePanelHeights(desired, available) {
   if(!desired.length)return [];
   var low=0,high=Math.max.apply(Math,desired);
@@ -244,14 +211,13 @@ function initExperience() {
        之前这里把 tab.onclick 赋成 toggleDockFloat，正好覆盖掉设置磁贴的内联 openSettingsTile()，
        点设置就只剩一张 272px 的空卡片。 */
     if (typeof isOneShotTile === 'function' && isOneShotTile(id)) return;
-    header.title='双击收起贴边；再次双击展开并还原默认位置';
-    bindPanelDoubleTap(header,id);
+    header.title='点击收起，长按拖动';
     if(tab){
       tab.setAttribute('role','button');tab.setAttribute('tabindex','0');
       tab.setAttribute('aria-label','展开'+header.textContent.trim());
-      tab.onkeydown=function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();toggleDockFloat(id);}};
-      tab.onclick=function(e){e.stopPropagation();clearTimeout(el._tabClickTimer);el._tabClickTimer=setTimeout(function(){if(Date.now()-(window._dblGuard||0)<800)return;toggleDockFloat(id);},360);};
-      bindPanelDoubleTap(tab,id);
+      tab.onkeydown=function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();toggleDockFloat(id,true);}};
+      el.onclick=function(e){if(e.target===el || tab.contains(e.target)){e.stopPropagation();toggleDockFloat(id,true);}};
+      tab.removeAttribute('onclick');
     }
   });
   var media=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)');if(media){var change=function(){if(themePreference==='system')applyThemePreference();};if(media.addEventListener)media.addEventListener('change',change);else media.addListener(change);}

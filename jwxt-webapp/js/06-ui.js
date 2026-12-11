@@ -1,25 +1,14 @@
-/* 刷新串联包装：必须在 05-render.js 定义 runQuery 之后再安装，
-   否则加载时捕获到的是 undefined（拆分成多文件后失去函数声明提升） */
-var __runQueryRaw = runQuery;
-runQuery = async function (forceRefresh) {
-  // 只有用户主动点刷新（forceRefresh）才显示刷新反馈；进页面读缓存不算刷新
-  if (!forceRefresh) return __runQueryRaw(forceRefresh);
-  var t0 = Date.now();
+// Keep the refresh indicator active while an explicit refresh is running.
+const queryWithCache = runQuery;
+let refreshes = 0;
+runQuery = async function (forceRefresh, offlineKey, semesterChanged) {
+  if (!forceRefresh) return queryWithCache(false, offlineKey, semesterChanged);
+  refreshes++;
   setRefreshBusy(true);
-  scheduleTip('正在刷新…');
-  var ok = true;
   try {
-    return await __runQueryRaw(forceRefresh);
-  } catch (e) {
-    ok = false;
-    scheduleTip('刷新失败');
-    throw e;
+    return await queryWithCache(true, offlineKey, semesterChanged);
   } finally {
-    var wait = Math.max(0, 450 - (Date.now() - t0));
-    setTimeout(function () {
-      setRefreshBusy(false);
-      if (ok && forceRefresh && typeof S !== 'undefined' && S.loggedIn) scheduleTip('已更新');
-    }, wait);
+    if (--refreshes === 0) setRefreshBusy(false);
   }
 };
 
@@ -121,7 +110,7 @@ function ensureDetailResize(sec) {
 /* 字段原始值：教师/班级可能不止一个，教室按官网名单原样保留（名单里就带括号说明） */
 function detailValues(k) {
   var c = S.detailCourse; if (!c) return [];
-  var raw = k === 'teacher' ? (typeof detailTeacherName === 'function' ? detailTeacherName(c) : (c.teacherAll || c.teacher || ''))
+  var raw = k === 'teacher' ? (typeof detailTeacherName === 'function' ? detailTeacherName(c, S.detailContext?.week) : (c.teacherAll || c.teacher || ''))
           : k === 'class' ? (c.classes || '')
           : k === 'course' ? (c.name || '')
           : k === 'classroom' ? (c.classroom || '') : '';
@@ -145,8 +134,9 @@ function hideDetailPicker() {
 /* 跳到对应的查询结果页：教师课表 / 教室课表 / 班级课表 */
 function openQueryResult(type, params, offlineKey) {
   if (document.body.classList.contains('show-settings')) showTab('main');
-  if (params.semester) applyQuerySemester(params.semester);
   selectType(type);
+  if (type === 'score' && params.semester !== undefined) setScoreAll(!params.semester);
+  if (params.semester) applyQuerySemester(params.semester);
   if (params.name !== undefined) document.getElementById('queryName').value = params.name;
   if (params.week !== undefined) document.getElementById('queryWeek').value = params.week;
   if (params.weekday !== undefined) document.getElementById('queryWeekday').value = params.weekday;
@@ -156,13 +146,20 @@ function jumpToQuery(type, name, params = {}) {
   if (!type || !name) return;
   hideDetailPicker();
   closeDetail();
+  if (!document.getElementById('coursePage').hidden) {
+    closeCoursePage();
+    history.replaceState({view:'result'}, '');
+  }
   try { if (typeof scheduleTip === 'function') scheduleTip('正在查「' + name + '」的课表'); } catch (e) {}
   openQueryResult(type, {...params, name:name});
+}
+function detailQueryParams() {
+  return {semester:S.detailContext?.semester, week:S.detailContext?.week, weekday:''};
 }
 function detailFieldTap(k) {
   var vals = detailValues(k);
   if (!vals.length) return;
-  if (vals.length === 1) { jumpToQuery(k, vals[0]); return; }
+  if (vals.length === 1) { jumpToQuery(k, vals[0], detailQueryParams()); return; }
   showDetailPicker(k, vals);
 }
 function bindDetailFields() {
@@ -219,7 +216,7 @@ function bindDetailFields() {
     pick.addEventListener('click', function (e) {
       var b = e.target && e.target.closest ? e.target.closest('.dt-pick-i') : null;
       if (!b) return;
-      jumpToQuery(b.getAttribute('data-k'), b.getAttribute('data-v'));
+      jumpToQuery(b.getAttribute('data-k'), b.getAttribute('data-v'), detailQueryParams());
     });
   }
 }
@@ -250,7 +247,7 @@ function sheetClose(sec, overlay) {
     if (overlay) overlay.style.display = 'none';
   }
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) hide();
-  else sec._shTimer = setTimeout(hide, 240);
+  else sec._shTimer = setTimeout(hide, 170);
 }
 function closeDetail() {
   sheetClose(document.getElementById('detailSection'), document.getElementById('detailOverlay'));
@@ -295,6 +292,7 @@ async function openBrowse(type, forceRefresh, offlineKey) {
     search.setAttribute('aria-label', search.placeholder);
   }
   S.browseType = type;
+  S.browseSemester = semester;
   S.browseData = S.browseFiltered = null;
   if (_browsePaint) {
     _browsePaint.cancel();
@@ -306,10 +304,12 @@ async function openBrowse(type, forceRefresh, offlineKey) {
 
   // 先读缓存（仅当缓存里确有内容才直接用，空/失败缓存不拦截刷新）
   const browseCacheKey = 'browse_'+type+'_'+semester;
-  const cached = (offlineKey && getCache(offlineKey)) || getCache(browseCacheKey);
+  const legacy = {teacher:'teachers',class:'classes',classroom:'classrooms',course:'courses'};
+  const cached = (offlineKey && getCache(offlineKey)) || getCache(browseCacheKey) ||
+    (semester === currentSemester() && (getCache('browse_'+type) || getCache(legacy[type])));
   const cacheList = cached && (Array.isArray(cached.data) ? cached.data :
     cached.data.teachers || cached.data.classes || cached.data.classrooms || cached.data.courses);
-  if (cacheList && cacheList.length && !forceRefresh) {
+  if (cacheList && cacheList.length && (!forceRefresh || !S.loggedIn)) {
     S.browseData = cached.data;
     filterBrowse();
     return;
@@ -350,14 +350,14 @@ async function openBrowse(type, forceRefresh, offlineKey) {
     } else {
       if (request !== browseRequest) return;
       // 查询失败或未解析到内容
-      const msg = (data && data.error) ? esc(data.error) : '未解析到数据';
-      document.getElementById('browseContent').innerHTML = '<div class="error-box">查询返回空或教务会话可能失效<br>' + msg + '<br><br>请先点顶栏「退出」再重新「登录」后，点本弹窗「刷新」重试</div>';
+      throw new Error(data?.error || '未解析到目录数据，请稍后重试');
     }
   } catch(e) {
     if (request !== browseRequest) return;
-    if (cached && !forceRefresh) {
+    if (cacheList && cacheList.length) {
       S.browseData = cached.data;
       filterBrowse();
+      scheduleTip('刷新失败，已保留全校列表缓存');
     } else {
       document.getElementById('browseContent').innerHTML = '<div class="error-box">'+esc(e.message)+'</div>';
     }
@@ -843,6 +843,19 @@ function findAllSemCache(type, name, semester) {
   } catch (e) {}
   return null;
 }
+function latestScheduleWeek(type, params) {
+  const scope = activeAccountScope();
+  let best = null;
+  for (let i = 0; i < localStorage.length; i++) {
+    const entry = cacheEntry(localStorage.key(i), scope);
+    if (!entry || entry.type !== type || entry.browse || !entry.week || entry.weekday ||
+        entry.semester !== params.semester || entry.name !== (params.name || '')) continue;
+    if (best && Math.abs(best.week - params.week) <= Math.abs(entry.week - params.week)) continue;
+    const cached = readStoredCache(entry.key);
+    if (cached && Array.isArray(cached.data.courses)) best = {week:entry.week, cached};
+  }
+  return best;
+}
 function scheduleWeek() {
   const w = parseInt(document.getElementById('queryWeek').value, 10);
   return w >= 1 ? w : currentWeek();
@@ -1030,18 +1043,20 @@ function buildSchedulePane(data, w, preview) {
   SCHEDULE_TIMES.forEach((t,i) => { h += '<div class="demo-period"><div class="no">'+(i+1)+'</div><div class="tm">'+t[0]+'<br>'+t[1]+'</div></div>'; });
   h += '</div><div class="demo-grid" style="height:'+SCHEDULE_TIMES.length*78+'px">';
   for (let i=1;i<SCHEDULE_TIMES.length;i++) h += '<div class="demo-line" style="top:'+i*78+'px"></div>';
-  h += '<div class="week-courses">' + gridButtonsHtml(grid, preview) + '</div>';
+  h += '<div class="week-courses">' + gridButtonsHtml(grid, preview, data.semester || selectedSemester()) + '</div>';
   return h + '</div></div></div>';
 }
-function gridButtonsHtml(grid, preview) {
+function gridButtonsHtml(grid, preview, semester = '') {
   let h = '';
   grid.cells.forEach(({c,i,sp,extra}) => {
     const color = scheduleColor(c.name);
+    const exam = semester && isExamCourse(c, semester);
     const click = extra > 0 ? 'showCellCourses(' + c.weekday + ',' + sp.s + ')' : 'showCourseByIndex(' + i + ',\'grid\')';
     h += '<button class="demo-course" '+(preview?'tabindex="-1"':'onclick="'+click+'"')+' aria-label="'+esc((c.name||'')+' 第'+sp.s+'-'+sp.e+'节'+(c.teacher?' '+c.teacher:''))+'" style="top:'+(sp.s-1)*78+'px;height:'+((sp.e-sp.s+1)*78-4)+'px;left:calc('+((c.weekday-1)*100/7)+'% + 1px);width:calc('+(100/7)+'% - 2px);background:'+scheduleFill(color)+';border-color:'+color+';color:'+color+'"><div class="cn">'+formatGridCourseName(c.name||'')+'</div>';
     var ctName = gridTeacher(c);
     if (ctName) h += '<div class="ct">'+esc(ctName)+'</div>';
     if (c.classroom) h += '<div class="cs">@'+esc(c.classroom).replace(/([（(]\d+-\d+[）)])/g,'<span class="nw">$1</span>')+'</div>';
+    if (exam) h += '<span class="course-exam" aria-label="考试课">考</span>';
     if (extra > 0) h += '<span class="demo-more" aria-hidden="true">+' + extra + '</span>';
     h += '</button>';
   });
@@ -1081,7 +1096,7 @@ function renderScheduleResult(type, data) {
       const grid = weekGrid(model, w);
       S.gridCourses = grid.courses;
       S.gridOverflow = grid.overflow;
-      buttons.innerHTML = gridButtonsHtml(grid, false);
+      buttons.innerHTML = gridButtonsHtml(grid, false, data.semester || selectedSemester());
       el.querySelector('.demo-head').outerHTML = buildWeekHead(w);
       el.querySelectorAll('.demo-unplaced').forEach(node => node.remove());
     } else {
@@ -1131,6 +1146,7 @@ if (window.__bootFailed && window.__bootFailed.indexOf('init') >= 0) {
 }
 bootStep('typeChange', onTypeChange);
 bootStep('searchInputs', initSearchInputs);
+bootStep('sourceButton', initSourceButton);
 bootStep('accountUI', refreshAccountUI);
 bootStep('experience', initExperience);
 /* 磁贴搬出 #main：设置页会把 #main 设为 inert，磁贴留在里面就点不动了。
@@ -1158,7 +1174,9 @@ bootStep('settingsTile', function () {
   var tile = document.getElementById('settingsTile');
   if (!tile) return;
   var tab = tile.querySelector('.fd-tab');
-  if (tab) tab.onclick = function (e) {
+  if (tab) tab.removeAttribute('onclick');
+  if (tab) tile.onclick = function (e) {
+    if (e.target !== tile && !tab.contains(e.target)) return;
     e.stopPropagation();
     if (tile._justDragged) return;
     onSettingsTabTap();
@@ -1185,18 +1203,9 @@ setTimeout(function(){ document.body.classList.add('deco-ready'); }, 300);
 setTimeout(function () {
   try {
     var failed = window.__bootFailed && window.__bootFailed.length;
-    var inSchedule = document.body.classList.contains('show-main') || !!document.getElementById('weekGrid') || !document.body.classList.contains('show-settings');
     if (failed) {
       if (typeof scheduleTip === 'function') scheduleTip('启动时有模块未能初始化，已进入课表页，可下拉刷新重试');
       else if (typeof toast === 'function') toast('启动异常，可下拉刷新重试');
-    }
-    if (!S.loggedIn && typeof hasNativeLogin === 'function' && hasNativeLogin()) {
-      /* 未登录且没拿到缓存：直接给登录入口，不让人停在空课表上猜 */
-      var hasCache = false;
-      try { hasCache = !!localStorage.getItem('kwxt_login'); } catch (e) {}
-      if (!hasCache && !S.loggedIn) {
-        if (typeof scheduleTip === 'function') scheduleTip('还没有登录：点右上角或这里登录后同步课表');
-      }
     }
   } catch (e) {}
 }, 900);

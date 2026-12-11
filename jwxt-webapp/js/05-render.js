@@ -27,6 +27,7 @@ function renderTodayCourses(courses) {
     seen.add(key);
     return true;
   });
+  S.todayCourses = list;
   if (!list.length) {
     el.innerHTML = '<div class="today-course-empty">今日无课</div>';
     const cnt0 = document.getElementById('todayCount');
@@ -36,9 +37,11 @@ function renderTodayCourses(courses) {
   }
   list.sort((a, b) => todaySpan(a) - todaySpan(b));
   let h = '<div class="today-course-scroll">';
-  list.forEach(c => {
+  list.forEach((c, i) => {
     const sp = todaySpan(c);
-    h += '<div class="today-course-chip' + (sp % 2 === 0 ? ' pink' : '') + '"><div class="tc-name">' + esc(c.name || '') + '</div><div class="tc-meta">第' + sp + '节 · ' + esc(c.classroom || '') + '</div></div>';
+    h += '<button type="button" class="today-course-chip' + (sp % 2 === 0 ? ' pink' : '') +
+      '" onclick="showCourseByIndex(' + i + ',\'today\')"><span class="tc-name">' + esc(c.name || '') +
+      '</span><span class="tc-meta">第' + sp + '节 · ' + esc(c.classroom || '') + '</span></button>';
   });
   h += '</div>';
   el.innerHTML = h;
@@ -123,7 +126,7 @@ function openCacheEntry(key) {
     openBrowse(entry.type, false, entry.key);
     return;
   }
-  var semester = entry.semester || (entry.type === 'empty' ? currentSemester() : selectedSemester());
+  var semester = entry.semester || (entry.type === 'score' ? '' : entry.type === 'empty' ? currentSemester() : selectedSemester());
   var week = entry.week || (semester === selectedSemester() ? currentWeek() : 1);
   openQueryResult(entry.type, {name:entry.name, semester:semester, week:week, weekday:entry.weekday || ''}, entry.key);
 }
@@ -156,6 +159,7 @@ function onTypeChange() {
   }
   input.placeholder = QUERY_NAME_LABELS[t] || '名称';
   input.setAttribute('aria-label', input.placeholder);
+  syncScoreSemesterOption();
   document.getElementById('nameRow').classList.toggle('hidden', !NEEDS_NAME.includes(t));
   document.getElementById('weekRow').classList.toggle('hidden', !NEEDS_WEEK.includes(t));
   document.getElementById('semesterRow').classList.toggle('hidden', !NEEDS_SEM.includes(t));
@@ -179,39 +183,6 @@ function cacheAgeText(t) {
   if (d < 24 * 60 * 60 * 1000) return Math.round(d / 3600000) + ' 小时前';
   return Math.round(d / 86400000) + ' 天前';
 }
-/* 旧缓存后台静默更新：只有“当前还停在这次查询上”才覆盖画面，避免抢掉用户新开的页面 */
-function autoRefreshStale(type, params, ck, cached) {
-  if (!S.loggedIn) return;
-  var age = Date.now() - ((cached && cached.t) || 0);
-  if (age < 3 * 60 * 1000) return;
-  if (S._autoRefreshing) return;
-  S._autoRefreshing = true;
-  setTimeout(async function () {
-    try {
-      var data = await doQuery(type, params);
-      if (!data || data.error) return;
-      setCache(ck, data);
-      if (S.view !== 'result' || S.queryType !== type) return;
-      if (params.semester && selectedSemester() !== params.semester) return;
-      if (type === 'empty') {
-        var p = emptyParts();
-        var visible = emptyData();
-        if (!p || !visible || emptyWeekOf(visible) !== Number(params.week) ||
-            S.emptySemester !== params.semester || p.stage._ebTimer || p.stage._ebLoading ||
-            p.cur.style.transform || !data.buildings || !data.buildings.length) return;
-        emptyApplyWeek(p, data, Number(params.week));
-      } else {
-        renderResult(type, data);
-      }
-      var cn = document.getElementById('cacheNotice');
-      if (cn) { cn.textContent = '已自动更新 · 刚刚'; cn.classList.remove('hidden'); }
-      try { checkCacheStatus(); renderTodayCourses(); } catch (e) {}
-    } catch (e) {
-    } finally {
-      S._autoRefreshing = false;
-    }
-  }, 80);
-}
 /* 未登录空态：这是启动后没缓存时真正被看到的那一屏，不能是空白纸 */
 function renderNoLoginState(type) {
   var label = (type === 'self') ? '你的课表' : '这一项数据';
@@ -224,13 +195,50 @@ function renderNoLoginState(type) {
     '</div>';
 }
 
-async function runQuery(forceRefresh, offlineKey) {
+const activeQueries = new Map();
+let querySequence = 0;
+function fetchQuery(key, type, params, force) {
+  if (activeQueries.has(key)) return activeQueries.get(key);
+  const request = Promise.resolve().then(() => doQuery(type, params, force))
+    .finally(() => activeQueries.delete(key));
+  activeQueries.set(key, request);
+  return request;
+}
+function syncScoreSemesterOption() {
+  const select = document.getElementById('querySemester');
+  if (!select) return;
+  let all = select.querySelector('option[value=""]');
+  if (!all) {
+    all = new Option('全部学期', '');
+    select.prepend(all);
+  }
+  all.hidden = all.disabled = S.queryType !== 'score';
+  select.value = S.queryType === 'score' && S.scoreAll ? '' : selectedSemester();
+}
+function setScoreAll(all) {
+  S.scoreAll = all;
+  syncScoreSemesterOption();
+}
+
+async function runQuery(forceRefresh, offlineKey, semesterChanged = false) {
+  const requestId = ++querySequence;
+  S.retryAfterLogin = null;
+  const account = activeAccountScope();
   document.getElementById('cacheNotice').textContent='离线缓存 · 刷新可获取最新数据';
   var type = S.queryType;
   /* 课表类（本人/教师/班级/教室/课程）的数据源都是整学期，缓存也只存一份 _all：
      同一份数据不再按周拆成 20 份存，既省空间也不会互相打架。 */
   var params = {};
-  if (NEEDS_NAME.indexOf(type) >= 0) params.name = document.getElementById('queryName').value.trim();
+  if (NEEDS_NAME.includes(type)) {
+    const input = document.getElementById('queryName');
+    params.name = input.value.trim();
+    if (!params.name && !offlineKey) {
+      toggleDockFloat('querySection', true);
+      scheduleTip('请输入' + (QUERY_NAME_LABELS[type] || '名称'));
+      input.focus({preventScroll:true});
+      return;
+    }
+  }
   if (NEEDS_WEEK.indexOf(type) >= 0) {
     const wkEl = document.getElementById('queryWeek');
     let wk = wkEl.value.trim();
@@ -240,6 +248,7 @@ async function runQuery(forceRefresh, offlineKey) {
   }
   /* 课表类必须带学期：整学期缓存按学期分开存，缺了学期会读到别的学期的表 */
   if (NEEDS_SEM.indexOf(type) >= 0 || type === 'self' || type === 'empty' || FULL_SEM_TYPES.indexOf(type) >= 0) params.semester = selectedSemester();
+  if (type === 'score' && S.scoreAll) params.semester = '';
   if (type === 'empty') {
     var range = emptyWeekRange(params.semester);
     if (range.first > range.last) {
@@ -271,13 +280,31 @@ async function runQuery(forceRefresh, offlineKey) {
   /* 兼容老版本留下的按周缓存：整学期还没拉过时，至少先把上次那一周画出来，不跳空白页 */
   if (!cached && FULL_SEM_TYPES.indexOf(type) >= 0) cached = getCache(cacheKey(type, params));
 
-  var debug = '';
+  if (!cached && type === 'score' && params.semester) {
+    const all = getCache(cacheKey('score'));
+    if (all && Array.isArray(all.data.courses) && all.data.courses.every(c => /^\d{4}-\d{4}-[12]$/.test(c.semester))) {
+      const courses = all.data.courses.filter(c => c.semester === params.semester);
+      cached = {t:all.t, data:{courses, count:courses.length}};
+    }
+  }
+  if (type === 'gpa') {
+    const all = getCache(cacheKey('score'));
+    if (all && (!cached || all.t > cached.t)) cached = {t:all.t, data:calcGPA(all.data)};
+  }
+  if (!cached && semesterChanged && !forceRefresh && FULL_SEM_TYPES.includes(type)) {
+    const otherWeek = latestScheduleWeek(type, params);
+    if (otherWeek) {
+      cached = otherWeek.cached;
+      params.week = String(otherWeek.week);
+      document.getElementById('queryWeek').value = params.week;
+    }
+  }
 
   // 有缓存：直接显示缓存，不要后台拉新
-  if (cached && !forceRefresh) {
+  if (cached && (!forceRefresh || !S.loggedIn)) {
     showView('result', true);
     document.getElementById('cacheNotice').classList.remove('hidden');
-    document.getElementById('cacheNotice').textContent = '离线缓存 · ' + cacheAgeText(cached.t) + ' · 会自动更新';
+    document.getElementById('cacheNotice').textContent = '已加载缓存数据 · ' + cacheAgeText(cached.t);
     var typeName = '';
     for (var i = 0; i < TYPES.length; i++) { if (TYPES[i].v === type) { typeName = TYPES[i].l; break; } }
     document.getElementById('resultLabel').textContent = typeName + ' (缓存)';
@@ -286,40 +313,22 @@ async function runQuery(forceRefresh, offlineKey) {
     } catch(err) {
       document.getElementById('resultContent').innerHTML = '<div class="error-box">渲染出错，请点刷新重试<br><span style="font-size:12px;opacity:.7">'+esc(err.message)+'</span></div>';
     }
-    /* 缓存已经旧了：先把缓存画出来，再静默拉一次最新数据，用户不用自己点刷新 */
-    if (!offlineKey) autoRefreshStale(type, params, ck, cached);
+    if (semesterChanged) scheduleTip((params.semester ? semesterLabel(params.semester) : '全部学期') + ' · 已加载缓存数据');
     return;
   }
 
-  // 未登录：有缓存就画缓存；没缓存就画一张空课表，只弹一句提示（提示 3 秒后自己消失）。
-  // 不再有常驻登录框，也不再另开一套“查询结果”页面：全 App 只有一套课表页。
   if (!S.loggedIn) {
-    if (cached) {
-      showView('result', true);
-      renderResult(type, cached.data);
-      scheduleTip('未登录 · 显示离线缓存');
+    S.retryAfterLogin = {type, params, force:false};
+    showView('result', true);
+    if (SCHEDULE_TYPES.includes(type) || type === 'empty') {
+      renderResult(type, {courses:[], error:'本周暂无课程'});
+      S.noLoginEmpty = true;
     } else {
-      S.retryAfterLogin = { type: type, params: params, force: true };
-      showView('result', true);
-      var _sched = ['self','teacher','classroom','class','course','empty'].indexOf(type) >= 0;
-      if (_sched) {
-        renderResult(type, { courses: [], error: '本周暂无课程' });
-        /* 记下“空壳”标记：切周时只重画、不去请求；横滑手势照常可用 */
-        S.noLoginEmpty = true;
-        try { document.getElementById('cacheNotice').classList.add('hidden'); } catch (e) {}
-        scheduleTip('未登录，登录后显示你的课表');
-      } else {
-        /* 非课表类（成绩/考试等）没有空表格这回事，给一张说明卡，标题仍用原名 */
-        var _tn = '';
-        for (var _ti = 0; _ti < TYPES.length; _ti++) { if (TYPES[_ti].v === type) { _tn = TYPES[_ti].l; break; } }
-        var _t = document.getElementById('tbResultTitle'); if (_t) _t.textContent = _tn;
-        try { updateSemesterText(); } catch (e) {}
-        var _b = document.getElementById('backCurrentWeek'); if (_b) _b.hidden = true;
-        document.getElementById('resultContent').innerHTML = renderNoLoginState(type);
-        try { document.getElementById('cacheNotice').classList.add('hidden'); } catch (e) {}
-        scheduleTip('未登录，登录后即可查询');
-      }
+      renderQueryLoading(type);
+      document.getElementById('resultContent').innerHTML = renderNoLoginState(type);
     }
+    document.getElementById('cacheNotice').classList.add('hidden');
+    scheduleTip('当前选择没有缓存，登录后可查询');
     return;
   }
 
@@ -330,17 +339,22 @@ async function runQuery(forceRefresh, offlineKey) {
   await new Promise(function(r){ setTimeout(r, 0); });
 
   try {
-    const data = await doQuery(type, params);
+    const data = await fetchQuery(ck, type, params, forceRefresh);
+    if (account !== activeAccountScope()) return;
     if(data&&data.error)throw new Error(data.error);
-    const saved=setCache(ck, data);
+    if (type === 'self' && !data.allWeeks && data.week) ck = cacheKey(type, params);
+    const saved = type === 'score' ? !!getCache(ck) : setCache(ck, data);
+    if (requestId !== querySequence) return;
     document.getElementById('cacheNotice').classList.add('hidden');
     var typeName2 = '';
     for (var ti = 0; ti < TYPES.length; ti++) { if (TYPES[ti].v === type) { typeName2 = TYPES[ti].l; break; } }
     document.getElementById('resultLabel').textContent = typeName2;
     renderResult(type, data);
     if(!saved){document.getElementById('cacheNotice').textContent='本次查询未能保存离线缓存';document.getElementById('cacheNotice').classList.remove('hidden');}
+    if (forceRefresh && saved) scheduleTip('已更新');
     checkCacheStatus();renderTodayCourses();
   } catch(e) {
+    if (requestId !== querySequence || account !== activeAccountScope()) return;
     var msg = String(e && e.message || '');
     /* 登录态失效时别再报“查不到”：直接拉起系统登录框，登录成功后自动重跑这次查询 */
     if (cached) {
@@ -349,7 +363,7 @@ async function runQuery(forceRefresh, offlineKey) {
       scheduleTip('刷新失败，已保留并显示离线缓存');
       return;
     }
-    if (!S.loggedIn || /登录|会话|会话失效|未登|Logon|timeout|超时|课表为空|未查询到|无权|没有权限|课表矩阵|未找到课表/i.test(msg)) {
+    if (!S.loggedIn || e.auth || /登录|会话|未登|Logon/i.test(msg)) {
       S.loggedIn = false;
       S.retryAfterLogin = { type: type, params: params, force: true };
       showLogin();
@@ -386,14 +400,26 @@ async function runQuery(forceRefresh, offlineKey) {
    而且顶栏周次和日期条要等查询成功才刷新，切学期后就会自相矛盾。 */
 var SCHEDULE_TYPES = ['self','teacher','classroom','class','course'];
 function renderQueryLoading(type) {
+  S.lastType = type;
+  S.lastData = null;
   var isSched = SCHEDULE_TYPES.indexOf(type) >= 0;
+  const title = TYPES.find(item => item.v === type);
+  if (title) document.getElementById('tbResultTitle').textContent = title.l;
+  document.body.classList.toggle('schedule-result', isSched);
+  document.body.classList.toggle('empty-result', type === 'empty');
+  const hasWeek = isSched || type === 'empty';
+  const hasTerm = isSched || NEEDS_SEM.includes(type);
+  document.getElementById('tbWeekRow').style.visibility = hasWeek ? '' : 'hidden';
+  document.getElementById('tbSemRow').style.display = hasTerm ? '' : 'none';
+  document.getElementById('tbWeekRow').parentElement.style.display = hasWeek || hasTerm ? '' : 'none';
+  document.getElementById('backCurrentWeek').hidden = true;
+  updateSemesterText();
   if (isSched) {
     /* 顶栏周次/学期文案立刻对齐，不等数据回来 */
     try {
       var w = scheduleWeek();
       var tb = document.getElementById('tbWeekText');
       if (tb) tb.textContent = '第 '+w+' 周';
-      updateSemesterText();
       document.getElementById('resultContent').innerHTML =
         '<div class="demo-pane">' + buildWeekHead(w) +
         '<div style="padding:26px 20px;text-align:center;"><div class="loading"><span class="spinner"></span></div>' +
@@ -637,6 +663,11 @@ function renderGpaPane(el, data) {
   h += '<div class="stat-box green"><div class="label">总学分</div><div class="value">'+data.totalCredits+'</div></div>';
   h += '<div class="stat-box cream"><div class="label">挂科</div><div class="value" style="color:'+(data.failedCount?'var(--pink-deep)':'var(--green)')+'">'+data.failedCount+'</div></div>';
   h += '</div>';
+  h += '<div class="card gpa-formula"><h3>计算公式</h3>' +
+    '<p>绩点 = Σ（单科绩点 × 学分）÷ Σ（学分）</p>' +
+    '<p>加权均分 = Σ（数值成绩 × 学分）÷ Σ（数值成绩对应的学分）</p>' +
+    '<p>不及格的课程按 0 绩点计入总学分。等级成绩参与绩点计算。</p>' +
+    '<details><summary>查看成绩换算规则</summary><p>90+ → 4.0，85–89 → 3.7，82–84 → 3.3，78–81 → 3.0，75–77 → 2.7，72–74 → 2.3，68–71 → 2.0，64–67 → 1.5，60–63 → 1.0。等级优秀／良好／中等／及格分别为 4.5／3.5／2.5／1.5。</p></details></div>';
   if (f.length) {
     h += '<div class="card card-pink" style="padding:10px;"><div class="card-header"><span class="mono">不及格</span></div>';
     f.forEach(c => { h += '<p style="color:var(--pink-deep); font-size:12px; padding:3px 0;">⚠ '+esc(c.name)+' ('+esc(c.grade)+')</p>'; });
@@ -721,9 +752,13 @@ function renderElectivesPane(el, data) {
   var h = '<div class="table-wrap"><table><thead><tr>';
   headers.forEach(function(hd) { h += '<th>'+esc(hd)+'</th>'; });
   h += '</tr></thead><tbody>';
-  data.electives.forEach(function(row) {
+  data.electives.forEach(function(row, index) {
     h += '<tr>';
-    headers.forEach(function(hd) { h += '<td>'+esc(row[hd])+'</td>'; });
+    headers.forEach(function(hd) {
+      const value = esc(row[hd]);
+      h += '<td>' + ((hd === '课程名称' || hd === '课程名') && value ?
+        '<button type="button" class="course-entry" onclick="openElectiveCourse('+index+')">'+value+'</button>' : value) + '</td>';
+    });
     h += '</tr>';
   });
   el.innerHTML = h + '</tbody></table></div>';
@@ -1197,8 +1232,9 @@ function showSemesterPicker() {
     var box = document.getElementById('semList');
     if (!box) return;
     var h = '';
+    if (S.lastType === 'score') list = [{v:'', label:'全部学期'}, ...list];
     list.forEach(function (it) {
-      var on = it.v === sel;
+      var on = S.lastType === 'score' && S.scoreAll ? it.v === '' : it.v === sel;
       h += '<button class="demo-sem' + (on ? ' selected' : '') + '" data-sem="' + it.v + '" onclick="pickSemester(\'' + it.v + '\')">'
         + '<span>' + it.label + '</span>'
         + '<span class="sub">' + it.v + '</span></button>';
@@ -1220,37 +1256,26 @@ function applyQuerySemester(v) {
     sel.value = v;
   }
   SEMESTER_START = new Date(semesterStartDate() + 'T00:00:00');
+  syncScoreSemesterOption();
   updateSemesterText();
 }
 function pickSemester(v) {
-  if (!/^\d{4}-\d{4}-\d{1,2}$/.test(v)) return;
+  const type = S.lastType || S.queryType;
+  if (v === '' ? type !== 'score' : !/^\d{4}-\d{4}-[12]$/.test(v)) return;
   closeSemesterPicker();
-  applyQuerySemester(v);
-  /* 切到别的学期先补齐该学期的校历（第1周周一 / 总周数），周次才有意义 */
-  ensureSemesterCal(v, function () {
-    updateSemesterText();
-    /* 校历全局要跟着换，否则 weekMonday()/周次文案仍按原学期算 */
-    try { SEMESTER_START = new Date(semesterStartDate() + 'T00:00:00'); } catch (e) {}
-    if (S.loggedIn) {
-      var firstWeek = (v === currentSemester()) ? currentWeek() : 1;
-      document.getElementById('queryWeek').value = String(firstWeek);
-      scheduleTip('已切换到 ' + semesterLabel(v));
-      runQuery(true);
-    } else {
-      /* 未登录也要跟着换学期：以前这里只弹一句提示，结果屏幕上还挂着上一个学期的表，
-         看起来像「切了学期没反应」。现在照常重跑一次 —— 有该学期缓存就画缓存，
-         没有就画空壳。日志提示保留，让用户知道当前是离线状态。 */
-      scheduleTip('已切换到 ' + semesterLabel(v) + '，登录后可查询');
-      try {
-        var _rc = document.getElementById('resultContent');
-        if (_rc && _rc.children.length) setTimeout(function () { runQuery(false); }, 0);
-      } catch (e) {}
-    }
-  });
+  selectType(type);
+  if (type === 'score') setScoreAll(v === '');
+  if (v) applyQuerySemester(v);
+  document.getElementById('queryWeek').value = String(v === currentSemester() ? currentWeek() : 1);
+  document.getElementById('queryWeekday').value = '';
+  if (NEEDS_NAME.includes(type) && S.lastParams && S.lastParams.name) {
+    document.getElementById('queryName').value = S.lastParams.name;
+  }
+  return runQuery(false, undefined, true);
 }
 function updateSemesterText() {
   var el = document.getElementById('tbSemText');
-  if (el) el.textContent = semesterLongLabel(selectedSemester());
+  if (el) el.textContent = S.queryType === 'score' && S.scoreAll ? '全部学期' : semesterLongLabel(selectedSemester());
 }
 
 // 结果区"查询"按钮：读 resWeek/resWeekday，写回主表单，读缓存重渲染
@@ -1320,8 +1345,7 @@ function syncOpenModeUI() {
   if (a) a.classList.toggle('on', m === 'inapp');
   if (b) b.classList.toggle('on', m === 'browser');
 }
-async function openOfficialPage() {
-  var url = officialUrl();
+async function openOfficialPage(url = officialUrl()) {
   var mode = openMode();
   if (mode === 'browser') {
     try { if (window.Android && Android.openBrowser) { Android.openBrowser(url); return; } } catch (e) {}
@@ -1330,20 +1354,6 @@ async function openOfficialPage() {
   }
   var logged = !!(typeof S !== 'undefined' && S.loggedIn);
   try { if (!logged) logged = localStorage.getItem('jwxt_login') === '1'; } catch (e) {}
-  // 本地记录的登录态可能已经过期，先用真会话探一下目标页
-  if (logged) {
-    try {
-      if (window.Android && Android.httpRequest) {
-        var probe = '';
-        try { probe = await netFetch('GET', url, ''); } catch (e) {}
-        if (typeof probe === 'string' && probe.length > 0 && looksLikeLoginPage(probe)) {
-          logged = false;
-          S.loggedIn = false;
-          try { localStorage.removeItem('jwxt_login'); } catch (e) {}
-        }
-      }
-    } catch (e) {}
-  }
   if (!logged) {
     window.__pendingOfficialUrl = url;
     scheduleTip('登录已过期，重新登录后会直接打开官网');
@@ -1389,10 +1399,16 @@ function courseSpan(c) {
 function showCourseByIndex(idx, scope) {
   /* 网格视图的序号来自“按周过滤后”的数组，列表视图来自全量数组；
      共用 lastCourses 会串位（点国外矫正制度弹出习概就是这里）。 */
-  var list = (scope === 'grid') ? (S.gridCourses || []) : (S.lastCourses || []);
-  var c = list[idx];
-  if (!c) return;
-  S.detailIdx = idx;
+  const list = ({grid:S.gridCourses, today:S.todayCourses, coursePage:S.coursePageLessons})[scope] || S.lastCourses || [];
+  const course = list[idx];
+  if (!course) return;
+  const context = scope === 'today' ? {semester:selectedSemester(), week:currentWeek(), type:'self'} :
+    scope === 'coursePage' ? {...S.coursePage, week:course.occurrenceWeek} :
+    {semester:S.lastData && S.lastData.semester || S.lastParams?.semester || selectedSemester(), week:scheduleWeek(), type:S.lastType};
+  showCourseDetail(course, context);
+}
+function showCourseDetail(c, context) {
+  S.detailContext = context;
   /* 复制按钮直接读这个对象：网格下标来自按周过滤数组、列表下标来自全量数组，
      共用一个下标去查另一份数组必然串位（复制全部复制到别的课就是这里）。 */
   S.detailCourse = c;
@@ -1401,7 +1417,7 @@ function showCourseByIndex(idx, scope) {
   if (c.periodLabel) h += '<div class="mono" style="color:var(--pink-deep); margin-top:6px; font-size:12px; white-space:pre-line;">'+esc(c.periodLabel)+'</div>';
   h += '</div>';
   h += '<div style="display:flex; gap:8px; margin-bottom:14px;">';
-  h += '<button class="small" style="flex:1;" onclick="copyCourseInfo(false)">复制教室</button>';
+  h += '<button class="small" style="flex:1;" onclick="openCoursePage(S.detailCourse, S.detailContext)">查看课程</button>';
   h += '<button class="small outline" style="flex:1;" onclick="copyCourseInfo(true)">复制全部</button>';
   h += '</div>';
   h += '<div class="dt-grid">';
@@ -1410,7 +1426,8 @@ function showCourseByIndex(idx, scope) {
   var wdTxt = c.weekdayName || c.weekday_name ||
               (c.weekday ? '星期' + ['一','二','三','四','五','六','日'][Number(c.weekday) - 1] : '');
   var fields = [
-    ['teacher', '教师', teacherWithTitle(c)],
+    ['teacher', '教师', teacherWithTitle(c, context.week)],
+    ['assessment', '考核方式', studyFields(c, context.semester).examType],
     ['classroom', '教室', c.classroom],
     ['class', '班级', c.classes],
     ['week', '周次', c.week],
@@ -1429,19 +1446,20 @@ function showCourseByIndex(idx, scope) {
   h += '<div class="dt-hint">长按任意一项复制 · 点课程名 / 教师 / 教室 / 班级直接查它的课表</div>';
   // 分段授课：不同周由不同教师授课时，逐段列出教师与教室
   if (c.teacherPlan && c.teacherPlan.length) {
-    c.teacherPlan = c.teacherPlan.slice().sort(function (a, b) {
+    const plan = c.teacherPlan.slice().sort(function (a, b) {
       var pa = parseInt(String(a.weeks || '').split(/[,\-，]/)[0], 10) || 99;
       var pb = parseInt(String(b.weeks || '').split(/[,\-，]/)[0], 10) || 99;
       return pa - pb;
     });
     h += '<div class="dt-segs"><div class="dt-segs-h">分段授课</div>';
-    c.teacherPlan.forEach(function (pl) {
+    plan.forEach(function (pl) {
       h += '<div class="dt-seg"><div class="dt-seg-t">' + esc(pl.teacher || '') + '</div>';
       h += '<div class="dt-seg-s">' + esc('第' + (pl.weeks || '') + '周' + (pl.room ? ' · ' + pl.room : '')) + '</div>';
       h += '</div>';
     });
     h += '</div>';
   }
+  h += studyToolsHtml(c, context, 'lesson');
   openDetailSheet('课程详情', h);
   try { bindDetailFields(); } catch (e) {}
 }

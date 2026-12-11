@@ -193,15 +193,20 @@ function netListFetch(method, p, body, type) {
 }
 
 /* 统一的名录解析入口：后台扫过就只补语义，否则整份解析 */
+const listRequests = new Map();
 function netList(method, p, body, type) {
-  return netListFetch(method, p, body, type).then(function (r) {
+  const key = JSON.stringify([activeAccountScope(),method,p,body,type]);
+  if (listRequests.has(key)) return listRequests.get(key);
+  const request = netListFetch(method, p, body, type).then(function (r) {
     if (r.scan) {
       var out = parseListFromScan(r.scan, type);
       if (out) return out;
       return netFetch(method, p, body).then(function (html) { return parseList(html, type); });
     }
     return parseList(r.html, type);
-  });
+  }).finally(() => listRequests.delete(key));
+  listRequests.set(key, request);
+  return request;
 }
 
 /* 教务系统会话失效时不会给 401/302，而是 HTTP 200 直接回登录页（实测约 19KB，
@@ -347,10 +352,11 @@ async function doLogin(accIn, pwdIn) {
       setTimeout(function () {
         try {
           if (retry.params && retry.params.semester) applyQuerySemester(retry.params.semester);
+          if (retry.type === 'score') setScoreAll(!retry.params.semester);
           selectType(retry.type);
           if (retry.params && retry.params.week) document.getElementById('queryWeek').value = String(retry.params.week);
           if (retry.params && retry.params.name) document.getElementById('queryName').value = retry.params.name;
-          runQuery(true);
+          runQuery(!!retry.force);
         } catch (e) {}
       }, 120);
     }
@@ -595,50 +601,25 @@ function semesterLongLabel(sem) {
   return m[1] + '-' + m[2] + '学年 第' + m[3] + '学期';
 }
 function fetchSemesterList(cb) {
-  /* v3：学期列表以「我的课表」页（xskb_list.do）的下拉为准——那里只有本人上过的学期，
-     和官网查询弹窗完全一致。v2 用的教学周历页含全校所有学期（11 个），口径不对，弃用。 */
-  /* v4：只信任「我的课表」页(xskb)抓到的列表。之前 v3 可能把周历页的全校 11 项
-     缓存进去并锁定 30 天，导致明明改了源仍显示 11。带 src 标记，非 xskb 一律重抓。 */
-  var cached = null;
-  try { cached = JSON.parse(localStorage.getItem('jwxt_semesters_v4') || 'null'); } catch (e) {}
-  var fresh = cached && cached.src === 'xskb' && Array.isArray(cached.list) && cached.list.length && (Date.now() - (cached.t || 0) < 30 * 86400000);
-  if (fresh) { cb(cached.list); return; }
-  var fallback = function () {
-    var out = [], y0 = parseInt(currentSemester().slice(0, 4), 10);
-    /* 纯离线兜底也不能造出官网没有的“未来学期”：从当前学年往回推 3 年 */
-    for (var y = y0; y >= y0 - 3; y--) {
-      out.push({ v: y + '-' + (y + 1) + '-1', label: semesterLabel(y + '-' + (y + 1) + '-1') });
-      out.push({ v: y + '-' + (y + 1) + '-2', label: semesterLabel(y + '-' + (y + 1) + '-2') });
+  const terms = new Set([currentSemester(), selectedSemester()]);
+  const scope = activeAccountScope();
+  try {
+    const saved = JSON.parse(localStorage.getItem('jwxt_semesters_v4') || 'null');
+    if (saved && Array.isArray(saved.list)) saved.list.forEach(term => terms.add(term.v));
+    for (let i = 0; i < localStorage.length; i++) {
+      const entry = cacheEntry(localStorage.key(i), scope);
+      if (entry && entry.semester) terms.add(entry.semester);
     }
-    cb(out);
-  };
-  if (!window.Android || !Android.httpRequest) { fallback(); return; }
-  var curYear = parseInt(currentSemester().slice(0, 4), 10);
-  var clean = function (list) {
-    return list.filter(function (x) { return parseInt(x.v.slice(0, 4), 10) <= curYear; });
-  };
-  /* 首选「我的课表」页：下拉里就是官网弹窗那 5 个本人学期；只有它写缓存 */
-  netGet('/jsxsd/xskb/xskb_list.do').then(function (html) {
-    var mine = clean(parseSemesterOptions(html));
-    if (mine.length) {
-      try { localStorage.setItem('jwxt_semesters_v4', JSON.stringify({ t: Date.now(), src: 'xskb', list: mine })); } catch (e) {}
-      cb(mine);
-      return true;
+  } catch (e) {}
+  // 旧设备从未保存过学校学期列表时，仍可选择以往学期发起查询。
+  if (terms.size <= 2) {
+    const [year, , term] = currentSemester().split('-').map(Number);
+    for (let y = year; y >= year - 3; y--) {
+      for (let n = 1; n <= (y === year ? term : 2); n++) terms.add(y + '-' + (y+1) + '-' + n);
     }
-    return false;
-  }).catch(function () {
-    return false;
-  }).then(function (done) {
-    if (done) return null;
-    /* 兜底才用教学周历页（全校学期）；不写缓存，下次开面板仍会重试 xskb */
-    return netGet('/jsxsd/jxzl/jxzl_query').then(function (html2) {
-      var all = clean(parseSemesterOptions(html2));
-      if (all.length) { cb(all); return true; }
-      return false;
-    }).catch(function () { return false; });
-  }).then(function (done2) {
-    if (done2 !== true) fallback();
-  });
+  }
+  cb([...terms].filter(v => /^\d{4}-\d{4}-[12]$/.test(v)).sort().reverse()
+    .map(v => ({v, label:semesterLabel(v)})));
 }
 function parseSemesterOptions(html) {
   var out = [];

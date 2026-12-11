@@ -143,16 +143,21 @@ function hideDetailPicker() {
   var box = document.getElementById('dtPick'); if (box) box.classList.remove('show');
 }
 /* 跳到对应的查询结果页：教师课表 / 教室课表 / 班级课表 */
-function jumpToQuery(type, name) {
+function openQueryResult(type, params, offlineKey) {
+  if (document.body.classList.contains('show-settings')) showTab('main');
+  if (params.semester) applyQuerySemester(params.semester);
+  selectType(type);
+  if (params.name !== undefined) document.getElementById('queryName').value = params.name;
+  if (params.week !== undefined) document.getElementById('queryWeek').value = params.week;
+  if (params.weekday !== undefined) document.getElementById('queryWeekday').value = params.weekday;
+  return runQuery(false, offlineKey);
+}
+function jumpToQuery(type, name, params = {}) {
   if (!type || !name) return;
   hideDetailPicker();
-  try { closeDetail(); } catch (e) {}
-  try { if (document.body.classList.contains('show-settings')) showTab('main'); } catch (e) {}
-  try { selectType(type); } catch (e) { S.queryType = type; }
-  var nm = document.getElementById('queryName'); if (nm) nm.value = name;
-  try { localStorage.setItem('jwxt_lastname_' + type, name); } catch (e) {}
+  closeDetail();
   try { if (typeof scheduleTip === 'function') scheduleTip('正在查「' + name + '」的课表'); } catch (e) {}
-  setTimeout(function () { try { runQuery(false); } catch (e) {} }, 0);
+  openQueryResult(type, {...params, name:name});
 }
 function detailFieldTap(k) {
   var vals = detailValues(k);
@@ -197,6 +202,11 @@ function bindDetailFields() {
     body.addEventListener('mouseup', clear);
     body.addEventListener('contextmenu', function (e) { if (e.target.closest && e.target.closest('.dt-field,.dt-name')) e.preventDefault(); });
     body.addEventListener('click', function (e) {
+      var room = e.target.closest('[data-empty-room]');
+      if (room) {
+        jumpToQuery('classroom', room.dataset.emptyRoom, {semester:S.emptySemester, week:emptyWeekOf(emptyData()), weekday:''});
+        return;
+      }
       var f = e.target && e.target.closest ? e.target.closest('.dt-field,.dt-name') : null;
       if (!f) return;
       if (fired) { fired = false; e.preventDefault(); e.stopPropagation(); return; }
@@ -270,27 +280,43 @@ async function openPicker() {
   if (b) openBrowse(b);
 }
 
-async function openBrowse(type, forceRefresh) {
+var browseSearchDrafts = new Map();
+var browseRequest = 0;
+
+async function openBrowse(type, forceRefresh, offlineKey) {
+  var titles = {teacher:'全校教师', class:'全校班级', classroom:'全校教室', course:'全校课程'};
+  if (!Object.hasOwn(titles, type)) return;
+  var request = ++browseRequest;
+  var semester = selectedSemester();
+  if (S.browseType !== type) {
+    var search = document.getElementById('browseSearch');
+    search.value = browseSearchDrafts.get(type) || '';
+    search.placeholder = '搜索' + QUERY_NAME_LABELS[type];
+    search.setAttribute('aria-label', search.placeholder);
+  }
   S.browseType = type;
+  S.browseData = S.browseFiltered = null;
+  if (_browsePaint) {
+    _browsePaint.cancel();
+    _browsePaint = null;
+  }
   sheetOpen(document.getElementById('browseSection'), document.getElementById('browseOverlay'), 'flex');
-  document.getElementById('browseTitle').textContent = {teacher:'全校教师', class:'全校班级', classroom:'全校教室', course:'全校课程'}[type];
+  document.getElementById('browseTitle').textContent = titles[type];
   try { ensureSheetResize(); } catch (e) {}
 
   // 先读缓存（仅当缓存里确有内容才直接用，空/失败缓存不拦截刷新）
-  const browseCacheKey = 'browse_'+type+'_'+selectedSemester();
-  const cached = getCache(browseCacheKey);
-  const cacheList = cached && (cached.data.teachers || cached.data.classes || cached.data.classrooms || cached.data.courses);
+  const browseCacheKey = 'browse_'+type+'_'+semester;
+  const cached = (offlineKey && getCache(offlineKey)) || getCache(browseCacheKey);
+  const cacheList = cached && (Array.isArray(cached.data) ? cached.data :
+    cached.data.teachers || cached.data.classes || cached.data.classrooms || cached.data.courses);
   if (cacheList && cacheList.length && !forceRefresh) {
     S.browseData = cached.data;
-    S.browseFiltered = cached.data;
-    renderBrowse();
+    filterBrowse();
     return;
   }
 
   if (!S.loggedIn) {
-    var bs = document.getElementById('browseSection');
-    clearTimeout(bs._shTimer); bs.classList.remove('sh-in', 'sh-out'); bs.classList.add('hidden'); bs.style.display = 'none';
-    var bo = document.getElementById('browseOverlay'); bo.classList.remove('ov-in', 'ov-out'); bo.style.display = 'none';
+    closeBrowse();
     showLogin();
     scheduleTip('登录后即可查看全校列表');
     return;
@@ -301,35 +327,37 @@ async function openBrowse(type, forceRefresh) {
   try {
     let data;
     if (type === 'teacher') {
-      const body = 'xnxqh='+selectedSemester()+'&kbjcmsid='+KBJCMSID+'&skyx=&jszc=&skjsid=&skjs=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
+      const body = 'xnxqh='+semester+'&kbjcmsid='+KBJCMSID+'&skyx=&jszc=&skjsid=&skjs=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
       data = await netList('POST', '/jsxsd/kbcx/kbxx_teacher_ifr', body, 'teacher');
     } else if (type === 'class') {
-      const body = 'xnxqh='+selectedSemester()+'&kbjcmsid='+KBJCMSID+'&skyx=&sknj=&skzy=&skbjid=&skbj=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
+      const body = 'xnxqh='+semester+'&kbjcmsid='+KBJCMSID+'&skyx=&sknj=&skzy=&skbjid=&skbj=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
       data = await netList('POST', '/jsxsd/kbcx/kbxx_xzb_ifr', body, 'class');
     } else if (type === 'course') {
-      const body = 'xnxqh='+selectedSemester()+'&kbjcmsid='+KBJCMSID+'&skyx=&zzdKcSX=&kcid=&kcmc=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
+      const body = 'xnxqh='+semester+'&kbjcmsid='+KBJCMSID+'&skyx=&zzdKcSX=&kcid=&kcmc=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
       data = await netList('POST', '/jsxsd/kbcx/kbxx_kc_ifr', body, 'course');
     } else {
-      const body = 'xnxqh='+selectedSemester()+'&kbjcmsid='+KBJCMSID+'&skyx=&xqid=1&jzwid=&jxlvalue=&skjsid=&skjs=&jsid=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
+      const body = 'xnxqh='+semester+'&kbjcmsid='+KBJCMSID+'&skyx=&xqid=1&jzwid=&jxlvalue=&skjsid=&skjs=&jsid=&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
       data = await netList('POST', '/jsxsd/kbcx/kbxx_classroom_ifr', body, 'classroom');
     }
     // 只在实际解析到内容时才写入缓存，避免把空/失败结果污染缓存
     const list = data && (data.teachers || data.classes || data.classrooms || data.courses);
     if (list && list.length) {
       setCache(browseCacheKey, data);
+      if (request !== browseRequest) return;
       S.browseData = data;
-      S.browseFiltered = data;
-      renderBrowse();
+      filterBrowse();
+      refreshCacheList();
     } else {
+      if (request !== browseRequest) return;
       // 查询失败或未解析到内容
       const msg = (data && data.error) ? esc(data.error) : '未解析到数据';
       document.getElementById('browseContent').innerHTML = '<div class="error-box">查询返回空或教务会话可能失效<br>' + msg + '<br><br>请先点顶栏「退出」再重新「登录」后，点本弹窗「刷新」重试</div>';
     }
   } catch(e) {
+    if (request !== browseRequest) return;
     if (cached && !forceRefresh) {
       S.browseData = cached.data;
-      S.browseFiltered = cached.data;
-      renderBrowse();
+      filterBrowse();
     } else {
       document.getElementById('browseContent').innerHTML = '<div class="error-box">'+esc(e.message)+'</div>';
     }
@@ -404,10 +432,8 @@ function splitRoomName(r) {
   if (!m) return { main: t, sub: '' };
   return { main: m[1], sub: (m[2] || '').trim() };
 }
-function blChip(text, onclick) {
-  /* 补一个 event：pickValue 要靠它拿到被点的元素做点击反馈 */
-  var fn = String(onclick).replace(/pickValue\((.*)\)$/, "pickValue($1, event)");
-  return '<div class="bl-chip" onclick="' + fn + '">' + esc(text) + '</div>';
+function blChip(text) {
+  return '<div class="bl-chip" data-browse-value="' + esc(text) + '">' + esc(text) + '</div>';
 }
 
 /* 列表数量：数字滚动交给动效层（07-motion.js），没有动效层时就是普通赋值 */
@@ -454,7 +480,7 @@ function renderBrowse() {
     ALPHABET.forEach(function (l) {
       if (!groups[l]) return;
       const item = function (t) {
-        return '<div class="bl-tcell" onclick="pickValue(\'' + esc(t) + '\', event)">' + esc(t) + '</div>';
+        return '<div class="bl-tcell" data-browse-value="' + esc(t) + '">' + esc(t) + '</div>';
       };
       let h = '<div class="bl-grp">' + blHead(l, groups[l].length + ' 人', true, 'group_' + l) +
         '<div class="bl-gb open"><div class="bl-tgrid" id="grid_' + l + '">';
@@ -495,7 +521,7 @@ function renderBrowse() {
       h += '<div class="bl-gb open">';
       blocks.forEach(function (blk) {
         h += '<div class="bl-block"><div class="bl-chips">' +
-          blk.map(function (c) { return blChip(c.name, "pickValue('" + esc(c.name) + "')"); }).join('') +
+          blk.map(function (c) { return blChip(c.name); }).join('') +
           '</div></div>';
       });
       h += '</div></div>';
@@ -508,7 +534,7 @@ function renderBrowse() {
     setBrowseCount(courses.length, ' 门');
     let parts = [];
     courses.forEach(function (n) {
-      parts.push(blChip(n, "pickValue('" + esc(n) + "')"));
+      parts.push(blChip(n));
     });
     paintBrowse(el, parts, 16, 16, '<div class="bl-chips" style="padding:6px 0 0;"></div>');
 
@@ -531,7 +557,7 @@ function renderBrowse() {
       h += '<div class="bl-gb open"><div class="bl-rgrid">';
       buildings[b].forEach(function (r) {
         const sp = splitRoomName(r);
-        h += '<div class="bl-rcell" onclick="pickValue(\'' + esc(r) + '\', event)">' +
+        h += '<div class="bl-rcell" data-browse-value="' + esc(r) + '">' +
           '<span class="bl-rm">' + esc(sp.main) + '</span>' +
           (sp.sub ? '<span class="bl-rs">' + esc(sp.sub) + '</span>' : '') + '</div>';
       });
@@ -546,17 +572,20 @@ function renderBrowse() {
 }
 
 function filterBrowse() {
-  const kw = document.getElementById('browseSearch').value.trim().toLowerCase();
-  var data = S.browseData || {};
+  var text = document.getElementById('browseSearch').value;
+  browseSearchDrafts.set(S.browseType, text);
+  var data = S.browseData;
+  if (!data) return;
+  const kw = text.trim().toLowerCase();
   if (!kw) { S.browseFiltered = data; renderBrowse(); return; }
   if (S.browseType === 'teacher') {
     var teachers = data.teachers || (Array.isArray(data) ? data : []);
     S.browseFiltered = {teachers: teachers.filter(function(t) { return t.toLowerCase().includes(kw); })};
   } else if (S.browseType === 'class') {
-    var classes = data.classes || [];
-    S.browseFiltered = {classes: classes.filter(function(c) { return c.name.toLowerCase().includes(kw); })};
+    var classes = data.classes || (Array.isArray(data) ? data : []);
+    S.browseFiltered = {classes: classes.filter(function(c) { return String(c.name || c).toLowerCase().includes(kw); })};
   } else if (S.browseType === 'course') {
-    var courses = data.courses || [];
+    var courses = data.courses || (Array.isArray(data) ? data : []);
     S.browseFiltered = {courses: courses.filter(function(n) { return String(n).toLowerCase().includes(kw); })};
   } else {
     var classrooms = data.classrooms || (Array.isArray(data) ? data : []);
@@ -565,16 +594,87 @@ function filterBrowse() {
   renderBrowse();
 }
 
-function pickValue(v, ev) {
-  document.getElementById('queryName').value = v;
-  var src = (ev && ev.currentTarget) ||
-            (window.event && window.event.target && window.event.target.closest &&
-             window.event.target.closest('.bl-chip,.bl-tcell,.bl-rcell'));
-  if (!src) { goBack(); return; }
-  /* 先让用户看到「点到了」：高亮一圈 + 轻震，再收起，否则面板一关什么都看不见 */
-  src.classList.add('bl-picked');
+function isSearchEditor(element) {
+  return element && ['queryName','queryWeek','browseSearch'].includes(element.id);
+}
+function revealQueryInput(input) {
+  var card = input.closest('#querySection > .card');
+  if (!card || !card.clientHeight) return;
+  var bounds = card.getBoundingClientRect();
+  var field = input.getBoundingClientRect();
+  var viewport = window.visualViewport;
+  var top = Math.max(bounds.top, viewport ? viewport.offsetTop : 0) + 8;
+  var bottom = Math.min(bounds.bottom, viewport ? viewport.offsetTop + viewport.height : window.innerHeight) - 8;
+  if (field.top < top) card.scrollTop += field.top - top;
+  else if (field.bottom > bottom) card.scrollTop += field.bottom - bottom;
+}
+function initSearchInputs() {
+  var browse = document.getElementById('browseSection');
+  var pageScroll = null;
+  var frame = 0;
+  function update() {
+    if (frame) return;
+    frame = requestAnimationFrame(function () {
+      frame = 0;
+      var input = document.activeElement;
+      if (!isSearchEditor(input)) {
+        pageScroll = null;
+        browse.style.removeProperty('--browse-ime-inset');
+        return;
+      }
+      var root = document.scrollingElement;
+      if (root && pageScroll !== null && root.scrollTop !== pageScroll) root.scrollTop = pageScroll;
+      var viewport = window.visualViewport;
+      if (input.id === 'browseSearch') {
+        var inset = viewport ? Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height) : 0;
+        browse.style.setProperty('--browse-ime-inset', inset + 'px');
+      } else {
+        browse.style.removeProperty('--browse-ime-inset');
+        revealQueryInput(input);
+      }
+    });
+  }
+  document.addEventListener('focusin', function (event) {
+    if (!isSearchEditor(event.target)) return;
+    if (document.scrollingElement && pageScroll === null) pageScroll = document.scrollingElement.scrollTop;
+    update();
+  });
+  document.addEventListener('focusout', update);
+  window.addEventListener('resize', update);
+  window.addEventListener('scroll', function () { if (pageScroll !== null) update(); }, {passive:true});
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', update);
+    window.visualViewport.addEventListener('scroll', update);
+  }
+  document.getElementById('queryForm').addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (isSearchEditor(document.activeElement)) document.activeElement.blur();
+    runQuery(false);
+  });
+  document.getElementById('browseSearchForm').addEventListener('submit', function (event) {
+    event.preventDefault();
+    filterBrowse();
+    document.getElementById('browseSearch').blur();
+  });
+  document.getElementById('browseContent').addEventListener('click', function (event) {
+    var row = event.target.closest('[data-browse-value]');
+    if (row) pickValue(row.dataset.browseValue, row);
+  });
+  ['cacheList','settingsCacheSummary'].forEach(function (id) {
+    document.getElementById(id).addEventListener('click', function (event) {
+      var row = event.target.closest('[data-cache-key]');
+      if (row) openCacheEntry(row.dataset.cacheKey);
+    });
+  });
+}
+
+function pickValue(value, source) {
+  selectType(S.browseType);
+  document.getElementById('queryName').value = value;
+  source.classList.add('bl-picked');
   try { if (window.Android && Android.vibrate) Android.vibrate(18); } catch (e) {}
-  setTimeout(goBack, 210);
+  var request = browseRequest;
+  setTimeout(function () { if (request === browseRequest) closeBrowse(); }, 210);
 }
 
 /* ============ 列表面板：顶部小白条拖动调高度 ============
@@ -1001,6 +1101,7 @@ if (window.__bootFailed && window.__bootFailed.indexOf('init') >= 0) {
   setTimeout(function () { bootStep('init-retry', init); }, 220);
 }
 bootStep('typeChange', onTypeChange);
+bootStep('searchInputs', initSearchInputs);
 bootStep('accountUI', refreshAccountUI);
 bootStep('experience', initExperience);
 /* 磁贴搬出 #main：设置页会把 #main 设为 inert，磁贴留在里面就点不动了。

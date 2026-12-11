@@ -93,7 +93,8 @@ test('whole-semester cache wins over a stale per-week entry',()=>{
 function emptyRoomContext(t) {
   const {JSDOM} = require('jsdom');
   const {window:w} = new JSDOM(
-    '<body class="empty-result"><input id="queryWeek" value="5"><div id="resultContent"></div>',
+    '<body class="empty-result"><input id="queryWeek" value="5"><div id="resultContent"></div>' +
+    '<div id="weekPicker"></div><div id="weekPickerMask"></div>',
     {runScripts:'outside-only'}
   );
   t.after(()=>w.close());
@@ -108,9 +109,12 @@ function emptyRoomContext(t) {
       return {building:id,label:id+'教',rooms,grid:Array.from({length:6},()=>Array.from({length:5},()=>rooms))};
     })
   });
-  w.S = {lastData:roomsFor(5), emptyBuilding:'1', loggedIn:true};
+  w.S = {lastType:'empty', lastData:roomsFor(5), emptyBuilding:'1', loggedIn:true};
   Object.assign(w,{
-    currentWeek:()=>5, semesterWeekCount:()=>20, selectedSemester:()=>semester, esc:String,
+    currentWeek:()=>5, semesterWeekCount:()=>20, selectedSemester:()=>semester, currentSemester:()=>semester, esc:String,
+    semesterStartDate:()=>'2026-08-31',
+    Date:class extends Date { constructor(...args) { super(...(args.length ? args : ['2026-09-30T12:00:00'])); } },
+    sheetOpen:()=>{}, closeWeekPicker:()=>{},
     SCHEDULE_TIMES:Array.from({length:12},()=>['08:00','08:45']),
     cacheKey:(type,params)=>type+'_'+params.semester+'_w'+params.week,
     getCache:key=>cache.get(key),
@@ -120,6 +124,7 @@ function emptyRoomContext(t) {
     clearTimeout:id=>timers.delete(id)
   });
   w.eval(fs.readFileSync(path.join(__dirname,'../jwxt-webapp/js/05-render.js'),'utf8'));
+  w.refreshCacheList = ()=>{};
   w.renderEmptyPane(result,w.S.lastData);
   w.initEmptySwipe();
   const stage = result.querySelector('#ebStage');
@@ -168,6 +173,20 @@ test('an uncached week keeps the displayed empty-room grid on failure and can be
   assert.equal(w.S.emptyWeek,6);
   assert.equal(w.getCache('empty_'+semester+'_w6').data.week,6);
   assert.equal(result.querySelector('.eb-bbtn.on').textContent,'1教');
+  assert.equal(result.querySelectorAll('#ebCur .eb-cell').length,30);
+});
+test('past weeks are disabled for empty-room selection and stop backward swipes',async t=>{
+  const {w,result,swipe,settle} = emptyRoomContext(t);
+  let requests = 0;
+  w.doQuery = async ()=>{requests++;};
+  w.showEmptyWeekPicker();
+  assert.deepEqual(Array.from(w.document.querySelectorAll('#weekPicker .demo-week:disabled'),button=>button.textContent),['1','2','3','4']);
+  assert.equal(w.pickWeek(4),false);
+  await w.changeEmptyWeek(4);
+  swipe(0,140);
+  settle();
+  assert.equal(requests,0);
+  assert.equal(w.S.emptyWeek,5);
   assert.equal(result.querySelectorAll('#ebCur .eb-cell').length,30);
 });
 test('front-end, packaged HTML and all bundled assets stay identical',()=>{

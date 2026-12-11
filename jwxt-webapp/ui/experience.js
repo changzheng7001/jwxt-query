@@ -103,55 +103,136 @@ function allocatePanelHeights(desired, available) {
 }
 function queueFloatLayout(){if(floatingLayoutFrame)return;floatingLayoutFrame=requestAnimationFrame(function(){floatingLayoutFrame=0;layoutOpenFloats();});}
 
-function cacheInventory(storage,scope) {
-  var labels={self:'我的课表',teacher:'教师课表',classroom:'教室课表',class:'班级课表',course:'课程课表',score:'成绩查询',gpa:'绩点计算',progress:'学习进度',exam:'考试安排',electives:'选课结果',empty:'空教室',teachers:'教师名录',classes:'班级名录',classrooms:'教室名录'};
-  var groups={},total=0,bytes=0,hidden=0;
-  for(var i=0;i<storage.length;i++){
-    var key=storage.key(i);if(!key||key.indexOf('jwxt_cache_')!==0)continue;
-    var name=key.slice(11),type=name.split('_')[0],account=name.match(/_u([^_]+)(?:_|$)/);
-    if(account&&account[1]!==String(scope||'guest')){hidden++;continue;}
-    var raw=storage.getItem(key)||'',obj,damaged=false;try{obj=JSON.parse(raw);}catch(e){damaged=true;}
-    /* 按查询类型各自独立分组：我的课表/教师/教室/班级/课程/成绩/绩点/进度/考试/选课/空教室/名录 */
-    var category=labels[type]||(type==='browse'?'全校名录':'其他数据');
-    if(!groups[category])groups[category]=[];
-    var semester=name.match(/\d{4}-\d{4}-[12]/),week=name.match(/_w(\d+)/),weekday=name.match(/_d(\d)/);
-    /* 整学期缓存（理论课表一次拉全学期）单独标注，否则会和按周缓存混成一堆“我的课表” */
-    var isAll=/_all$/.test(name);
-    var tags=[];if(semester&&!isAll)tags.push(semester[0]);
-    if(isAll)tags.push('整学期 · 全部周次');else if(week)tags.push('第'+week[1]+'周');
-    if(weekday)tags.push('星期'+['','一','二','三','四','五','六','日'][Number(weekday[1])]);
-    var publicName=!account&&name.slice(type.length+1).split(/_\d{4}-|_w\d/)[0];
-    if(publicName&&publicName!==name&&publicName.indexOf('browse')!==0)tags.unshift(publicName);
-    var size=(key.length+raw.length)*2;
-    var hasAll=false;
-    if(type==='self'&&semester){ for(var ai=0;ai<storage.length;ai++){var ak=storage.key(ai);if(ak&&ak.indexOf('jwxt_cache_self_')===0&&ak.indexOf(semester[0])>0&&/_all$/.test(ak)){var au=storage.getItem(ak)||'';if(au.indexOf('"courses"')>0)hasAll=true;}} }
-    var label=(labels[type]||'离线数据')+(isAll?'（整学期）':(type==='self'&&week&&hasAll?'（旧版按周副本）':''));
-    if(type==='self'&&week&&hasAll)tags.push('可清空，不影响切周');
-    groups[category].push({label:label,detail:tags.join(' · ')||'本地离线副本',bytes:size,time:obj&&Number(obj.t)||0,damaged:damaged,semester:semester?semester[0]:''});
-    bytes+=size;total++;
+var CACHE_LABELS = {
+  self:'我的课表', teacher:'教师课表', classroom:'教室课表', class:'班级课表', course:'课程课表',
+  score:'成绩查询', gpa:'绩点计算', progress:'学习进度', exam:'考试安排', electives:'选课结果',
+  empty:'空闲教室', browse_teacher:'教师名录', browse_class:'班级名录',
+  browse_classroom:'教室名录', browse_course:'课程名录'
+};
+function cacheEntry(key, scope) {
+  if (!key || !key.startsWith('jwxt_cache_')) return null;
+  var storageKey = key.slice(11);
+  var match = storageKey.match(/^(browse_(?:teacher|classroom|class|course)|[^_]+)(?:_(.*))?$/);
+  if (!match) return null;
+  var aliases = {teachers:'browse_teacher', classes:'browse_class', classrooms:'browse_classroom', courses:'browse_course'};
+  var kind = Object.hasOwn(aliases, match[1]) ? aliases[match[1]] : match[1];
+  var tail = match[2] || '';
+  if (['self','score','gpa','progress','exam','electives'].includes(kind)) {
+    var owner = tail.match(/^u([a-z0-9]+)(?:_|$)/);
+    if (!owner || owner[1] !== String(scope || 'guest')) return null;
+    tail = tail.slice(owner[0].length);
   }
-  return {groups:groups,total:total,bytes:bytes,hidden:hidden};
+  var fields = tail.match(/(?:^|_)(\d{4}-\d{4}-[12])(?:_w(\d+))?(?:_d([1-7]))?(_all)?$/);
+  if (!fields) fields = tail.match(/(?:^|_)w(\d+)(?:_d([1-7]))?$/);
+  var withSemester = fields && /^\d{4}-/.test(fields[1]);
+  var named = ['teacher','classroom','class','course'].includes(kind);
+  var name = named ? (fields ? tail.slice(0, fields.index) : tail) : '';
+  var browse = kind.startsWith('browse_') && Object.hasOwn(CACHE_LABELS, kind);
+  return {
+    key:storageKey, kind:kind, browse:browse, type:browse ? kind.slice(7) : kind,
+    name:name, semester:withSemester ? fields[1] : '',
+    week:fields ? Number(fields[withSemester ? 2 : 1]) || 0 : 0,
+    weekday:fields ? Number(fields[withSemester ? 3 : 2]) || 0 : 0,
+    all:!!(withSemester && fields[4]),
+    link: Object.hasOwn(CACHE_LABELS, kind) && (!named || !!name)
+  };
+}
+function cacheInventory(storage, scope) {
+  var groups = Object.create(null), merged = new Map();
+  var total = 0, bytes = 0, hidden = 0;
+  for (var i = 0; i < storage.length; i++) {
+    var key = storage.key(i);
+    if (!key || !key.startsWith('jwxt_cache_')) continue;
+    var entry = cacheEntry(key, scope);
+    if (!entry) { hidden++; continue; }
+    var raw = storage.getItem(key) || '';
+    var obj = null;
+    try { obj = JSON.parse(raw); } catch (e) {}
+    entry.damaged = !obj || obj.data == null || !!obj.data.error;
+    entry.time = obj && Number(obj.t) || 0;
+    var size = (key.length + raw.length) * 2;
+    var category = Object.hasOwn(CACHE_LABELS, entry.kind) ? CACHE_LABELS[entry.kind] : '其他数据';
+    var id = JSON.stringify([entry.kind,entry.name,entry.semester,entry.link ? '' : entry.key]);
+    var item = merged.get(id);
+    if (!item) {
+      item = {label:entry.name || category, semester:entry.semester, records:[], bytes:0, time:0, damaged:true};
+      merged.set(id, item);
+      (groups[category] ||= []).push(item);
+    }
+    item.records.push(entry);
+    item.bytes += size;
+    item.time = Math.max(item.time, entry.time);
+    item.damaged = item.damaged && entry.damaged;
+    total++;
+    bytes += size;
+  }
+  return {groups:groups,total:total,items:merged.size,bytes:bytes,hidden:hidden};
 }
 function cacheSize(bytes){return bytes<1024?'少于 1 KB':bytes<1048576?(bytes/1024).toFixed(1)+' KB':(bytes/1048576).toFixed(1)+' MB';}
-function renderCacheInventory(info,opts) {
-  opts=opts||{};
-  var html='<div class="cache-stats"><div><strong>'+info.total+'</strong><span>离线副本</span></div><div><strong>'+cacheSize(info.bytes)+'</strong><span>估算占用</span></div></div>';
-  if(!info.total)html+='<div class="cache-empty">还没有离线数据<br><small>查询成功后会自动保存，之后可离线查看。</small></div>';
-  var CAT_ORDER=['我的课表','教师课表','教室课表','班级课表','课程课表','成绩查询','绩点计算','学习进度','考试安排','选课结果','空教室','教师名录','班级名录','教室名录','全校名录','其他数据'];
-  Object.keys(info.groups).sort(function(a,b){var ia=CAT_ORDER.indexOf(a),ib=CAT_ORDER.indexOf(b);return (ia<0?99:ia)-(ib<0?99:ib);}).forEach(function(category,index){
-    var items=info.groups[category];html+='<details class="cache-category"'+((!opts.collapsed&&index===0)?' open':'')+'><summary><span>'+esc(category)+'</span><span>'+items.length+' 份</span></summary><div class="cache-entries">';
-    /* 类别内再按学期分堆：一个学期一堆，整学期缓存排在该学期第一条 */
-    var bySem={};items.forEach(function(item){var k=item.semester||'其他';if(!bySem[k])bySem[k]=[];bySem[k].push(item);});
-    Object.keys(bySem).sort().forEach(function(sem){
-      var rows=bySem[sem];
-      html+='<div class="cache-semester"><div class="cache-semester-head"><span>'+esc(sem==='其他'?'其他数据':sem)+'</span><span>'+rows.length+' 份</span></div>';
-      rows.sort(function(a,b){var allSort=(/整学期/.test(a.label)?0:1)-(/整学期/.test(b.label)?0:1);return allSort||b.time-a.time;}).forEach(function(item){var time=item.time?new Date(item.time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'时间未知';html+='<div class="cache-entry"><div><b>'+esc(item.label)+'</b><small>'+esc(item.detail)+'</small></div><div class="cache-entry-meta"><span>'+cacheSize(item.bytes)+'</span><time>'+esc(item.damaged?'数据损坏，可重新查询':time)+'</time></div></div>';});
-      html+='</div>';
-    });
-    html+='</div></details>';
+function cacheWeekLabel(entry) {
+  var day = entry.weekday ? ' · 周' + '一二三四五六日'[entry.weekday - 1] : '';
+  return entry.all ? '整学期' : entry.week ? '第' + entry.week + '周' + day : '本地离线数据';
+}
+function canOpenCacheEntry(entry) {
+  if (!entry.link) return false;
+  if (entry.type !== 'empty') return true;
+  var range = emptyWeekRange(entry.semester || currentSemester());
+  return entry.week >= range.first && entry.week <= range.last;
+}
+function renderCacheItem(item) {
+  var records = item.records.slice().sort(function (a,b) {
+    return Number(a.damaged) - Number(b.damaged) || Number(b.all) - Number(a.all) || b.time - a.time;
   });
-  if(info.total>4)html+='<div class="cache-scroll-hint">↕ 面板内可上下滑动查看全部</div>';
-  return html+'<p class="cache-local-note">保存在当前设备 · 个人数据按账户隔离</p>';
+  var target = records.find(canOpenCacheEntry);
+  var best = target || records[0];
+  var time = item.time ? new Date(item.time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}) : '时间未知';
+  var detail = cacheWeekLabel(best) + (records.length > 1 ? ' · 已合并 ' + records.length + ' 份' : '');
+  var inner = '<div><b>' + esc(item.label) + '</b><small>' + esc(detail) + '</small></div><div class="cache-entry-meta">' +
+    '<span>' + cacheSize(item.bytes) + '</span><time>' + esc(item.damaged ? '可重新查询' : time) + '</time></div>';
+  var html = target ? '<button type="button" class="cache-entry cache-link" data-cache-key="' + esc(target.key) + '">' + inner + '</button>' :
+    '<div class="cache-entry">' + inner + '</div>';
+  if (target && !target.all) {
+    var weeks = new Map();
+    records.forEach(function (entry) {
+      var label = cacheWeekLabel(entry);
+      if (entry.week && canOpenCacheEntry(entry) && !weeks.has(label)) weeks.set(label, entry);
+    });
+    if (weeks.size > 1) {
+      html += '<details class="cache-weeks"><summary>选择缓存周次</summary><div>';
+      Array.from(weeks.values()).sort(function (a,b) { return a.week - b.week || a.weekday - b.weekday; }).forEach(function (entry) {
+        html += '<button type="button" data-cache-key="' + esc(entry.key) + '">' + esc(cacheWeekLabel(entry)) + '</button>';
+      });
+      html += '</div></details>';
+    }
+  }
+  return html;
+}
+function renderCacheInventory(info, opts = {}) {
+  var html = '<div class="cache-stats"><div><strong>' + info.items + '</strong><span>查询项</span></div>' +
+    '<div><strong>' + cacheSize(info.bytes) + '</strong><span>估算占用</span></div></div>';
+  if (!info.total) html += '<div class="cache-empty">还没有离线数据<br><small>查询成功后会自动保存，之后可离线查看。</small></div>';
+  var order = Object.values(CACHE_LABELS);
+  Object.keys(info.groups).sort(function (a,b) {
+    return (order.includes(a) ? order.indexOf(a) : 99) - (order.includes(b) ? order.indexOf(b) : 99);
+  }).forEach(function (category,index) {
+    var items = info.groups[category];
+    var open = opts.open ? opts.open.includes(category) : !opts.collapsed && index === 0;
+    html += '<details class="cache-category" data-cache-category="' + esc(category) + '"' + (open ? ' open' : '') +
+      '><summary><span>' + esc(category) + '</span><span>' + items.length + ' 项</span></summary><div class="cache-entries">';
+    var bySemester = new Map();
+    items.forEach(function (item) {
+      var semester = item.semester || '其他数据';
+      if (!bySemester.has(semester)) bySemester.set(semester, []);
+      bySemester.get(semester).push(item);
+    });
+    Array.from(bySemester.keys()).sort().reverse().forEach(function (semester) {
+      var rows = bySemester.get(semester).sort(function (a,b) { return b.time - a.time; });
+      html += '<div class="cache-semester"><div class="cache-semester-head"><span>' + esc(semester) +
+        '</span><span>' + rows.length + ' 项</span></div>' + rows.map(renderCacheItem).join('') + '</div>';
+    });
+    html += '</div></details>';
+  });
+  return html + '<p class="cache-local-note">保存在当前设备 · 个人数据按账户隔离</p>';
 }
 
 function initExperience() {

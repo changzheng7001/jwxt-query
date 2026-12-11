@@ -111,6 +111,23 @@ test('cache grouping isolates accounts, survives damaged data and escapes cache 
  const {ctx}=context();const data=storage({'jwxt_cache_self_u123_2026-2027-1_w8':JSON.stringify({t:100,data:{courses:[]}}),'jwxt_cache_score_u456_2026-2027-1':'{}','jwxt_cache_teacher_<img src=x>_2026-2027-1_w8':'invalid','jwxt_cache_teachers':'{}'});
  const info=ctx.cacheInventory(data,'123');assert.equal(info.total,3);assert.equal(info.hidden,1);assert.equal(info.groups['我的课表'].length,1);assert.equal(info.groups['教师课表'][0].damaged,true);assert.ok(info.groups['教师名录']);const rendered=ctx.renderCacheInventory(info);assert.ok(!rendered.includes('<img'));assert.ok(!rendered.includes('456'));assert.ok(rendered.includes('&lt;img'));
 });
+test('cache inventory merges duplicate weeks by named query and semester',()=>{
+ const {ctx}=context();
+ const old=JSON.stringify({t:200,data:{courses:[]}});
+ const full=JSON.stringify({t:100,data:{courses:[]}});
+ const keys={
+  'jwxt_cache_teacher_王_老师_2026-2027-1_w4':old,
+  'jwxt_cache_teacher_王_老师_2026-2027-1_w4_d2':old,
+  'jwxt_cache_teacher_王_老师_2026-2027-1_all':full,
+  'jwxt_cache_teacher_王_老师_2025-2026-2_w3':old,
+  'jwxt_cache_teacher_李老师_2026-2027-1_w2':old
+ };
+ const info=ctx.cacheInventory(storage(keys),'guest');
+ assert.equal(info.total,5);
+ assert.equal(info.items,3);
+ assert.equal(info.groups['教师课表'].find(item=>item.label==='王_老师'&&item.semester==='2026-2027-1').records.length,3);
+ assert.match(ctx.renderCacheInventory(info),/data-cache-key="teacher_王_老师_2026-2027-1_all"/);
+});
 test('today list follows the selected week, excludes other weekdays and week-range mismatches',()=>{
  const {ctx}=context();ctx.currentWeek=()=>8;ctx.weekInRange=(range,w)=>range==='1-20周';ctx.listDay=()=>1;ctx.SEMESTER_START=new Date('2026-08-31T00:00:00');vm.runInContext(fn('courseSpan')+'\n'+fn('todayScheduleEntries')+'\n'+fn('formatGridCourseName'),ctx);
  const data={courses:[{name:'late',weekday:1,period:'0304',week:'1-20周'},{name:'Tuesday',weekday:2,period:'0102'},{name:'wrong week',weekday:1,period:'0102',week:'9-10周'},{name:'early',weekday:1,period:'0102'}]};

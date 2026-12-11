@@ -57,6 +57,9 @@ function renderTodayCourses() {
   sec.classList.remove('hidden');
 }
 
+var QUERY_NAME_LABELS = {teacher:'教师姓名', classroom:'教室名称', class:'班级名称', course:'课程名称', courselist:'课程名称'};
+var queryNameDrafts = new Map();
+
 function selectType(v) {
   S.queryType = v;
   var btns = document.querySelectorAll('.type-btn');
@@ -85,13 +88,29 @@ function checkCacheStatus() {
    以前 refreshCacheList 只写前两处、refreshSettingsCache 只写后两处，
    两条路径时机不同，磁贴展开的内容就会和设置页对不上。 */
 function refreshCacheList() {
-  var info=cacheInventory(localStorage,activeAccountScope());
-  var el=document.getElementById('cacheList');
-  if(el)el.innerHTML=renderCacheInventory(info,{collapsed:true});
-  var settings=document.getElementById('settingsCacheSummary');
-  if(settings)settings.innerHTML=renderCacheInventory(info);
-  var count=document.getElementById('cacheCount2');
-  if(count)count.textContent=info.total+' 份';
+  var info = cacheInventory(localStorage, activeAccountScope());
+  ['cacheList','settingsCacheSummary'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    var open = Array.from(el.querySelectorAll('.cache-category[open]'), function (section) {
+      return section.dataset.cacheCategory;
+    });
+    el.innerHTML = renderCacheInventory(info, {collapsed:id === 'cacheList', open:el.querySelector('.cache-category') ? open : null});
+  });
+  var count = document.getElementById('cacheCount2');
+  if (count) count.textContent = info.items + ' 项';
+}
+function openCacheEntry(key) {
+  var entry = cacheEntry(CK + key, activeAccountScope());
+  if (!entry || !canOpenCacheEntry(entry)) return;
+  if (entry.browse) {
+    if (entry.semester) applyQuerySemester(entry.semester);
+    openBrowse(entry.type, false, entry.key);
+    return;
+  }
+  var semester = entry.semester || (entry.type === 'empty' ? currentSemester() : selectedSemester());
+  var week = entry.week || (semester === selectedSemester() ? currentWeek() : 1);
+  openQueryResult(entry.type, {name:entry.name, semester:semester, week:week, weekday:entry.weekday || ''}, entry.key);
 }
 
 function clearAllCache() {
@@ -107,28 +126,33 @@ function clearAllCache() {
   alert('已清空全部缓存');
 }
 
-function weekRowHidden() {
-  var row = document.getElementById('weekRow');
-  return !row || row.classList.contains('hidden') || getComputedStyle(row).display === 'none';
-}
 function onTypeChange() {
   var t = S.queryType;
+  var input = document.getElementById('queryName');
+  var previous = input.dataset.queryType;
+  if (previous !== t) {
+    if (previous && NEEDS_NAME.includes(previous)) queryNameDrafts.set(previous, input.value);
+    var name = queryNameDrafts.get(t);
+    if (name === undefined && NEEDS_NAME.includes(t)) {
+      try { name = localStorage.getItem('jwxt_lastname_' + t); } catch (e) {}
+    }
+    input.value = name || '';
+    input.dataset.queryType = t;
+  }
+  input.placeholder = QUERY_NAME_LABELS[t] || '名称';
+  input.setAttribute('aria-label', input.placeholder);
   document.getElementById('nameRow').classList.toggle('hidden', !NEEDS_NAME.includes(t));
   document.getElementById('weekRow').classList.toggle('hidden', !NEEDS_WEEK.includes(t));
   document.getElementById('semesterRow').classList.toggle('hidden', !NEEDS_SEM.includes(t));
-  /* 表单行显隐会改变浮层高度：重新分配一次，并把表单滚进可视区 */
-  try {
-    if (typeof queueFloatLayout === 'function') queueFloatLayout();
-    setTimeout(function () {
-      var panel = document.getElementById('querySection');
-      if (!panel || !panel.classList.contains('open')) return;
-      var card = panel.querySelector('.card');
-      var row = document.getElementById('weekRow');
-      var nameRow = document.getElementById('nameRow');
-      var anchor = (!weekRowHidden() && row) ? row : nameRow;
-      if (card && anchor) card.scrollTop = Math.max(0, anchor.offsetTop - 46);
-    }, 220);
-  } catch (e) {}
+  queueFloatLayout();
+  var panel = document.getElementById('querySection');
+  if (!panel.classList.contains('open') || document.activeElement === input) return;
+  var field = NEEDS_NAME.includes(t) ? input : NEEDS_WEEK.includes(t) ? document.getElementById('queryWeek') : null;
+  if (field) requestAnimationFrame(function () {
+    if (S.queryType === t && panel.classList.contains('open') && !isSearchEditor(document.activeElement)) {
+      revealQueryInput(field);
+    }
+  });
 }
 
 // ============ 查询 ============
@@ -185,7 +209,7 @@ function renderNoLoginState(type) {
     '</div>';
 }
 
-async function runQuery(forceRefresh) {
+async function runQuery(forceRefresh, offlineKey) {
   document.getElementById('cacheNotice').textContent='离线缓存 · 刷新可获取最新数据';
   var type = S.queryType;
   /* 课表类（本人/教师/班级/教室/课程）的数据源都是整学期，缓存也只存一份 _all：
@@ -201,6 +225,18 @@ async function runQuery(forceRefresh) {
   }
   /* 课表类必须带学期：整学期缓存按学期分开存，缺了学期会读到别的学期的表 */
   if (NEEDS_SEM.indexOf(type) >= 0 || type === 'self' || type === 'empty' || FULL_SEM_TYPES.indexOf(type) >= 0) params.semester = selectedSemester();
+  if (type === 'empty') {
+    var range = emptyWeekRange(params.semester);
+    if (range.first > range.last) {
+      closeWeekPicker();
+      showView('result', true);
+      renderResult('empty', {semester:params.semester});
+      return;
+    }
+    var week = Math.max(range.first, Math.min(range.last, parseInt(params.week, 10) || range.first));
+    params.week = String(week);
+    document.getElementById('queryWeek').value = params.week;
+  }
 
   // 记住本次查询条件，供「前往官网」把同样的条件带过去
   /* 需要名称的查询：记住这个名字，下次点跳转磁贴可以直接查，不用再填一遍 */
@@ -210,7 +246,8 @@ async function runQuery(forceRefresh) {
 
   var ck = cacheKey(type, params);
   if (FULL_SEM_TYPES.indexOf(type) >= 0) ck = cacheKey(type, { name: params.name, semester: params.semester }) + '_all';
-  var cached = type === 'empty' ? emptyWeekCache(params.week, params.semester) : getCache(ck);
+  var cached = offlineKey && getCache(offlineKey);
+  if (!cached) cached = type === 'empty' ? emptyWeekCache(params.week, params.semester) : getCache(ck);
   /* 整学期课表：键拼法对不上时再扫一遍，避免「缓存面板里有、查询却读不到」 */
   if (!cached && FULL_SEM_TYPES.indexOf(type) >= 0 && typeof findAllSemCache === 'function') {
     var alt = findAllSemCache(type, params.name, params.semester);
@@ -235,7 +272,7 @@ async function runQuery(forceRefresh) {
       document.getElementById('resultContent').innerHTML = '<div class="error-box">渲染出错，请点刷新重试<br><span style="font-size:12px;opacity:.7">'+esc(err.message)+'</span></div>';
     }
     /* 缓存已经旧了：先把缓存画出来，再静默拉一次最新数据，用户不用自己点刷新 */
-    autoRefreshStale(type, params, ck, cached);
+    if (!offlineKey) autoRefreshStale(type, params, ck, cached);
     return;
   }
 
@@ -374,6 +411,13 @@ function emptyBuildingIndex(data, name) {
 function emptyWeekOf(data) {
   return parseInt((data && data.week) || S.emptyWeek || currentWeek(), 10) || currentWeek();
 }
+function emptyWeekRange(semester = S.emptySemester || selectedSemester(), today = new Date()) {
+  var start = new Date(semesterStartDate(semester) + 'T00:00:00');
+  var startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+  var todayDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  var week = Math.floor((todayDay - startDay) / (7 * 86400000)) + 1;
+  return {first:Math.max(1, week || 1), last:semesterWeekCount(semester)};
+}
 function emptyWeekCache(week, semester) {
   var key = cacheKey('empty', {semester: semester, week: week});
   var cached = getCache(key);
@@ -490,24 +534,28 @@ function showEmptyDetail(dayIdx, slotIdx) {
     + '<div class="eb-dt-count">共 ' + free.length + ' 间空教室</div>';
   if (!floors.length) body += '<div class="eb-dt-none">这一格没有空教室</div>';
   floors.forEach(function (fl) {
-    body += '<div class="eb-dt-floor"><b>' + (fl === '0' ? '其他' : fl + '楼') + '</b><div>' + esc(byFloor[fl].join('、')) + '</div></div>';
+    body += '<div class="eb-dt-floor"><b>' + (fl === '0' ? '其他' : fl + '楼') + '</b><div class="eb-dt-rooms">';
+    byFloor[fl].forEach(function (room) {
+      body += '<button type="button" class="eb-dt-room" data-empty-room="' + esc(room) + '">' + esc(room) + '</button>';
+    });
+    body += '</div></div>';
   });
   openDetailSheet('空教室详情', body);
+  bindDetailFields();
 }
 /* 一栋楼的矩阵：表头日期按「当前周 + 偏移」算，相邻周滑进来时日期也跟着对 */
 function emptyGridHtml(bd, week) {
   var DAY_CH = ['一','二','三','四','五'];
-  var cur = currentWeek();
   var now = new Date();
-  var dow = (now.getDay() + 6) % 7;
-  var monday = new Date(now);
-  monday.setDate(now.getDate() - dow + ((week || cur) - cur) * 7);
-  var todayDow = now.getDay() === 0 ? 7 : now.getDay();
+  var monday = new Date(semesterStartDate(S.emptySemester || selectedSemester()) + 'T00:00:00');
+  monday.setDate(monday.getDate() + (week - 1) * 7);
+  var todayIndex = -1;
   var h = '<div class="eb-grid">';
   h += '<div class="eb-corner">' + (monday.getMonth() + 1) + '月</div>';
   for (var di = 0; di < 5; di++) {
     var d = new Date(monday); d.setDate(monday.getDate() + di);
-    var isToday = (week || cur) === cur && (di + 1) === todayDow;
+    var isToday = d.toDateString() === now.toDateString();
+    if (isToday) todayIndex = di;
     h += '<div class="eb-day' + (isToday ? ' on' : '') + '"><span>周' + DAY_CH[di] + '</span><b>' + d.getDate() + '</b></div>';
   }
   /* #12 单源：大节时间 = 小节表（06-ui SCHEDULE_TIMES）每两节合并 */
@@ -517,7 +565,7 @@ function emptyGridHtml(bd, week) {
     h += '<div class="eb-slot"><b>' + (si + 1) + '</b><span>' + EMPTY_TIMES[si][0] + '<br>' + EMPTY_TIMES[si][1] + '</span></div>';
     row.forEach(function (free, di2) {
       var n = free.length;
-      var now2 = (week || cur) === cur && (di2 + 1) === todayDow;
+      var now2 = di2 === todayIndex;
       if (n > 0) {
         h += '<button type="button" class="eb-cell' + (now2 ? ' now' : '') + '" onclick="showEmptyDetail(' + di2 + ',' + si + ')"><b>' + n + '</b><span>间空</span></button>';
       } else {
@@ -677,6 +725,12 @@ function emptyStripSig(data) {
   return (data.buildings || []).map(function (b) { return b.building; }).join('|');
 }
 function renderEmptyPane(el, data) {
+  S.emptySemester = data.semester || selectedSemester();
+  var range = emptyWeekRange(S.emptySemester);
+  if (range.first > range.last) {
+    el.innerHTML = emptyStateHtml('该学期已结束', '可切回当前学期查看空闲教室。', 'room');
+    return;
+  }
   if (!data.buildings || !data.buildings.length) {
     el.innerHTML = emptyStateHtml('无空教室数据', '请先登录并查询一次「全校教室」，让 App 拿到教室名单后再看空教室。', 'room');
     return;
@@ -685,8 +739,11 @@ function renderEmptyPane(el, data) {
     S.emptyBuilding = data.buildings[0].building;
   }
   var week = emptyWeekOf(data);
+  if (week < range.first) {
+    el.innerHTML = emptyStateHtml('该周已过去', '可通过顶部周次选择本周或之后的空闲教室。', 'room');
+    return;
+  }
   S.emptyWeek = week;
-  S.emptySemester = data.semester || selectedSemester();
   var bi = emptyBuildingIndex(data, S.emptyBuilding);
   var bd = data.buildings[bi >= 0 ? bi : 0];
   S._ebStripSig = emptyStripSig(data);
@@ -731,7 +788,7 @@ function renderResultImpl(type, data, {preserveFloats = false} = {}) {
      - 学期：课表类 + 带 semester 参数的查询（成绩/考试/选课结果） */
   var hasWeek = isSchedule || type === 'empty';
   if (type === 'empty') {
-    var ew = parseInt((typeof S !== 'undefined' && S.emptyWeek) || (data && data.week) || currentWeek(), 10) || currentWeek();
+    var ew = emptyWeekOf(data);
     setTopbarWeek(ew);
   }
   var hasSem = isSchedule || ['score', 'exam', 'electives', 'elective'].indexOf(type) >= 0;
@@ -1076,31 +1133,36 @@ function showWeekPicker() {
   document.getElementById('weekPickerMask').onclick = closeWeekPicker;
 }
 function pickWeek(w) {
-  closeWeekPicker();
   var t = (typeof S !== 'undefined' && (S.lastType || S.queryType)) || '';
   if (t === 'empty') {
+    var range = emptyWeekRange();
+    if (w < range.first || w > range.last) return false;
+    closeWeekPicker();
     if (emptyParts() && emptyData()) {
       changeEmptyWeek(w);
     } else {
-      S.queryType = 'empty';
+      selectType('empty');
       S.emptyWeek = w;
       document.getElementById('queryWeek').value = String(w);
       runQuery(false);
     }
     return true;
   }
+  closeWeekPicker();
   return switchScheduleWeek(w);
 }
 
 /* ============ 空教室的周次面板（复用同一套样式）============ */
 function showEmptyWeekPicker() {
   var pop = document.getElementById('weekPicker');
-  var selected = parseInt((typeof S !== 'undefined' && S.emptyWeek) || currentWeek(), 10) || currentWeek();
-  var now = currentWeek(), total = semesterWeekCount();
+  var range = emptyWeekRange();
+  var selected = emptyData() ? emptyWeekOf(emptyData()) : range.first;
   var h = '<div class="demo-week-head"><strong>查看第几周</strong><button class="demo-week-close" onclick="closeWeekPicker()">关闭</button></div><div class="demo-weeks">';
-  for (var w = 1; w <= Math.max(total, selected, now); w++) {
-    var cls = w === selected ? ' selected' : (w === now ? ' current' : '');
-    h += '<button class="demo-week' + cls + '" onclick="pickWeek(' + w + ')">' + (w === now && w !== selected ? '本周' : w) + '</button>';
+  for (var w = 1; w <= range.last; w++) {
+    var cls = w < range.first ? ' past' : w === selected ? ' selected' : w === range.first ? ' current' : '';
+    var attrs = w < range.first ? ' disabled' : ' onclick="pickWeek(' + w + ')" aria-pressed="' + (w === selected) + '"';
+    var label = w === range.first && w !== selected && S.emptySemester === currentSemester() ? '本周' : w;
+    h += '<button class="demo-week' + cls + '"' + attrs + '>' + label + '</button>';
   }
   pop.innerHTML = h + '</div>';
   sheetOpen(pop, document.getElementById('weekPickerMask'), 'block');
@@ -1132,9 +1194,7 @@ function showSemesterPicker() {
 function closeSemesterPicker() {
   sheetClose(document.getElementById('semesterPicker'), document.getElementById('semesterPickerMask'));
 }
-function pickSemester(v) {
-  if (!/^\d{4}-\d{4}-\d{1,2}$/.test(v)) return;
-  closeSemesterPicker();
+function applyQuerySemester(v) {
   S.semester = v;
   try { localStorage.setItem('jwxt_sem_sel', v); } catch (e) {}
   var sel = document.getElementById('querySemester');
@@ -1144,6 +1204,13 @@ function pickSemester(v) {
     if (!has) { var o = document.createElement('option'); o.value = v; o.textContent = v; sel.appendChild(o); }
     sel.value = v;
   }
+  SEMESTER_START = new Date(semesterStartDate() + 'T00:00:00');
+  updateSemesterText();
+}
+function pickSemester(v) {
+  if (!/^\d{4}-\d{4}-\d{1,2}$/.test(v)) return;
+  closeSemesterPicker();
+  applyQuerySemester(v);
   /* 切到别的学期先补齐该学期的校历（第1周周一 / 总周数），周次才有意义 */
   ensureSemesterCal(v, function () {
     updateSemesterText();
@@ -1464,6 +1531,8 @@ function emptyApplyWeek(p, data, week) {
   emptyScrollStripTo(index);
 }
 async function changeEmptyWeek(week) {
+  var range = emptyWeekRange();
+  if (week < range.first || week > range.last) return;
   var p = emptyParts();
   if (!p) return;
   if (p.stage._ebFinish) {
@@ -1493,6 +1562,7 @@ async function changeEmptyWeek(week) {
     setCache(cacheKey('empty', params), data);
     if (p.stage.isConnected && S.lastData === current) {
       emptyApplyWeek(p, data, week);
+      refreshCacheList();
       scheduleTip('已切换到第 ' + week + ' 周');
     }
   } catch (e) {
@@ -1544,7 +1614,8 @@ function initEmptySwipe() {
     if (!preview || preview.dir !== dir) {
       var from = axis === 'b' ? emptyBuildingIndex(data, S.emptyBuilding) : emptyWeekOf(data);
       var to = axis === 'b' ? (from + dir + data.buildings.length) % data.buildings.length : from + dir;
-      var valid = axis === 'b' ? from >= 0 && from !== to : to >= 1 && to <= semesterWeekCount();
+      var range = axis === 'w' && emptyWeekRange();
+      var valid = axis === 'b' ? from >= 0 && from !== to : to >= range.first && to <= range.last;
       if (valid) {
         var cached = axis === 'w' ? emptyCachedWeek(to, S.emptySemester) : null;
         var index = cached ? Math.max(0, emptyBuildingIndex(cached, S.emptyBuilding)) : to;

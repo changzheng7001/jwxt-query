@@ -539,27 +539,6 @@ function evictOldCaches(keepKey) {
   for (var j = 0; j < items.length && removed < 20; j++) { localStorage.removeItem(items[j].k); removed++; }
   return removed > 0;
 }
-/* 开机清一次：新版课表只存整学期一份，老的按周缓存全部作废。
-   - 本人课表：老缓存带学期，只有同名 _all 已存在时才删（保证还有可用数据）
-   - 教师/班级/教室/课程：老的按周键连学期都没带，切学期会串表，一律删掉 */
-function pruneLegacyWeekCaches() {
-  var dropped = 0;
-  try {
-    var re = /^(self|teacher|classroom|class|course)(_.*)?_w\d+$/;
-    var list = [];
-    for (var i = 0; i < localStorage.length; i++) {
-      var key = localStorage.key(i);
-      if (!key || key.indexOf(CK) !== 0) continue;
-      var tail = key.slice(CK.length);
-      var m = tail.match(re);
-      if (!m) continue;
-      if (m[1] !== 'self' || localStorage.getItem(CK + tail.replace(/_w\d+$/, '') + '_all')) list.push(key);
-    }
-    for (var j = 0; j < list.length; j++) { localStorage.removeItem(list[j]); _cacheMemDrop(list[j].slice(CK.length)); dropped++; }
-  } catch (e) {}
-  return dropped;
-}
-
 // ============ 页面切换 ============
 function showView(v, pushHistory) {
   if (v === 'main') v = 'result'; /* 主视图即课表 */
@@ -597,6 +576,9 @@ function showView(v, pushHistory) {
   }
 }
 function closeBrowse() {
+  browseRequest++;
+  var input = document.getElementById('browseSearch');
+  if (document.activeElement === input) input.blur();
   sheetClose(document.getElementById('browseSection'), document.getElementById('browseOverlay'));
 }
 function goBack() {
@@ -759,7 +741,6 @@ function init() {
   // 今日课程：延后到空闲时段算，别和首屏抢时间
   var _deferBoot = function(){
     /* 先回收重复的老缓存，再算今日课程：否则算到一半还会读到即将被删掉的那批 */
-    try { pruneLegacyWeekCaches(); } catch (e) {}
     try { renderTodayCourses(); refreshOngoing(); } catch (e) {}
     /* 名录排序要用的中文排序器在这里先热起来，别让用户点开名录时才付这 50ms */
     try { warmZhCollator(); } catch (e) {}
@@ -900,7 +881,7 @@ function restoreReturnState(st){
       }catch(e){}
     }
     if(st.form) S.scheduleForm = st.form;
-    if(st.type) S.queryType = st.type;
+    if(st.type) selectType(st.type);
     var qw = document.getElementById('queryWeek'); if(qw && st.week) qw.value = st.week;
     var qwd = document.getElementById('queryWeekday'); if(qwd && st.weekday) qwd.value = st.weekday;
     var nm = document.getElementById('queryName'); if(nm && st.name) nm.value = st.name;
@@ -921,7 +902,7 @@ function restoreReturnState(st){
         /* 教师/教室/班级/课程课表：按离开时的类型和条件重跑，命中缓存即还原，
            不能像以前那样一律塞进“我的课表”，否则会跳到默认课表界面 */
         if(typeof runQuery === 'function'){
-          S.queryType = st.type;
+          selectType(st.type);
           if(st.form) S.scheduleForm = st.form;
           var qw2 = document.getElementById('queryWeek'); if(qw2 && wk) qw2.value = String(wk);
           var qwd2 = document.getElementById('queryWeekday'); if(qwd2) qwd2.value = st.weekday || '';
@@ -969,7 +950,7 @@ window.__gotoSchedule = function(opt) {
       }
     }
     if (!best) {
-      S.queryType = 'self'; S.scheduleForm = 'grid';
+      selectType('self'); S.scheduleForm = 'grid';
       const qw0 = document.getElementById('queryWeek'); if (qw0) qw0.value = wantWeek ? String(wantWeek) : String(currentWeek());
       const qwd = document.getElementById('queryWeekday'); if (qwd) qwd.value = '';
       /* 先把课表骨架画出来，页面立刻是「我的课表」（body.schedule-result 到位，横滑手势才接得上），
@@ -979,7 +960,7 @@ window.__gotoSchedule = function(opt) {
       runQuery();
       return;
     }
-    S.queryType = 'self'; S.scheduleForm = (opt && opt.form) ? opt.form : 'grid';
+    selectType('self'); S.scheduleForm = (opt && opt.form) ? opt.form : 'grid';
     S.scheduleView = (opt && opt.view) ? opt.view : 'week';
     /* 形态（周/日）要跟着离开时的那一屏走，不能一律按周课表重画 */
     document.body.classList.toggle('sched-list', S.scheduleForm === 'list');

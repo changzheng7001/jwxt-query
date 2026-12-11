@@ -1049,7 +1049,7 @@ html[data-theme] body #querySection.panel-floating.open[class] select{
   box-shadow:0 2px 7px rgba(28,44,30,.08) !important;
   color:#38322b !important;
 }
-html[data-theme] body #querySection.panel-floating.open[class] button[onclick="runQuery()"]{
+html[data-theme] body #querySection.panel-floating.open[class] button[type="submit"]{
   background:#2b2721 !important; border:1px solid #2b2721 !important; color:#fbf7ee !important;
   border-radius:16px !important; box-shadow:0 8px 20px rgba(20,30,20,.30) !important; font-weight:650 !important;
 }
@@ -1069,7 +1069,7 @@ html[data-theme="dark"] body #querySection.panel-floating.open[class] .js-refres
   box-shadow:none !important;
 }
 html[data-theme="dark"] body #querySection.panel-floating.open[class] .type-btn.active,
-html[data-theme="dark"] body #querySection.panel-floating.open[class] button[onclick="runQuery()"]{
+html[data-theme="dark"] body #querySection.panel-floating.open[class] button[type="submit"]{
   background:#e9dfc8 !important; border-color:#e9dfc8 !important; color:#26302a !important;
 }
 /* 今日课程卡：玻璃胶囊，保留左侧色条区分课程 */
@@ -1165,8 +1165,9 @@ html[data-theme] body .panel-floating.tile-back[class] > .fd-tab{ animation:fxTa
 /* 外壳定位原来写在 section 的内联 style 里，改类名后搬到这里。
    注意 display 不要加 !important：.hidden 是 display:none !important，得让它压得住。 */
 #browseSection.bl-sheet{
-  position:fixed; bottom:0; left:0; right:0; max-width:600px; margin:0 auto;
-  max-height:92vh; z-index:201; display:flex; flex-direction:column; overflow:hidden;
+  position:fixed; bottom:var(--browse-ime-inset, 0px); left:0; right:0; max-width:600px; margin:0 auto;
+  max-height:min(92vh, calc(100vh - var(--browse-ime-inset, 0px) - var(--sb, 0px)));
+  z-index:201; display:flex; flex-direction:column; overflow:hidden;
 }
 html[data-theme] body #browseSection.bl-sheet{
   background:rgba(255,255,255,.10) !important;
@@ -1775,7 +1776,16 @@ html[data-theme="dark"] body .panel-floating.dock-left.is-dragging:not(.open){
 .eb-dt-floor{ margin-bottom:12px; }
 .eb-dt-floor b{ display:block; font-weight:700; font-size:13px; color:var(--accent); margin-bottom:4px; }
 .eb-dt-floor div{ font-size:14px; line-height:1.8; word-break:keep-all; color:var(--ink); }
+.eb-dt-rooms{ display:flex; gap:6px; flex-wrap:wrap; }
+.eb-dt-room{ padding:4px 10px; min-height:36px; color:var(--ink); background:var(--acrylic); box-shadow:none; }
 .eb-dt-none{ padding:18px 0 8px; font-size:13px; color:var(--ink-light); text-align:center; }
+#weekPicker .demo-week.past:disabled{ color:var(--ink-light) !important; background:transparent !important; opacity:.55; cursor:default; }
+
+html[data-theme] body #querySection.panel-floating.open:focus-within{ transition:none !important; }
+#querySection > .card{ overflow-anchor:none; scroll-behavior:auto; }
+button.cache-entry.cache-link{ width:100%; font:inherit; color:var(--ink); background:transparent; text-align:left; box-shadow:none; }
+.cache-weeks > div{ display:flex; flex-wrap:wrap; gap:6px; padding:4px 0; }
+.cache-weeks button{ min-height:30px; padding:3px 7px; font:inherit; color:var(--ink); background:var(--acrylic); box-shadow:none; }
 /* 底部面板共用连续过渡，位移独立于原有定位。 */
 .sheet-motion{
   animation:none !important;
@@ -1948,14 +1958,15 @@ window.__JSLOG = [];
     <div class="card card-pink">
       <div class="card-header"><span class="mono">查询参数</span></div>
       <div class="type-grid" id="typeGrid"></div>
+      <form id="queryForm">
       <div id="nameRow" class="hidden" style="margin-top:12px;">
         <div style="display:flex; gap:6px;">
-          <input type="text" id="queryName" placeholder="名称" style="flex:1; margin-bottom:0;" />
-          <button class="small outline" onclick="openPicker()" style="flex-shrink:0;">选择</button>
+          <input type="text" id="queryName" placeholder="名称" enterkeyhint="go" autocomplete="off" style="flex:1; margin-bottom:0;" />
+          <button type="button" class="small outline" onclick="openPicker()" style="flex-shrink:0;">选择</button>
         </div>
       </div>
       <div id="weekRow" class="hidden" style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; margin-bottom:16px;">
-        <input type="text" id="queryWeek" placeholder="周次" style="width:100%; margin-bottom:0;" />
+        <input type="text" id="queryWeek" placeholder="周次" aria-label="周次" inputmode="numeric" enterkeyhint="go" style="width:100%; margin-bottom:0;" />
         <select id="queryWeekday" style="width:100%; margin-bottom:0;">
           <option value="">星期</option>
           <option value="1">一</option><option value="2">二</option><option value="3">三</option>
@@ -1966,9 +1977,10 @@ window.__JSLOG = [];
         <select id="querySemester"></select>
       </div>
       <div style="display:flex; gap:8px;">
-        <button style="flex:1;" onclick="runQuery()">查询</button>
-        <button class="js-refresh" style="flex:1;" onclick="runQuery(true)">刷新</button>
+        <button type="submit" style="flex:1;">查询</button>
+        <button type="button" class="js-refresh" style="flex:1;" onclick="runQuery(true)">刷新</button>
       </div>
+      </form>
     </div>
     <div class="fd-tab" onclick="if(this.parentElement._justDragged)return;toggleResultFloat('querySection')">更多</div>
   </section>
@@ -2031,7 +2043,7 @@ window.__JSLOG = [];
         <button class="bl-btn" onclick="closeBrowse()">关闭</button>
       </div>
     </div>
-    <div class="bl-srch"><input type="text" id="browseSearch" placeholder="搜索..." oninput="filterBrowse()" /></div>
+    <form class="bl-srch" id="browseSearchForm"><input type="text" id="browseSearch" placeholder="搜索..." enterkeyhint="search" autocomplete="off" oninput="filterBrowse()" /></form>
     <div id="letterNavContainer" class="bl-navwrap"></div>
     <div id="browseContent" class="bl-body"></div>
   </section>

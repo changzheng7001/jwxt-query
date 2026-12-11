@@ -21,6 +21,7 @@ import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -91,6 +92,16 @@ public class MainActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        if (Build.VERSION.SDK_INT >= 35) {
+            // 强制边到边布局下，把输入法占用的区域从 WebView 的高度里扣掉。
+            View root = findViewById(R.id.activity_root);
+            root.setOnApplyWindowInsetsListener((view, insets) -> {
+                int ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                view.setPadding(0, 0, 0, ime);
+                return insets;
+            });
+            root.requestApplyInsets();
+        }
 
         notifySoundOn = getSharedPreferences("jwxt", MODE_PRIVATE).getBoolean(PREF_NOTIFY_SOUND, false);
 

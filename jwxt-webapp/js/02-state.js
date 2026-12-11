@@ -359,7 +359,8 @@ async function doLogin(accIn, pwdIn) {
       S.retryAfterLogin = null;
       setTimeout(function () {
         try {
-          S.queryType = retry.type;
+          if (retry.params && retry.params.semester) applyQuerySemester(retry.params.semester);
+          selectType(retry.type);
           if (retry.params && retry.params.week) document.getElementById('queryWeek').value = String(retry.params.week);
           if (retry.params && retry.params.name) document.getElementById('queryName').value = retry.params.name;
           runQuery(true);
@@ -570,8 +571,8 @@ function savedSemesterStart(sem) {
   if (m && m[3] === '2' && gotMonth > 7) return '';
   return saved;
 }
-function semesterStartDate() {
-  var sem = selectedSemester(), saved = savedSemesterStart(sem);
+function semesterStartDate(sem = selectedSemester()) {
+  var saved = savedSemesterStart(sem);
   try {
     /* 兼容旧键名：只有当前学期才认这份手工配置 */
     if (!saved && sem === currentSemester()) {
@@ -581,8 +582,8 @@ function semesterStartDate() {
   } catch (e) {}
   return saved || defaultSemesterStart(sem);
 }
-function semesterWeekCount() {
-  var sem = selectedSemester(), n = NaN;
+function semesterWeekCount(sem = selectedSemester()) {
+  var n = NaN;
   try {
     n = parseInt(localStorage.getItem('jwxt_sem_weeks_' + sem) || '', 10);
     if (!isFinite(n) && sem === currentSemester()) n = parseInt(localStorage.getItem('jwxt_semester_weeks') || '', 10);

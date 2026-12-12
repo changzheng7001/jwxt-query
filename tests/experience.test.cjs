@@ -168,6 +168,15 @@ test('week swipe clears leftover fx-in so the current pane itself moves',()=>{
  const fade=html.slice(html.indexOf('function bindResultFade'),html.indexOf('function bindBrowseWatch'));
  assert.ok(fade.includes("el.classList.remove('fx-in')"),'课表页和空教室页同样要清掉 fx-in');
 });
+test('course name suffix keeps ordinals but still splits class codes',()=>{
+ const {ctx}=context();
+ vm.runInContext(fn('splitCourseGroup'),ctx);
+ assert.equal(ctx.splitCourseGroup('形势与政策(三)',''),null,'课名序号不能被当班级剥掉');
+ assert.equal(ctx.splitCourseGroup('大学英语(三)',''),null);
+ const split=ctx.splitCourseGroup('大学英语(三)(25政工三A)','');
+ assert.equal(split.name,'大学英语(三)');
+ assert.equal(split.group,'25政工三A');
+});
 test('inline and external scripts parse before release',()=>{
  for(const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g))new vm.Script(script[1]);new vm.Script(experience);
 });

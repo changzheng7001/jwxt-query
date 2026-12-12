@@ -23,7 +23,9 @@ function splitCourseGroup(name, classes) {
   const suffix = name.match(/^(.*)[（(]([^()（）]*)[)）]$/);
   if (!suffix || !suffix[1].trim()) return null;
   const group = suffix[2].trim();
-  if (!group || (group !== classes &&
+  /* 班级代号还有「25政工三A」这种：入学年份开头、末尾带字母，既不含「班/级/组」也不是纯序号 */
+  const looksClassCode = /^\d{2}(?!\d)[^\s]{0,8}$/.test(group);
+  if (!group || (group !== classes && !looksClassCode &&
       !/(?:班[\d一二三四五六七八九十]*|[0-9]{2,4}级|第?[\d一二三四五六七八九十]+组)$/.test(group))) return null;
   return {name:suffix[1].trim(), group};
 }

@@ -1419,9 +1419,9 @@ function showCourseDetail(c, context) {
   var h = '<div style="text-align:center; margin-bottom:14px;"><button type="button" class="dt-name" data-k="course" data-v="'+esc(c.name||'')+'" aria-label="查「'+esc(c.name||'')+'」的课程课表"><span>'+esc(c.name||'')+'</span><i>查课表</i></button>';
   if (c.periodLabel) h += '<div class="mono" style="color:var(--pink-deep); margin-top:6px; font-size:12px; white-space:pre-line;">'+esc(c.periodLabel)+'</div>';
   h += '</div>';
-  h += '<div style="display:flex; gap:8px; margin-bottom:14px;">';
-  h += '<button class="small" style="flex:1;" onclick="openCoursePage(S.detailCourse, S.detailContext)">查看课程</button>';
-  h += '<button class="small outline" style="flex:1;" onclick="copyCourseInfo(true)">复制全部</button>';
+  h += '<div class="detail-actions">';
+  h += '<button type="button" class="app-action primary" onclick="openCoursePage(S.detailCourse, S.detailContext)">查看课程</button>';
+  h += '<button type="button" class="app-action" onclick="copyCourseInfo(true)">复制全部</button>';
   h += '</div>';
   h += '<div class="dt-grid">';
   // 解析节次信息

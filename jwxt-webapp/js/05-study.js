@@ -137,7 +137,7 @@ function renderCoursePage() {
     '<p>当前没有带周次的课表记录。</p>';
   if (!data.complete) {
     html += '<p>目前显示已缓存的课次。</p>';
-    if (page.type === 'electives' || page.type === 'self') html += '<button type="button" onclick="loadStudySchedule(this)">加载本学期我的课表</button>';
+    if (page.type === 'electives' || page.type === 'self') html += '<button type="button" class="app-action" onclick="loadStudySchedule(this)">加载本学期我的课表</button>';
   }
   html += studyToolsHtml(course, page, 'course') + '<h2>全部课次</h2><div class="study-lessons">';
   let lastWeek;
@@ -192,7 +192,8 @@ function studyToolsHtml(course, context, level) {
   return '<form class="study-tools" data-record="'+esc(key)+'" onsubmit="saveStudyRecord(event)">' +
     '<label>笔记<textarea name="note" rows="3" maxlength="30000">'+esc(record.note || '')+'</textarea></label>' +
     '<label>跳转链接 <span>每行一个，可填写「名称 | 链接」</span><textarea name="links" rows="2" maxlength="6000" placeholder="得到笔记、录音或豆包会话链接">'+esc(record.links || '')+'</textarea></label>' +
-    '<button type="submit" class="small">保存</button><span class="study-status" role="status"></span>' +
+    '<div class="study-tools-actions"><button type="submit" class="app-action primary">保存</button>' +
+    '<span class="study-status" role="status"></span></div>' +
     '<div class="study-links">'+studyLinksHtml(record.links || shared.links || '')+'</div></form>';
 }
 function studyLinksHtml(text) {
@@ -278,8 +279,8 @@ function showSourceSheet() {
     type === 'gpa' ? '根据教务成绩在本机计算。' : type === 'empty' ? '由教室课表中的占用记录计算空闲教室。' :
     '数据来自中央司法警官学院教务系统，已经缓存的数据可离线查看。';
   const links = settings ? '' : [...new Map(sources.map(([label,path]) => [path, [label,path]])).values()].map(([label, path]) =>
-    '<p><a href="'+esc(BASE+path)+'" onclick="event.preventDefault();openOfficialPage(this.href)">'+esc(label)+' ↗</a></p>').join('');
-  document.getElementById('sourceBody').innerHTML = '<p>'+intro+'</p>'+links;
+    '<a class="app-action" href="'+esc(BASE+path)+'" onclick="event.preventDefault();openOfficialPage(this.href)">'+esc(label)+'<span aria-hidden="true">↗</span></a>').join('');
+  document.getElementById('sourceBody').innerHTML = '<p>'+intro+'</p>' + (links ? '<div class="source-links">'+links+'</div>' : '');
   sheetOpen(document.getElementById('sourceSheet'), document.getElementById('sourceOverlay'), 'block');
 }
 function initSourceButton() {

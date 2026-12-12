@@ -1003,6 +1003,36 @@ html[data-theme="dark"] body #browseNav.panel-floating.open[class] .card-header 
 html[data-theme="dark"] body #cacheInfoSection.panel-floating.open[class] .card-header .mono{ color:#f0eadc !important; }
 
 /* 面板里的按钮：胶囊玻璃；选中态 / 主操作压成墨黑实底 */
+:root{
+  --action-primary-bg:#2b2721;
+  --action-primary-text:#fbf7ee;
+  --action-secondary-bg:rgba(255,255,255,.55);
+  --action-secondary-border:rgba(255,255,255,.92);
+  --action-secondary-text:#38322b;
+}
+html[data-theme="dark"]{
+  --action-primary-bg:#e9dfc8;
+  --action-primary-text:#26302a;
+  --action-secondary-bg:rgba(255,255,255,.10);
+  --action-secondary-border:rgba(255,255,255,.18);
+  --action-secondary-text:#f0eadc;
+}
+.app-action{
+  min-height:40px;
+  padding:8px 14px;
+  border:1px solid var(--action-secondary-border);
+  border-radius:16px;
+  background:var(--action-secondary-bg);
+  color:var(--action-secondary-text);
+  box-shadow:none;
+  font:650 13px/1.3 var(--ap-font);
+}
+.app-action.primary{
+  background:var(--action-primary-bg);
+  color:var(--action-primary-text);
+  border-color:var(--action-primary-bg);
+}
+.app-action:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
 html[data-theme] body #querySection.panel-floating.open[class] .type-btn,
 html[data-theme] body #browseNav.panel-floating.open[class] .btn-chip,
 html[data-theme] body #querySection.panel-floating.open[class] button.small.outline{
@@ -1028,26 +1058,23 @@ html[data-theme] body #querySection.panel-floating.open[class] select{
   color:#38322b !important;
 }
 html[data-theme] body #querySection.panel-floating.open[class] button[type="submit"]{
-  background:#2b2721 !important; border:1px solid #2b2721 !important; color:#fbf7ee !important;
+  background:var(--action-primary-bg) !important; border:1px solid var(--action-primary-bg) !important; color:var(--action-primary-text) !important;
   border-radius:16px !important; box-shadow:0 8px 20px rgba(20,30,20,.30) !important; font-weight:650 !important;
 }
 html[data-theme] body #querySection.panel-floating.open[class] button[onclick="runQuery(true)"],
 html[data-theme] body #querySection.panel-floating.open[class] .js-refresh{
-  background:rgba(255,255,255,.55) !important; border:1px solid rgba(255,255,255,.92) !important; color:#38322b !important;
+  background:var(--action-secondary-bg) !important; border:1px solid var(--action-secondary-border) !important; color:var(--action-secondary-text) !important;
   border-radius:16px !important; box-shadow:none !important; font-weight:650 !important;
 }
 html[data-theme="dark"] body #querySection.panel-floating.open[class] .type-btn,
 html[data-theme="dark"] body #browseNav.panel-floating.open[class] .btn-chip,
 html[data-theme="dark"] body #querySection.panel-floating.open[class] button.small.outline,
 html[data-theme="dark"] body #querySection.panel-floating.open[class] input,
-html[data-theme="dark"] body #querySection.panel-floating.open[class] select,
-html[data-theme="dark"] body #querySection.panel-floating.open[class] button[onclick="runQuery(true)"],
-html[data-theme="dark"] body #querySection.panel-floating.open[class] .js-refresh{
+html[data-theme="dark"] body #querySection.panel-floating.open[class] select{
   background:rgba(255,255,255,.10) !important; border-color:rgba(255,255,255,.18) !important; color:#f0eadc !important;
   box-shadow:none !important;
 }
-html[data-theme="dark"] body #querySection.panel-floating.open[class] .type-btn.active,
-html[data-theme="dark"] body #querySection.panel-floating.open[class] button[type="submit"]{
+html[data-theme="dark"] body #querySection.panel-floating.open[class] .type-btn.active{
   background:#e9dfc8 !important; border-color:#e9dfc8 !important; color:#26302a !important;
 }
 /* 今日课程卡：玻璃胶囊，保留左侧色条区分课程 */
@@ -1549,6 +1576,9 @@ html[data-theme="dark"] body .dt-pick-i{ background:rgba(255,255,255,.10); borde
   background:rgba(18,24,20,.22) !important;
 }
 #detailSection{
+  /* The inner detail body scrolls, even when focus moves to a field near its bottom. */
+  overflow:hidden;
+  overflow:clip;
   background:rgba(252,250,244,.48) !important;
   border:1px solid rgba(255,255,255,.78) !important;
   border-bottom:none !important;
@@ -1578,16 +1608,6 @@ html[data-theme="dark"] body #detailSection > .card-header{ border-bottom-color:
 html[data-theme="dark"] body #detailSection > .card-header:before{ background:rgba(255,255,255,.22); }
 #detailSection #detailTitle{ font-size:11px !important; letter-spacing:.12em !important; color:#6d7a67 !important; }
 html[data-theme="dark"] body #detailSection #detailTitle{ color:#a9b3a2 !important; }
-#detailSection > .card-header button{
-  border:0 !important; background:rgba(43,39,33,.90) !important; color:#fbf7ee !important;
-  border-radius:99px !important; padding:7px 16px !important; min-width:62px !important;
-  font:650 12px var(--ap-font) !important; white-space:nowrap !important; line-height:1.2 !important;
-  touch-action:manipulation;
-  box-shadow:0 4px 12px rgba(24,34,26,.20) !important;
-}
-html[data-theme="dark"] body #detailSection > .card-header button{
-  background:rgba(255,255,255,.16) !important; color:#f0eadc !important;
-}
 #detailBody{ min-height:0; overscroll-behavior:contain; padding:14px 18px calc(22px + var(--sab, 0px)) !important; }
 /* 课程名：20px 太大，浅玻璃上压不住，收到 17px 并加深 */
 #detailBody > div[style*="text-align:center"] > div:first-child{
@@ -1808,26 +1828,34 @@ html[data-theme] body .panel-floating:not(.open){ touch-action:none; }
 .today-course-chip{ text-align:left; }
 .today-course-chip span{ display:block; }
 .course-exam{ position:absolute; bottom:2px; right:3px; padding:0 3px; border-radius:3px; background:var(--paper); color:var(--ink); font-size:9px; line-height:1.3; }
+.detail-actions{ display:flex; gap:8px; margin-bottom:14px; }
+.detail-actions > .app-action{ flex:1; }
 .study-page{ position:fixed; inset:0; z-index:290; overflow:auto; background:var(--paper); color:var(--ink); overscroll-behavior:contain; }
-.study-bar{ position:sticky; z-index:1; top:0; padding:calc(var(--sb, 0px) + 10px) 16px 10px; background:var(--paper); border-bottom:1px solid var(--glass-border); }
+.study-bar{ position:sticky; z-index:1; top:0; padding:calc(var(--sb, 0px) + 10px) 18px 10px; background:var(--paper); border-bottom:1px solid var(--rule); }
 .study-content{ margin:0 auto; max-width:640px; padding:20px 18px calc(40px + var(--sab,0px)); }
-.study-content h1{ font-size:24px; margin:0 0 8px; }
-.study-content h2{ font-size:17px; margin:22px 0 8px; }
+.study-content h1{ font:700 24px/1.25 var(--ap-font); margin:0 0 6px; text-wrap:balance; }
+.study-content h2{ font:650 17px/1.35 var(--ap-font); margin:22px 0 8px; }
+.study-content > h1 + p{ font-size:13px; color:var(--muted); margin:0 0 14px; }
 .study-facts{ display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; }
-.study-facts div,.study-lessons button{ background:var(--acrylic); border:1px solid var(--glass-border); border-radius:12px; padding:10px; }
+.study-facts div,.study-lessons button{ background:var(--surface); border:1px solid var(--rule); border-radius:14px; padding:10px 12px; }
 .study-facts dt,.study-lessons span,.study-tools label span{ font-size:12px; color:var(--ink-light); }
-.study-facts dd{ margin:4px 0 0; overflow-wrap:anywhere; }
-.study-content progress{ width:100%; accent-color:var(--accent); }
+.study-facts dd{ margin:4px 0 0; overflow-wrap:anywhere; font-weight:600; }
+.study-content progress{ display:block; width:100%; height:8px; border:0; border-radius:8px; background:var(--surface-muted); accent-color:var(--accent); appearance:none; }
+.study-content progress::-webkit-progress-bar{ border-radius:8px; background:var(--surface-muted); }
+.study-content progress::-webkit-progress-value{ border-radius:8px; background:var(--accent); }
+.study-content progress::-moz-progress-bar{ border-radius:8px; background:var(--accent); }
 .study-lessons{ display:grid; gap:8px; }
-.study-lessons h3{ margin:14px 0 0; font-size:14px; }
-.study-lessons button{ display:grid; gap:4px; text-align:left; color:var(--ink); }
-.study-tools{ display:grid; gap:6px; margin:14px 0; }
-.study-tools label{ display:grid; gap:4px; }
-.study-tools textarea{ width:100%; padding:8px; border:1px solid var(--glass-border); border-radius:8px; background:var(--acrylic); color:var(--ink); font:inherit; resize:vertical; }
-.study-tools .small{ justify-self:start; }
-.study-status{ font-size:12px; }
+.study-lessons h3{ margin:12px 0 0; font-size:13px; color:var(--muted); }
+.study-lessons button{ display:grid; gap:4px; min-height:48px; text-align:left; color:var(--ink); box-shadow:none; }
+.study-tools{ display:grid; gap:12px; margin:14px 0; padding:14px; background:var(--acrylic); border:1px solid var(--rule); border-radius:16px; }
+.study-tools label{ display:grid; gap:6px; font:600 13px/1.4 var(--ap-font); }
+.study-tools textarea{ width:100%; padding:9px 10px; border:1px solid var(--rule); border-radius:12px; background:var(--surface); color:var(--ink); font:400 14px/1.5 var(--ap-font); resize:vertical; }
+.study-tools textarea:focus-visible{ outline:2px solid var(--accent); outline-offset:1px; }
+.study-tools-actions{ display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.study-status{ font-size:12px; color:var(--muted); }
 .study-links{ display:flex; flex-wrap:wrap; gap:6px; }
-.study-link{ color:var(--accent); text-decoration:underline; overflow-wrap:anywhere; }
+.study-links:empty{ display:none; }
+.study-link{ display:inline-flex; align-items:center; max-width:100%; padding:6px 10px; border:1px solid var(--rule); border-radius:12px; background:var(--surface); color:var(--accent); text-underline-offset:.15em; overflow-wrap:anywhere; }
 .elective-course-name{ min-width:9rem; }
 button.course-entry{
   display:block;
@@ -1850,12 +1878,14 @@ button.course-entry:active{ transform:none; }
 button.course-entry:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
 .gpa-formula{ padding:14px; }
 .gpa-formula p{ margin:8px 0; }
-.source-button{ position:fixed; left:12px; bottom:calc(14px + var(--sab,0px)); z-index:310; width:30px; height:30px; padding:0; border-radius:50%; border:1px solid rgba(127,127,127,.42); background:#777; color:#fff; opacity:.76; touch-action:none; font:italic 16px Georgia,serif; }
+.source-button{ position:fixed; left:12px; bottom:calc(14px + var(--sab,0px)); z-index:310; width:30px; height:30px; min-height:0; padding:0; border-radius:50%; border:1px solid rgba(127,127,127,.42); background:#777; box-shadow:none; color:#fff; opacity:.76; touch-action:none; font:italic 16px Georgia,serif; }
 .source-button:focus-visible,.source-button:active{ opacity:1; }
-#sourceSheet{ position:fixed; z-index:312; inset:auto 0 0; margin:0 auto; max-width:600px; padding:16px 18px calc(16px + var(--sab,0px)); background:var(--paper); border-radius:18px 18px 0 0; box-shadow:0 -6px 35px #0003; overflow-wrap:anywhere; }
+#sourceSheet{ position:fixed; z-index:312; inset:auto 0 0; margin:0 auto; max-width:600px; max-height:80dvh; overflow:auto; padding:16px 18px calc(16px + var(--sab,0px)); background:var(--paper); border:1px solid var(--rule); border-radius:24px 24px 0 0; box-shadow:0 -6px 35px #0003; overflow-wrap:anywhere; }
 #sourceOverlay{ position:fixed; z-index:311; inset:0; background:#0004; }
-#sourceBody a{ color:var(--accent); }
-.source-head{ display:flex; align-items:center; justify-content:space-between; }
+#sourceBody > p{ margin:12px 0; font-size:13px; line-height:1.5; color:var(--muted); }
+.source-links{ display:grid; gap:6px; }
+.source-links a{ display:flex; align-items:center; justify-content:space-between; gap:8px; text-decoration:none; }
+.source-head{ display:flex; align-items:center; justify-content:space-between; padding-bottom:10px; border-bottom:1px solid var(--rule); }
 @media (prefers-reduced-motion: reduce){ html[data-theme] body .panel-floating[class]{ transition:none !important; } }
 </style>
 </head>
@@ -2075,11 +2105,11 @@ window.__JSLOG = [];
 
   <!-- 课程详情弹窗 -->
   <div id="detailOverlay" class="overlay" onclick="closeDetail()" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.5); z-index:300;"></div>
-  <section id="detailSection" class="hidden sheet" style="position:fixed; bottom:0; left:0; right:0; max-width:600px; margin:0 auto; max-height:92vh; z-index:301; border-radius:18px 18px 0 0; border:1px solid var(--glass-border); border-bottom:none; display:flex; flex-direction:column; overflow:hidden;">
+  <section id="detailSection" class="hidden sheet" style="position:fixed; bottom:0; left:0; right:0; max-width:600px; margin:0 auto; max-height:92vh; z-index:301; border-radius:18px 18px 0 0; border:1px solid var(--glass-border); border-bottom:none; display:flex; flex-direction:column;">
     <div class="bl-grab" id="dtGrab" aria-label="拖动调整高度"><span></span></div>
     <div class="card-header" style="border-bottom:2px solid var(--pink); padding:12px 16px; flex-shrink:0;">
       <span class="mono" id="detailTitle" style="color:var(--pink-deep);">课程详情</span>
-      <button onclick="closeDetail()" style="font-size:12px; padding:4px 12px; border:1px solid var(--green); background:transparent; color:var(--green); border-radius:4px; cursor:pointer;">关闭</button>
+      <button type="button" class="app-action" onclick="closeDetail()">关闭</button>
     </div>
     <div id="detailBody" style="overflow-y:auto; padding:16px; flex:1;"></div>
     <div id="dtPick" class="dt-pick" aria-hidden="true"></div>
@@ -2194,13 +2224,13 @@ window.__JSLOG = [];
 
 
 <section id="coursePage" class="study-page" aria-label="课程页面" hidden>
-  <header class="study-bar"><button type="button" class="small outline" onclick="history.back()">返回</button></header>
+  <header class="study-bar"><button type="button" class="app-action" onclick="history.back()">返回</button></header>
   <div class="study-content"></div>
 </section>
 <button type="button" id="sourceButton" class="source-button" aria-label="数据来源，可拖动" data-source-control>i</button>
 <div id="sourceOverlay" onclick="closeSourceSheet()" style="display:none" data-source-control></div>
 <section id="sourceSheet" class="sheet hidden" aria-label="数据来源" data-source-control>
-  <div class="source-head"><strong>数据来源</strong><button type="button" class="small outline" onclick="closeSourceSheet()">关闭</button></div>
+  <div class="source-head"><strong>数据来源</strong><button type="button" class="app-action" onclick="closeSourceSheet()">关闭</button></div>
   <div id="sourceBody"></div>
 </section>
 

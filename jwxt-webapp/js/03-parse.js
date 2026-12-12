@@ -19,6 +19,15 @@ function weekMonday(week) {
 
 function parseHTML(html) { return new DOMParser().parseFromString(html, 'text/html'); }
 
+function splitCourseGroup(name, classes) {
+  const suffix = name.match(/^(.*)[（(]([^()（）]*)[)）]$/);
+  if (!suffix || !suffix[1].trim()) return null;
+  const group = suffix[2].trim();
+  if (!group || (group !== classes &&
+      !/(?:班[\d一二三四五六七八九十]*|[0-9]{2,4}级|第?[\d一二三四五六七八九十]+组)$/.test(group))) return null;
+  return {name:suffix[1].trim(), group};
+}
+
 /* ============ 学期理论课表（/jsxsd/xskb/xskb_list.do）============
    表结构：#timetable 一行 = 一个大节，7 列 = 周一~周日；
    每格可含多个 div.kbcontent1，每个块内 font 依次是
@@ -80,21 +89,13 @@ function parseTheorySchedule(html) {
       }
     }
   }
-  /* 课程名尾部的括号是班级；同名同格的重复块去掉 */
+  /* 只拆明确的班级或分组后缀，保留课程名里的括号。 */
   const seen = {}; let out = [];
   raw.forEach(c => {
     /* 学时/实验这类纯备注行不是课程（如“(讲课:51)”），丢掉 */
     if (/^(讲课|实验|上机|学时|周学时)/.test(c.name) || /^[(（].*[:：].*[)）]$/.test(c.name)) return;
-    const m = c.name.match(/^(.*)[（(]([^()（）]*)[)）]$/);
-    if (m && m[1].trim()) {
-      var seg = m[2].trim();
-      /* 括号里多数是上课班级/分组，但也可能是课名本身的序号：
-         「形势与政策(三)」「警察防卫与控制(二)」里的 (三)(二) 属于课名，不能当班级剥掉。
-         只有看起来像班级/分组的才剥离，纯序号（中文数字、单字母）保留在课名里。 */
-      var isOrdinal = /^[一二三四五六七八九十百零〇0-9]{1,3}$/.test(seg) || /^[A-Za-z]$/.test(seg);
-      var looksClass = /班|级|组|队|专业|系|学院|方向|教学班/.test(seg) || !isOrdinal;
-      if (looksClass) { c.name = m[1].trim(); if (!c.classes) c.classes = seg; }
-    }
+    const split = splitCourseGroup(c.name, c.classes);
+    if (split) { c.name = split.name; if (!c.classes) c.classes = split.group; }
     if (!c.name) return;
     const k = [c.name, c.weekday, c.period, c.week, c.classroom, c.teacher].join('|');
     if (seen[k]) return;

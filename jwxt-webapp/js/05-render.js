@@ -272,6 +272,7 @@ async function runQuery(forceRefresh, offlineKey, semesterChanged = false) {
   if (FULL_SEM_TYPES.indexOf(type) >= 0) ck = cacheKey(type, { name: params.name, semester: params.semester }) + '_all';
   var cached = offlineKey && getCache(offlineKey);
   if (!cached) cached = type === 'empty' ? emptyWeekCache(params.week, params.semester) : getCache(ck);
+  if (type === 'course' && !cached?.data.courses?.length) cached = null;
   /* 整学期课表：键拼法对不上时再扫一遍，避免「缓存面板里有、查询却读不到」 */
   if (!cached && FULL_SEM_TYPES.indexOf(type) >= 0 && typeof findAllSemCache === 'function') {
     var alt = findAllSemCache(type, params.name, params.semester);
@@ -279,6 +280,9 @@ async function runQuery(forceRefresh, offlineKey, semesterChanged = false) {
   }
   /* 兼容老版本留下的按周缓存：整学期还没拉过时，至少先把上次那一周画出来，不跳空白页 */
   if (!cached && FULL_SEM_TYPES.indexOf(type) >= 0) cached = getCache(cacheKey(type, params));
+  if (type === 'course' && !cached?.data.courses?.length && params.week) {
+    cached = findCourseScheduleCache(params.name, params.semester, params);
+  }
 
   if (!cached && type === 'score' && params.semester) {
     const all = getCache(cacheKey('score'));
@@ -1322,7 +1326,7 @@ function officialUrl() {
       break;
     case 'course':
       base = BASE + '/jsxsd/kbcx/kbxx_kc';
-      meta = { t: 'course', name: nm, week: wk, sem: sem };
+      meta = { t: 'course', name: S.lastData?.queryName || courseQueryNames(nm, sem)[0] || nm, week: wk, sem: sem };
       break;
  
   }

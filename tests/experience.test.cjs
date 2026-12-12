@@ -284,3 +284,72 @@ test('course weeks respect parity and preserve lesson notes across the course ti
  assert.match(ctx.studyLinksHtml('豆包 | doubao://conversation/123'),/豆包/);
  assert.equal(ctx.studyLinksHtml('javascript://example.invalid'), '');
 });
+
+test('course metadata and personal timetables match safe name variants and course numbers', () => {
+ const {ctx}=context();
+ const semester='2026-2027-1';
+ const elective={课程名称:'证据法学',课程编号:'LAW01',上课教师:'张老师',学分:'3',总学时:'48',考核方式:'考试'};
+ const appointment={name:'证据法学（法学一班）',week:'1-16周'};
+ ctx.activeAccountScope=()=> 'alice';
+ ctx.cacheRevision=1;
+ ctx.cacheKey=(type)=>type;
+ ctx.getCache=key=>({
+   electives:{data:{electives:[
+     elective,
+     {课程名称:'形势与政策（三）',课程编号:'POL03',学分:'1'},
+     {课程名称:'形势与政策（二）',课程编号:'POL02',学分:'2'}
+   ]}},
+   self_all:{data:{courses:[appointment]}}
+ })[key];
+ vm.runInContext(fs.readFileSync(path.join(root,'jwxt-webapp/js/05-study.js'),'utf8'),ctx);
+ assert.equal(ctx.studyFields(appointment,semester).hours,'48');
+ assert.equal(ctx.studyFields(appointment,semester).teacher,'张老师');
+ assert.equal(ctx.isExamCourse(appointment,semester),true);
+ assert.equal(ctx.studyFields({name:'证据法专题',code:'LAW01'},semester).credit,'3');
+ assert.equal(ctx.studyFields({name:'证据法学',code:'LAW99'},semester).hours,'');
+ assert.equal(ctx.studyFields({name:'形势与政策(三)'},semester).credit,'1');
+ assert.equal(ctx.studyFields({name:'形势与政策(三)（法学一班）'},semester).credit,'1');
+ assert.equal(ctx.studyFields({name:'形势与政策'},semester).credit,'');
+ assert.equal(ctx.studyFields({name:'形势与政策(四)'},semester).credit,'');
+ const data=ctx.coursePageData({course:ctx.electiveCourse(elective),semester,type:'electives'});
+ assert.equal(data.complete,true);
+ assert.equal(data.courses[0].name,appointment.name);
+});
+
+test('course queries use a cached official title or retry once without the trailing annotation', async () => {
+ const {ctx}=context();
+ ctx.activeAccountScope=()=> 'alice';
+ ctx.cacheRevision=0;
+ ctx.cacheKey=type=>type;
+ ctx.KBJCMSID='0';
+ ctx.semesterWeekCount=()=>20;
+ ctx.selectedSemester=()=> '2026-2027-1';
+ ctx.ensureTeacherSet=async()=>{};
+ ctx.setQueryStage=()=>{};
+ ctx.takeLowConf=()=>0;
+ const names=[];
+ ctx.netPost=async(path,body)=>{
+   assert.equal(path,'/jsxsd/kbcx/kbxx_kc_ifr');
+   const name=new URLSearchParams(body).get('kcmc');
+   names.push(name);
+   return name === '法理学' || name === '形势与政策' || name === '证据法学' ? name : '';
+ };
+ ctx.parseSchedule=async(name)=>({courses:name === '形势与政策' ?
+   [{name:'形势与政策（二）'},{name:'形势与政策（三）'}] : name ? [{name}] : []});
+ ctx.getCache=key=>key.startsWith('browse_course_') ? {data:{courses:['证据法学']}} : null;
+ vm.runInContext(fs.readFileSync(path.join(root,'jwxt-webapp/js/05-study.js'),'utf8'),ctx);
+ const queries=fs.readFileSync(path.join(root,'jwxt-webapp/js/04-query.js'),'utf8');
+ vm.runInContext(fn('splitCourseGroup')+'\n'+fn('markFullSemester')+'\n'+queries.slice(queries.indexOf('async function doQuery'),queries.indexOf('// 直接读全校教室')),ctx);
+ const schedule=await ctx.doQuery('course',{name:'法理学（课程备注）'});
+ assert.equal(schedule.courses[0].name,'法理学');
+ assert.equal(schedule.queryName,'法理学');
+ assert.deepEqual(names.splice(0),['法理学（课程备注）','法理学']);
+ const numbered=await ctx.doQuery('course',{name:'形势与政策(三)'});
+ assert.deepEqual(Array.from(numbered.courses,c=>c.name),['形势与政策（三）']);
+ assert.deepEqual(names.splice(0),['形势与政策(三)','形势与政策']);
+ const known=await ctx.doQuery('course',{name:'证据法学（法学一班）'});
+ assert.equal(known.allWeeks,true);
+ assert.deepEqual(names.splice(0),['证据法学']);
+ await ctx.doQuery('course',{name:'法理学（法学一班）'});
+ assert.deepEqual(names,['法理学']);
+});

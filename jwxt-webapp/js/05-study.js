@@ -1,3 +1,54 @@
+function courseNameKey(name) {
+  return String(name || '').trim().replace(/（/g, '(').replace(/）/g, ')')
+    .replace(/\s*\(\s*/g, '(').replace(/\s*\)\s*/g, ')').replace(/\s+/g, ' ');
+}
+function courseNameParts(name) {
+  let base = courseNameKey(name);
+  const names = [base];
+  while (base.endsWith(')')) {
+    let depth = 0, index = base.length - 1;
+    for (; index >= 0; index--) {
+      if (base[index] === ')') depth++;
+      else if (base[index] === '(' && --depth === 0) break;
+    }
+    if (index <= 0) break;
+    base = base.slice(0, index).trim();
+    names.push(base);
+  }
+  return names;
+}
+function courseCodeKey(code) { return String(code ?? '').trim(); }
+
+// Match a known course number first, then a full name, then an unambiguous suffix variant.
+function matchCourseRows(course, rows) {
+  const targetCode = courseCodeKey(course.code);
+  if (targetCode) {
+    const byCode = rows.filter(row => courseCodeKey(row.code) === targetCode);
+    if (byCode.length) return byCode;
+  }
+  const targetNames = courseNameParts(course.name);
+  const compatible = rows.filter(row => !targetCode || !courseCodeKey(row.code) || courseCodeKey(row.code) === targetCode);
+  let distance = Infinity, candidates = [];
+  for (const row of compatible) {
+    if (!row.name) continue;
+    const names = courseNameParts(row.name);
+    // Courses such as 形势与政策(二) and 形势与政策(三) are distinct.
+    const steps = Math.max(targetNames.indexOf(names[0]), names.indexOf(targetNames[0]));
+    if (steps < 0 || steps > distance) continue;
+    if (steps < distance) { distance = steps; candidates = []; }
+    candidates.push(row);
+  }
+  const codes = new Set(candidates.map(row => courseCodeKey(row.code)).filter(Boolean));
+  if (codes.size > 1) return [];
+  const names = new Set(candidates.map(row => courseNameKey(row.name)));
+  if (names.size > 1 && !(codes.size === 1 && candidates.every(row => courseCodeKey(row.code)))) return [];
+  if (targetNames.length > 1 && names.has(targetNames.at(-1)) && compatible.some(row => {
+    const parts = courseNameParts(row.name);
+    return parts.at(-1) === targetNames.at(-1) && !names.has(parts[0]);
+  })) return [];
+  return candidates;
+}
+
 // Course metadata comes from responses already available for this account and semester.
 let courseMetadataIndex;
 function courseMetadata(semester) {
@@ -7,40 +58,63 @@ function courseMetadata(semester) {
   }
   const terms = courseMetadataIndex.terms;
   if (terms.has(semester)) return terms.get(semester);
-  const names = new Map();
+  const names = new Map(), codes = new Map();
+  function index(map, key, row) {
+    if (!key) return;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(row);
+  }
   function add(row) {
     if (!row.name) return;
-    if (!names.has(row.name)) names.set(row.name, []);
-    names.get(row.name).push(row);
+    index(names, courseNameParts(row.name).at(-1), row);
+    index(codes, courseCodeKey(row.code), row);
   }
   const electives = getCache(cacheKey('electives', {semester}));
   (electives?.data.electives || []).forEach(row => add(electiveCourse(row)));
   const scores = getCache(cacheKey('score', {semester})) || getCache(cacheKey('score'));
   (scores?.data.courses || []).forEach(row => { if (row.semester === semester) add(row); });
-  terms.set(semester, names);
-  return names;
+  const metadata = {names,codes};
+  terms.set(semester, metadata);
+  return metadata;
 }
 function electiveCourse(row) {
   return {
     name:row['课程名称'] || row['课程名'], code:row['课程编号'] || row['课程代码'] || row['课程号'],
-    teacher:row['任课教师'] || row['教师姓名'] || row['授课教师'] || row['教师'],
+    teacher:row['上课教师'] || row['任课教师'] || row['教师姓名'] || row['授课教师'] || row['教师'],
     credit:row['学分'], hours:row['总学时'] || row['学时'],
     examType:row['考核方式'] || row['考核性质']
   };
 }
-function sameStudyCourse(a, b) {
-  return a.name === b.name && (!a.code || !b.code || a.code === b.code);
+function courseMetadataMatches(course, semester) {
+  const {names,codes} = courseMetadata(semester);
+  return matchCourseRows(course, codes.get(courseCodeKey(course.code)) ||
+    names.get(courseNameParts(course.name).at(-1)) || []);
 }
 function studyFields(course, semester) {
-  const matches = (courseMetadata(semester).get(course.name) || []).filter(row => sameStudyCourse(row, course));
-  const codes = new Set(matches.map(row => row.code).filter(Boolean));
+  const matches = courseMetadataMatches(course, semester);
   const fields = {};
   for (const key of ['code','credit','hours','examType','teacher']) {
     const values = new Set(matches.map(row => row[key]).filter(value => value != null && value !== '').map(String));
     fields[key] = course[key] ?? '';
-    if (fields[key] === '' && values.size === 1 && codes.size < 2) fields[key] = [...values][0];
+    if (fields[key] === '' && values.size === 1) fields[key] = [...values][0];
   }
   return fields;
+}
+function courseQueryNames(name, semester) {
+  const names = courseNameParts(name);
+  const directory = getCache('browse_course_' + semester)?.data;
+  const listed = Array.isArray(directory) ? directory : directory?.courses || [];
+  const catalog = matchCourseRows({name}, listed.map(name => ({name})));
+  const known = catalog.length ? catalog : courseMetadataMatches({name}, semester);
+  // Prefer a local official spelling. Clearly labeled teaching groups can be omitted up front.
+  // If the original name is still the best option, try the base name only on a miss.
+  const spelling = known[0]?.name;
+  if (spelling && (names.length > 1 || courseNameKey(spelling) === names[0])) {
+    const fallback = courseNameKey(spelling) === names[0] ? names.at(-1) : name;
+    return [...new Set([spelling, fallback])];
+  }
+  const preferred = splitCourseGroup(name)?.name || name;
+  return [...new Set([preferred, names.at(-1)].filter(Boolean))];
 }
 function isExamCourse(course, semester) {
   return /^(考试|考试课|闭卷(?:考试)?|开卷(?:考试)?)(?:[\s（(].*)?$/.test(String(studyFields(course, semester).examType).trim());
@@ -69,17 +143,20 @@ function closeCoursePage() {
 function coursePageData(page) {
   const {course, semester, type} = page;
   const personal = getCache(cacheKey('self', {semester}) + '_all');
-  const matching = data => (data?.courses || []).filter(c => sameStudyCourse(c, course));
+  const matching = data => matchCourseRows(course, data?.courses || []);
   if (type === 'self' || type === 'electives') {
-    if (matching(personal?.data).length) return {courses:matching(personal.data), complete:true};
+    const full = matching(personal?.data);
+    if (full.length) return {courses:full, complete:true};
     const courses = [];
     const scope = activeAccountScope();
     for (const key of personalCacheKeys(semester)) {
       const entry = cacheEntry(key, scope);
       if (entry?.semester !== semester || !entry.week) continue;
-      matching(readStoredCache(entry.key)?.data).forEach(c => courses.push({...c, week:String(entry.week)}));
+      const cached = readStoredCache(entry.key)?.data;
+      (cached?.courses || []).forEach(c => courses.push({...c, week:String(entry.week)}));
     }
-    if (courses.length) return {courses, complete:false};
+    const partial = matchCourseRows(course, courses);
+    if (partial.length) return {courses:partial, complete:false};
     const known = type === 'self' ? [course] : [];
     return {courses:known, complete:false};
   }

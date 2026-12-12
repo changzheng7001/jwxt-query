@@ -186,15 +186,24 @@ async function doQuery(type, params, forceRefresh) {
       }
       return markFullSemester(res, sem, params.week);
     }
-    case 'courselist': {
-      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&zzdKcSX=&kcid=&kcmc='+encodeURIComponent(params.name||'')+'&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
-      const ch = await netPost('/jsxsd/kbcx/kbxx_kc_ifr', body);
-      return await parseSchedule(ch, 'course');
-    }
+    case 'courselist':
     case 'course': {
-      const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&zzdKcSX=&kcid=&kcmc='+encodeURIComponent(params.name||'')+'&zc1=1&zc2='+semesterWeekCount()+'&jc1=&jc2=';
-      const ch2 = await netPost('/jsxsd/kbcx/kbxx_kc_ifr', body);
-      return markFullSemester(await parseSchedule(ch2, 'course'), sem, params.week);
+      const requested = params.name || '';
+      const candidates = courseQueryNames(requested, sem);
+      const qualified = courseNameParts(requested).length > 1;
+      for (const name of candidates) {
+        const body = 'xnxqh='+sem+'&kbjcmsid='+KBJCMSID+'&skyx=&zzdKcSX=&kcid=&kcmc='+encodeURIComponent(name)+'&zc1=1&zc2='+semesterWeekCount(sem)+'&jc1=&jc2=';
+        const html = await netPost('/jsxsd/kbcx/kbxx_kc_ifr', body);
+        const result = await parseSchedule(html, 'course');
+        if (result.error && !/^(未找到课表|课表为空)$/.test(result.error)) return result;
+        // A broader search may return several numbered versions of the course.
+        const courses = qualified ? matchCourseRows({name:requested}, result.courses || []) : result.courses;
+        if (courses?.length) {
+          const found = {...result, courses, count:courses.length, queryName:name};
+          return type === 'course' ? markFullSemester(found, sem, params.week) : found;
+        }
+      }
+      return {courses:[], error:'未找到这门课的课表'};
     }
     case 'score':
       return fetchScores(params.semester || '');

@@ -823,13 +823,45 @@ const SCHEDULE_TIMES = [
    以前是「按周键去掉 _wN 再拼 _all」，一旦键尾还带星期后缀（_d3）就拼错，
    于是明明有整学期缓存，切周/切天却判成「暂无缓存」。这里先按写入时的拼法精确算一次，
    算不中再扫一遍 localStorage：只要类型、名称、学期对得上就认。 */
+function findCourseScheduleCache(name, semester, filters = {}) {
+  const entries = [];
+  const baseName = courseNameParts(name).at(-1);
+  const wantedWeek = Number(filters.week) || 0;
+  const wantedDay = Number(filters.weekday) || 0;
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key?.startsWith(CK + 'course_')) continue;
+    const entry = cacheEntry(key);
+    if (entry.semester !== semester || courseNameParts(entry.name).at(-1) !== baseName) continue;
+    if (wantedWeek ? entry.week !== wantedWeek || entry.weekday !== wantedDay : !entry.all) continue;
+    entries.push(entry);
+  }
+  const valid = entries.map(entry => ({...entry,cached:readStoredCache(entry.key)}))
+    .filter(entry => Array.isArray(entry.cached?.data.courses) && entry.cached.data.courses.length);
+  let best = null;
+  for (const entry of matchCourseRows({name}, valid)) {
+    const cached = entry.cached;
+    const courses = courseNameKey(entry.name) === courseNameKey(name) ? cached.data.courses :
+      matchCourseRows({name}, cached.data.courses);
+    if (courses.length && (!best || cached.t > best.t)) {
+      best = {...cached, data:{...cached.data,courses,count:courses.length}};
+    }
+  }
+  if (!best && wantedDay) best = findCourseScheduleCache(name, semester, {week:wantedWeek});
+  if (best && wantedDay) {
+    const courses = best.data.courses.filter(course => Number(course.weekday) === wantedDay);
+    best.data = {...best.data,courses,count:courses.length};
+  }
+  return best;
+}
 function findAllSemCache(type, name, semester) {
   var PFX = (typeof CK === 'string') ? CK : 'jwxt_cache_';
   try {
     var k = cacheKey(type, { name: name || '', semester: semester || '' }) + '_all';
     var hit = getCache(k);
-    if (hit && hit.data && Array.isArray(hit.data.courses)) return hit;
+    if (hit && hit.data && Array.isArray(hit.data.courses) && (type !== 'course' || hit.data.courses.length)) return hit;
   } catch (e) {}
+  if (type === 'course') return findCourseScheduleCache(name, semester);
   try {
     var pre = PFX + type + '_';
     for (var i = 0; i < localStorage.length; i++) {
@@ -875,7 +907,9 @@ function scheduleCache(w) {
   if (whole && whole.data && Array.isArray(whole.data.courses)) {
     return {t: whole.t, data: Object.assign({}, whole.data, {week: w, allWeeks: true})};
   }
-  return getCache(cacheKey(S.queryType, params));
+  const weekly = getCache(cacheKey(S.queryType, params));
+  if (S.queryType !== 'course' || weekly?.data.courses?.length) return weekly;
+  return findCourseScheduleCache(params.name, params.semester, params);
 }
 function switchScheduleWeek(w) {
   if (!Number.isInteger(w) || w < 1) return false;

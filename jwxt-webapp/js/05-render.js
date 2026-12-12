@@ -1008,6 +1008,9 @@ function initWeekSwipe() {
     /* 未登录的空壳课表也接手势：切周只是重画空表，不会发请求 */
     var _rcEl = document.getElementById('resultContent');
     if (_rcEl && _rcEl.children && _rcEl.children.length === 0) return;
+    /* 横滑靠 #resultContent 的行内 transform；残留的 fx-in 动画（fill both）会盖掉它 */
+    if (el.classList) el.classList.remove('fx-in');
+    if (el.style && el.style.animation) el.style.animation = '';
     sx = x; sy = y; dx = 0; axis = null; active = true; moved = false;
   }
   function move(x, y, e) {

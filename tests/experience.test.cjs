@@ -162,6 +162,12 @@ test('today cards show time, room, teacher and class without exposing another da
 test('every bundled UI resource matches the source in both Android targets',()=>{
  for(const target of ['cicp-jwxt-android/app/src/main/assets']){assert.equal(rawHtml,fs.readFileSync(path.join(root,target,'index.html'),'utf8'));for(const file of fs.readdirSync(path.join(root,'jwxt-webapp/ui')))assert.deepEqual(fs.readFileSync(path.join(root,'jwxt-webapp/ui',file)),fs.readFileSync(path.join(root,target,'ui',file)));}
 });
+test('week swipe clears leftover fx-in so the current pane itself moves',()=>{
+ const swipe=html.slice(html.indexOf('function initWeekSwipe'),html.indexOf('function showWeekPicker'));
+ assert.ok(swipe.includes("el.classList.remove('fx-in')"),'开始拖动前必须摘掉 fx-in，否则动画的 transform 会盖住行内位移');
+ const fade=html.slice(html.indexOf('function bindResultFade'),html.indexOf('function bindBrowseWatch'));
+ assert.ok(fade.includes("el.classList.remove('fx-in')"),'课表页和空教室页同样要清掉 fx-in');
+});
 test('inline and external scripts parse before release',()=>{
  for(const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g))new vm.Script(script[1]);new vm.Script(experience);
 });

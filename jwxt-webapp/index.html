@@ -1827,7 +1827,27 @@ html[data-theme] body .panel-floating:not(.open){ touch-action:none; }
 .study-tools .small{ justify-self:start; }
 .study-status{ font-size:12px; }
 .study-links{ display:flex; flex-wrap:wrap; gap:6px; }
-.study-link,.course-entry{ color:var(--accent); text-decoration:underline; overflow-wrap:anywhere; }
+.study-link{ color:var(--accent); text-decoration:underline; overflow-wrap:anywhere; }
+.elective-course-name{ min-width:9rem; }
+button.course-entry{
+  display:block;
+  width:100%;
+  min-height:0;
+  padding:0;
+  border:0;
+  border-radius:2px;
+  background:none;
+  box-shadow:none;
+  color:inherit;
+  font:inherit;
+  text-align:inherit;
+  text-decoration:underline;
+  text-decoration-color:var(--ink-light);
+  text-underline-offset:.18em;
+  overflow-wrap:break-word;
+}
+button.course-entry:active{ transform:none; }
+button.course-entry:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
 .gpa-formula{ padding:14px; }
 .gpa-formula p{ margin:8px 0; }
 .source-button{ position:fixed; left:12px; bottom:calc(14px + var(--sab,0px)); z-index:310; width:30px; height:30px; padding:0; border-radius:50%; border:1px solid rgba(127,127,127,.42); background:#777; color:#fff; opacity:.76; touch-action:none; font:italic 16px Georgia,serif; }

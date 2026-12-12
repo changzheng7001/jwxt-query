@@ -750,13 +750,16 @@ function renderElectivesPane(el, data) {
   // 先显示表格形式，确保能看到数据
   var headers = Object.keys(data.electives[0]);
   var h = '<div class="table-wrap"><table><thead><tr>';
-  headers.forEach(function(hd) { h += '<th>'+esc(hd)+'</th>'; });
+  const isCourseName = header => header === '课程名称' || header === '课程名';
+  headers.forEach(function(hd) {
+    h += '<th' + (isCourseName(hd) ? ' class="elective-course-name"' : '') + '>' + esc(hd) + '</th>';
+  });
   h += '</tr></thead><tbody>';
   data.electives.forEach(function(row, index) {
     h += '<tr>';
     headers.forEach(function(hd) {
       const value = esc(row[hd]);
-      h += '<td>' + ((hd === '课程名称' || hd === '课程名') && value ?
+      h += '<td>' + (isCourseName(hd) && value ?
         '<button type="button" class="course-entry" onclick="openElectiveCourse('+index+')">'+value+'</button>' : value) + '</td>';
     });
     h += '</tr>';

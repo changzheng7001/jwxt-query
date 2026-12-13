@@ -23,7 +23,10 @@ function splitCourseGroup(name, classes) {
   const suffix = name.match(/^(.*)[（(]([^()（）]*)[)）]$/);
   if (!suffix || !suffix[1].trim()) return null;
   const group = suffix[2].trim();
+  // 教务的短班号也可能省略“班”字，例如 25政工三A。
+  const compactClassCode = /^[0-9]{2}\p{Script=Han}+[0-9]*[A-Za-z]$/u.test(group);
   if (!group || (group !== classes &&
+      !compactClassCode &&
       !/(?:班[\d一二三四五六七八九十]*|[0-9]{2,4}级|第?[\d一二三四五六七八九十]+组)$/.test(group))) return null;
   return {name:suffix[1].trim(), group};
 }

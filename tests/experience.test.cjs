@@ -38,7 +38,7 @@ function floatContext(heights) {
   ctx.window.innerWidth=390;
   ctx.FLOAT_PANEL_IDS.forEach((id,index)=>{
     elements[id]={
-      id, classList:classes(), style:{}, offsetWidth:258,
+      id, classList:classes(), style:{removeProperty(name){delete this[name];}}, offsetWidth:258,
       querySelector:selector=>selector==='.card' ? {scrollHeight:heights[index]} : null
     };
   });
@@ -76,7 +76,9 @@ test('expanded panels share the screen when their content is taller than the vie
     if(index) assert.ok(top(id)>=top(ids[index-1])+height(ids[index-1])+6.99);
     assert.ok(height(id)>0 && top(id)+height(id)<=562.01);
   });
+  elements.querySection.style.width='258px';
   ctx.resetFloatLayout();
+  assert.equal(elements.querySection.style.width,undefined);
   ids.forEach(id=>{
     assert.ok(!elements[id].classList.contains('open'));
     assert.ok(elements[id].classList.contains('panel-floating'));
@@ -352,4 +354,31 @@ test('course queries use a cached official title or retry once without the trail
  assert.deepEqual(names.splice(0),['证据法学']);
  await ctx.doQuery('course',{name:'法理学（法学一班）'});
  assert.deepEqual(names,['法理学']);
+});
+
+test('compact class codes are separated from the title without removing a course sequence', () => {
+ const {ctx}=context();
+ vm.runInContext(fn('splitCourseGroup'),ctx);
+ const course=ctx.splitCourseGroup('大学英语(三)(25政工三A)');
+ assert.equal(course.name,'大学英语(三)');
+ assert.equal(course.group,'25政工三A');
+ assert.equal(ctx.splitCourseGroup('大学英语（三）（25政工三A）').name,'大学英语（三）');
+ for (const title of ['形势与政策(三)','大学英语(A)','大学英语（双语）','计算机基础(25GPA)']) {
+   assert.equal(ctx.splitCourseGroup(title),null,title);
+ }
+});
+
+test('a stale result fade cannot override the transform on timetable pages', t => {
+ const {JSDOM}=require('jsdom');
+ const {window:w}=new JSDOM(rawHtml);
+ t.after(()=>w.close());
+ const result=w.document.getElementById('resultContent');
+ result.classList.add('fx-in');
+ assert.equal(w.getComputedStyle(result).animationName,'fxIn');
+ for (const type of ['schedule-result','empty-result']) {
+   w.document.body.classList.add(type);
+   assert.notEqual(w.getComputedStyle(result).animationName,'fxIn',type);
+   w.document.body.classList.remove(type);
+ }
+ assert.equal(w.getComputedStyle(result).animationName,'fxIn');
 });

@@ -1321,7 +1321,8 @@ html[data-theme="dark"] .fx-ripple{ background:rgba(255,255,255,.26); }
 
 /* 结果区内容淡入 */
 @keyframes fxIn{ from{ opacity:0; transform:translateY(10px); } to{ opacity:1; transform:none; } }
-#resultContent.fx-in{ animation:fxIn .3s cubic-bezier(.22,.61,.36,1) both; }
+/* 课表切页靠 transform 跟手，旧的淡入动画不能覆盖手势位移。 */
+body:not(.schedule-result):not(.empty-result) #resultContent.fx-in{ animation:fxIn .3s cubic-bezier(.22,.61,.36,1) both; }
 
 /* 列表滚动边缘渐隐（V319 加的上下白蒙版）已按反馈整段删除：滑动时它会在面板上下各压一条白色带。 */
 

@@ -161,8 +161,10 @@
         /* 课表页不做整块淡入：横向滑动切周时 #resultContent 每次换内容都会重播这段动画，
            看上去就是「滑完课表往上飘一下」，把原本的手感改掉了。其它页面保留。
            空教室页同理：切楼/切周已经由相邻页同步滑入接管，整块淡入只会闪一下。 */
-        if (document.body.classList.contains('schedule-result')) return;
-        if (document.body.classList.contains('empty-result')) return;
+        if (document.body.matches('.schedule-result, .empty-result')) {
+          el.classList.remove('fx-in');
+          return;
+        }
         try {
           el.classList.remove('fx-in');
           void el.offsetWidth;              // 强制重排，动画才会重播

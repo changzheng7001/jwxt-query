@@ -942,7 +942,7 @@ function initWeekSwipe() {
   if (!el || el._swipeInited) return;
   el._swipeInited = true;
   const ghost = document.createElement('div'); ghost.id = 'weekGhost';
-  ghost.style.cssText = 'position:absolute;inset:0;display:none;pointer-events:none;overflow:hidden;z-index:2';
+  ghost.style.cssText = 'position:absolute;top:0;right:0;bottom:0;left:0;display:none;pointer-events:none;overflow:hidden;z-index:2';
   el.parentElement.style.position = 'relative'; el.parentElement.appendChild(ghost);
   let sx = 0, sy = 0, dx = 0, axis = null, active = false, adjacent = null, moved = false;
   /* 单日列表横滑只动卡片层（.tl-cards），日期条留在原地不动 */

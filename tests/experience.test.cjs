@@ -192,6 +192,18 @@ test('scripts stay within the syntax the on-device WebView understands',()=>{
    }
  }
 });
+test('styles stay within the CSS the on-device WebView understands',()=>{
+ /* 真机 WebView 是 Chrome 84：inset 简写要 87 才认，被当成无效声明直接丢掉，
+    position:fixed 的元素就退化成「留在原位置、宽度按内容撑开」，
+    课表整页挤成一条就是它造成的。这里锁住不许再用。 */
+ const css=[['index.html',rawHtml],['ui/app.css',fs.readFileSync(path.join(root,'jwxt-webapp/ui/app.css'),'utf8')]];
+ for(const f of fs.readdirSync(path.join(root,'jwxt-webapp/js')))css.push(['js/'+f,fs.readFileSync(path.join(root,'jwxt-webapp/js',f),'utf8')]);
+ for(const [name,src] of css){
+   src.split('\n').forEach((line,i)=>{
+     assert.ok(!/(^|[{;\s])inset\s*:/.test(line),name+' 第 '+(i+1)+' 行用了 Chrome 87 才支持的 inset 简写');
+   });
+ }
+});
 test('inline and external scripts parse before release',()=>{
  for(const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g))new vm.Script(script[1]);new vm.Script(experience);
 });

@@ -1494,7 +1494,7 @@ function emptyResetSlide(p) {
   p.stage._ebFinish = null;
   p.cur.style.transition = '';
   p.cur.style.transform = '';
-  p.ghost.replaceChildren();
+  p.ghost.innerHTML='';
   p.ghost.style.display = 'none';
   p.ghost.style.transition = '';
   p.ghost.style.transform = '';

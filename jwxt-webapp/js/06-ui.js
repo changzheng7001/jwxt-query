@@ -282,7 +282,7 @@ var browseRequest = 0;
 
 async function openBrowse(type, forceRefresh, offlineKey) {
   var titles = {teacher:'全校教师', class:'全校班级', classroom:'全校教室', course:'全校课程'};
-  if (!Object.hasOwn(titles, type)) return;
+  if (!hasOwn(titles, type)) return;
   var request = ++browseRequest;
   var semester = selectedSemester();
   if (S.browseType !== type) {
@@ -825,14 +825,14 @@ const SCHEDULE_TIMES = [
    算不中再扫一遍 localStorage：只要类型、名称、学期对得上就认。 */
 function findCourseScheduleCache(name, semester, filters = {}) {
   const entries = [];
-  const baseName = courseNameParts(name).at(-1);
+  const baseName = lastOf(courseNameParts(name));
   const wantedWeek = Number(filters.week) || 0;
   const wantedDay = Number(filters.weekday) || 0;
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
     if (!key?.startsWith(CK + 'course_')) continue;
     const entry = cacheEntry(key);
-    if (entry.semester !== semester || courseNameParts(entry.name).at(-1) !== baseName) continue;
+    if (entry.semester !== semester || lastOf(courseNameParts(entry.name)) !== baseName) continue;
     if (wantedWeek ? entry.week !== wantedWeek || entry.weekday !== wantedDay : !entry.all) continue;
     entries.push(entry);
   }

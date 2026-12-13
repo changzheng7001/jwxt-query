@@ -42,9 +42,9 @@ function matchCourseRows(course, rows) {
   if (codes.size > 1) return [];
   const names = new Set(candidates.map(row => courseNameKey(row.name)));
   if (names.size > 1 && !(codes.size === 1 && candidates.every(row => courseCodeKey(row.code)))) return [];
-  if (targetNames.length > 1 && names.has(targetNames.at(-1)) && compatible.some(row => {
+  if (targetNames.length > 1 && names.has(lastOf(targetNames)) && compatible.some(row => {
     const parts = courseNameParts(row.name);
-    return parts.at(-1) === targetNames.at(-1) && !names.has(parts[0]);
+    return lastOf(parts) === lastOf(targetNames) && !names.has(parts[0]);
   })) return [];
   return candidates;
 }
@@ -66,7 +66,7 @@ function courseMetadata(semester) {
   }
   function add(row) {
     if (!row.name) return;
-    index(names, courseNameParts(row.name).at(-1), row);
+    index(names, lastOf(courseNameParts(row.name)), row);
     index(codes, courseCodeKey(row.code), row);
   }
   const electives = getCache(cacheKey('electives', {semester}));
@@ -88,7 +88,7 @@ function electiveCourse(row) {
 function courseMetadataMatches(course, semester) {
   const {names,codes} = courseMetadata(semester);
   return matchCourseRows(course, codes.get(courseCodeKey(course.code)) ||
-    names.get(courseNameParts(course.name).at(-1)) || []);
+    names.get(lastOf(courseNameParts(course.name))) || []);
 }
 function studyFields(course, semester) {
   const matches = courseMetadataMatches(course, semester);
@@ -110,11 +110,11 @@ function courseQueryNames(name, semester) {
   // If the original name is still the best option, try the base name only on a miss.
   const spelling = known[0]?.name;
   if (spelling && (names.length > 1 || courseNameKey(spelling) === names[0])) {
-    const fallback = courseNameKey(spelling) === names[0] ? names.at(-1) : name;
+    const fallback = courseNameKey(spelling) === names[0] ? lastOf(names) : name;
     return [...new Set([spelling, fallback])];
   }
   const preferred = splitCourseGroup(name)?.name || name;
-  return [...new Set([preferred, names.at(-1)].filter(Boolean))];
+  return [...new Set([preferred, lastOf(names)].filter(Boolean))];
 }
 function isExamCourse(course, semester) {
   return /^(考试|考试课|闭卷(?:考试)?|开卷(?:考试)?)(?:[\s（(].*)?$/.test(String(studyFields(course, semester).examType).trim());

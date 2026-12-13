@@ -23,7 +23,9 @@ function storage(entries={}){const map=new Map(Object.entries(entries));return {
 function context(){
  const elements={},attrs={},body={classList:classes()},bridge={dark:false};
  const ctx={console,Set,Array,Math,Date,Number,String,JSON,parseInt,setTimeout,clearTimeout,requestAnimationFrame:()=>1,localStorage:storage(),getComputedStyle:e=>({display:e.display||'block'}),FLOAT_PANEL_IDS:['todaySection','browseNav','querySection','cacheInfoSection'],window:{innerHeight:640,Android:{getSystemDarkMode:()=>bridge.dark,setStatusTheme:d=>bridge.applied=d},matchMedia:()=>({matches:false})},document:{body,documentElement:{style:{},setAttribute:(k,v)=>attrs[k]=v},getElementById:id=>elements[id]}};
- ctx.Android=ctx.window.Android;vm.createContext(ctx);vm.runInContext(experience,ctx);vm.runInContext(fn('setThemeMode')+'\n'+fn('toggleTheme')+'\n'+fn('esc'),ctx);return {ctx,elements,attrs,body,bridge};
+ ctx.Android=ctx.window.Android;ctx.hasOwn=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+ ctx.lastOf=a=>(a&&a.length)?a[a.length-1]:undefined;
+ vm.createContext(ctx);vm.runInContext(experience,ctx);vm.runInContext(fn('setThemeMode')+'\n'+fn('toggleTheme')+'\n'+fn('esc'),ctx);return {ctx,elements,attrs,body,bridge};
 }
 test('system appearance follows Android and manual selection survives system changes',()=>{
  const {ctx,attrs,bridge}=context();ctx.setThemeMode('system');assert.equal(attrs['data-theme'],'');bridge.dark=true;ctx.window.onSystemThemeChanged();assert.equal(attrs['data-theme'],'dark');assert.equal(bridge.applied,true);
@@ -176,6 +178,19 @@ test('course name suffix keeps ordinals but still splits class codes',()=>{
  const split=ctx.splitCourseGroup('大学英语(三)(25政工三A)','');
  assert.equal(split.name,'大学英语(三)');
  assert.equal(split.group,'25政工三A');
+});
+test('scripts stay within the syntax the on-device WebView understands',()=>{
+ /* 真机是 Android 11 + 系统 WebView（Chrome 8x）。这些写法会让整份脚本语法失败，
+    表现成「某个函数凭空不见了」，所以发布前必须扫一遍。 */
+ const bad=[/\|\|=/,/&&=/,/\?\?=/,/Object\.hasOwn/,/\.replaceChildren\(/,/\.at\(\s*-?\d/,/\.replaceAll\(/,/structuredClone\(/,/\.findLast\(/,/\.toSorted\(/];
+ const files=[['index.html',rawHtml],['ui/experience.js',experience]];
+ for(const f of fs.readdirSync(path.join(root,'jwxt-webapp/js')))files.push(['js/'+f,fs.readFileSync(path.join(root,'jwxt-webapp/js',f),'utf8')]);
+ for(const [name,src] of files){
+   for(const re of bad){
+     const hit=src.split('\n').findIndex(l=>re.test(l)&&!/^\s*(\/\/|\*|\/\*)/.test(l));
+     assert.equal(hit,-1,name+' 第 '+(hit+1)+' 行用了当前 WebView 不支持的写法：'+re);
+   }
+ }
 });
 test('inline and external scripts parse before release',()=>{
  for(const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g))new vm.Script(script[1]);new vm.Script(experience);

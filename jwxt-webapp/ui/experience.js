@@ -79,7 +79,7 @@ function cacheEntry(key, scope) {
   var match = storageKey.match(/^(browse_(?:teacher|classroom|class|course)|[^_]+)(?:_(.*))?$/);
   if (!match) return null;
   var aliases = {teachers:'browse_teacher', classes:'browse_class', classrooms:'browse_classroom', courses:'browse_course'};
-  var kind = Object.hasOwn(aliases, match[1]) ? aliases[match[1]] : match[1];
+  var kind = hasOwn(aliases, match[1]) ? aliases[match[1]] : match[1];
   var tail = match[2] || '';
   if (['self','score','gpa','progress','exam','electives'].includes(kind)) {
     var owner = tail.match(/^u([a-z0-9]+)(?:_|$)/);
@@ -91,14 +91,14 @@ function cacheEntry(key, scope) {
   var withSemester = fields && /^\d{4}-/.test(fields[1]);
   var named = ['teacher','classroom','class','course'].includes(kind);
   var name = named ? (fields ? tail.slice(0, fields.index) : tail) : '';
-  var browse = kind.startsWith('browse_') && Object.hasOwn(CACHE_LABELS, kind);
+  var browse = kind.startsWith('browse_') && hasOwn(CACHE_LABELS, kind);
   return {
     key:storageKey, kind:kind, browse:browse, type:browse ? kind.slice(7) : kind,
     name:name, semester:withSemester ? fields[1] : '',
     week:fields ? Number(fields[withSemester ? 2 : 1]) || 0 : 0,
     weekday:fields ? Number(fields[withSemester ? 3 : 2]) || 0 : 0,
     all:!!(withSemester && fields[4]),
-    link: Object.hasOwn(CACHE_LABELS, kind) && (!named || !!name)
+    link: hasOwn(CACHE_LABELS, kind) && (!named || !!name)
   };
 }
 function cacheInventory(storage, scope) {
@@ -115,13 +115,14 @@ function cacheInventory(storage, scope) {
     entry.damaged = !obj || obj.data == null || !!obj.data.error;
     entry.time = obj && Number(obj.t) || 0;
     var size = (key.length + raw.length) * 2;
-    var category = Object.hasOwn(CACHE_LABELS, entry.kind) ? CACHE_LABELS[entry.kind] : '其他数据';
+    var category = hasOwn(CACHE_LABELS, entry.kind) ? CACHE_LABELS[entry.kind] : '其他数据';
     var id = JSON.stringify([entry.kind,entry.name,entry.semester,entry.link ? '' : entry.key]);
     var item = merged.get(id);
     if (!item) {
       item = {label:entry.name || category, semester:entry.semester, records:[], bytes:0, time:0, damaged:true};
       merged.set(id, item);
-      (groups[category] ||= []).push(item);
+      if (!groups[category]) groups[category] = [];
+      groups[category].push(item);
     }
     item.records.push(entry);
     item.bytes += size;
@@ -203,7 +204,7 @@ function renderCacheInventory(info, opts = {}) {
 }
 
 function initExperience() {
-  var grid=document.getElementById('typeGrid'),buttons={};grid.querySelectorAll('.type-btn').forEach(function(b){buttons[b.dataset.v]=b;});grid.replaceChildren();
+  var grid=document.getElementById('typeGrid'),buttons={};grid.querySelectorAll('.type-btn').forEach(function(b){buttons[b.dataset.v]=b;});grid.innerHTML='';
   [['常用课表',['self','teacher','classroom','class','course']],['学习与教务',['score','gpa','progress','exam','electives','empty']]].forEach(function(group){var title=document.createElement('div');title.className='entry-heading';title.textContent=group[0];grid.appendChild(title);group[1].forEach(function(id){if(buttons[id]){var icon=document.createElement('span');icon.className='entry-icon';icon.setAttribute('aria-hidden','true');icon.innerHTML=experienceIcon(id);buttons[id].prepend(icon);grid.appendChild(buttons[id]);}});});
   FLOAT_PANEL_IDS.forEach(function(id){
     var el=document.getElementById(id),header=el.querySelector('.card-header'),tab=el.querySelector('.fd-tab');

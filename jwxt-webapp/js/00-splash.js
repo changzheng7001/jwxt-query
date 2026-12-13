@@ -1,3 +1,11 @@
+
+/* ---- 老 WebView（Chrome 8x）兼容 helper ----
+   真机（Android 11 / 系统 WebView 83~84）不认识一批较新的内置方法与运算符；
+   这些一旦出现在任何脚本里，整份文件会直接语法失败，表现为某个函数「凭空消失」。
+   统一用下面的 helper 代替：hasOwn(obj,key) / lastOf(arr)。 */
+function hasOwn(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
+function lastOf(arr) { return arr && arr.length ? arr[arr.length - 1] : undefined; }
+
 /* ==== 入场动画控制器 ====
    只在第一次绘制时工作：HTML 本地加载 = 首帧就是品牌层，
    不会出现“先闪一下空白页再播动画”。

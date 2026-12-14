@@ -165,7 +165,7 @@
            它的 animation-fill-mode 是 both，动画结束后仍占着 transform，
            会把横滑切周时写在 #resultContent 上的行内位移整条吃掉——
            看起来就是相邻周滑进来、当前周死死不动。 */
-        if (document.body.classList.contains('schedule-result') || document.body.classList.contains('empty-result')) {
+        if (document.body.matches('.schedule-result, .empty-result')) {
           el.classList.remove('fx-in');
           return;
         }

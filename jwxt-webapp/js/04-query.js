@@ -293,22 +293,46 @@ async function doQuery(type, params, forceRefresh) {
         }
         return list;
       };
-      const groups = [];
-      for (let bi = 0; bi < batches.length; bi++) {
-        const batch = batches[bi][0], path = batches[bi][1];
-        const body = 'xqlbmc=' + encodeURIComponent(batch) + '&xnxqid=' + encodeURIComponent(sem) +
-          '&xs0101id=&pageIndex=1';
+      const fetchBatch = async (batch, path) => {
         let list = [];
-        try { list = collectExamRows(await netPost(path, body)); } catch (e) { list = []; }
-        if (list.length) groups.push([batch, list]);
-        /* 期末是绝大多数人要看的，有了就不再多跑四次请求 */
-        if (groups.length && batch === '期末') break;
-      }
-      let exams = [];
-      if (groups.length === 1) exams = groups[0][1];
-      else for (let gi = 0; gi < groups.length; gi++) {
-        groups[gi][1].forEach(row => exams.push(Object.assign({批次: groups[gi][0]}, row)));
-      }
+        /* 教务这套列表默认一页全出；只有页面真的出现下一页链接时才继续翻，最多 3 页 */
+        for (let page = 1; page <= 3; page++) {
+          const paged = 'xqlbmc=' + encodeURIComponent(batch) + '&xnxqid=' + encodeURIComponent(sem) +
+            '&xs0101id=&pageIndex=' + page;
+          let html = '';
+          try { html = await netPost(path, paged); } catch (e) { break; }
+          list = list.concat(collectExamRows(html));
+          if (!new RegExp('pageIndex=' + (page + 1) + '(?!\\d)').test(html)) break;
+        }
+        return list;
+      };
+      /* 五个批次并发拉，老机型同步桥下串行要好几秒；任何一个失败都当空 */
+      const groups = [];
+      const all = await Promise.all(batches.map(b => fetchBatch(b[0], b[1]).catch(() => [])));
+      all.forEach((list, i) => { if (list.length) groups.push([batches[i][0], list]); });
+      /* 五个批次全部查完再合并：期末有数据也照样补查提前期末/平时考察，
+         否则随堂考、提前考会整块消失。教务偶尔把同一条考试同时挂在多个批次里，
+         按 课程编号+时间+考场 去重，保留先出现的那一批（期末优先）。 */
+      const seen = Object.create(null);
+      const merged = [];
+      groups.forEach(gp => {
+        const batch = gp[0], list = gp[1];
+        list.forEach(row => {
+          const code = row['课程编号'] || row['课程代码'] || row['课程名称'] || '';
+          const when = row['考试时间'] || row['考试日期'] || '';
+          const room = row['考场'] || row['考试教室'] || row['考试地点'] || row['地点'] || '';
+          /* 时间、教室都空时（随堂考只给周次/节次的情况）不能只按课程号合并，
+             否则同一门课的两场考试会被吞成一条。 */
+          const sig = (when || room) ? [code, when, room].join('|') : [code, '#', row['序号'] || row['考试周次'] || ''].join('|');
+          if (seen[sig]) return;
+          seen[sig] = 1;
+          merged.push(Object.assign({批次: batch}, row));
+        });
+      });
+      /* 只有一批有数据时，“批次”这一列没有信息量，去掉 */
+      const kinds = [];
+      merged.forEach(r => { if (kinds.indexOf(r['批次']) < 0) kinds.push(r['批次']); });
+      const exams = kinds.length <= 1 ? merged.map(r => { const c = Object.assign({}, r); delete c['批次']; return c; }) : merged;
       return {exams, count: exams.length, semester: sem};
     }
     case 'profile': {

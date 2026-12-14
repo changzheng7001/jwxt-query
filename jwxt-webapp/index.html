@@ -255,18 +255,63 @@ body.show-settings #settingsSection{ padding-left:18px !important; padding-right
 /* 磁贴是浮在右边缘的一层，设置页里压暗一点、不吃掉正文宽度 */
 body.show-settings .panel-floating:not(.open){ opacity:.92; }
 
-/* 考试安排：宽表格在手机上要横滑才能看到时间，改成竖排卡片 */
-.exam-list{ display:flex; flex-direction:column; gap:10px; padding:4px 2px 60px; }
-.exam-card{ padding:14px 15px; border:1px solid var(--glass-border, rgba(255,255,255,.72)); border-left:3px solid var(--pink-deep); border-radius:16px; background:rgba(255,253,248,.74); -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); box-shadow:0 6px 18px rgba(30,52,33,.06); }
+/* 这六块内容只通过磁贴展示：旧版卡片外观（描边/米色底/阴影/下划线标题）一律不再保留。
+   磁贴逻辑哪怕整份失效，露出来的也只是纯内容，不会再变成另一套旧 UI。 */
+#todaySection>.card,#querySection>.card,#browseNav>.card,#cacheInfoSection>.card,#siteSection>.card,#settingsTile>.card{
+  border:0; border-radius:0; background:transparent; box-shadow:none; padding:0; margin:0;
+}
+#todaySection>.card .card-header,#querySection>.card .card-header,#browseNav>.card .card-header,
+#cacheInfoSection>.card .card-header,#siteSection>.card .card-header,#settingsTile>.card .card-header{
+  border-bottom:0; padding-bottom:0; margin-bottom:8px;
+}
+#todaySection>.card .card-header .mono,#querySection>.card .card-header .mono,
+#browseNav>.card .card-header .mono,#cacheInfoSection>.card .card-header .mono,
+#siteSection>.card .card-header .mono,#settingsTile>.card .card-header .mono{
+  color:var(--ink-light); font-size:11px;
+}
+
+/* 考试安排：宽表格在手机上要横滑才能看到时间，改成竖排玻璃卡片（材质同课程详情弹层） */
+.exam-list{ display:flex; flex-direction:column; gap:11px; padding:4px 2px 60px; }
+.exam-card{
+  position:relative; padding:15px 16px 14px; border-radius:20px; overflow:hidden;
+  background:linear-gradient(150deg, rgba(255,255,255,.74), rgba(255,255,255,.34) 46%, rgba(255,255,255,.58));
+  -webkit-backdrop-filter:blur(26px) saturate(185%); backdrop-filter:blur(26px) saturate(185%);
+  border:1px solid rgba(255,255,255,.85);
+  box-shadow:0 16px 34px rgba(25,37,28,.14), 0 2px 7px rgba(25,37,28,.07), inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(120,135,115,.12);
+  transition:transform .12s ease;
+}
+.exam-card::before{ content:''; position:absolute; top:-20%; left:4%; right:4%; height:70%; border-radius:50%; background:linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,0) 72%); filter:blur(6px); pointer-events:none; }
+.exam-card::after{ content:''; position:absolute; top:0; right:0; bottom:0; left:0; border-radius:inherit; pointer-events:none; box-shadow:inset 0 0 0 1px rgba(255,255,255,.20); }
+.exam-card:active{ transform:scale(.985); }
 .exam-when{ font-size:12.5px; font-weight:650; color:var(--pink-deep); letter-spacing:.01em; }
 .exam-name{ margin:5px 0 7px; font-size:16px; font-weight:700; line-height:1.35; color:var(--ink); overflow-wrap:anywhere; }
 .exam-meta{ display:flex; flex-wrap:wrap; gap:3px 12px; font-size:12.5px; color:var(--ink-2, var(--ink-light)); }
 .exam-sub{ margin-top:7px; font-size:10.5px; color:var(--ink-light); }
-html[data-theme="dark"] .exam-card{ background:rgba(28,32,27,.66); border-color:rgba(218,241,215,.16); border-left-color:#d79db2; box-shadow:none; }
+.exam-note{ margin-top:7px; padding-top:7px; border-top:1px solid rgba(120,140,115,.20); font-size:11px; line-height:1.5; color:var(--ink-light); overflow-wrap:anywhere; }
+/* 考试详情（点卡片弹出的底部玻璃层，标题区与课程详情同构） */
+.exam-dhead{ text-align:center; margin:2px 0 14px; }
+.exam-dwhen{ font:650 12.5px/1.35 var(--ap-font); color:var(--pink-deep); letter-spacing:.01em; }
+.exam-dname-btn{ display:inline-flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:6px; max-width:100%; padding:4px 9px; margin:6px 0 0; border:0; border-radius:12px; background:transparent; font-family:var(--ap-font); font-size:17px; font-weight:700; line-height:1.35; color:#232a22; letter-spacing:-.01em; text-align:center; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.exam-dname-btn span{ white-space:normal; overflow-wrap:anywhere; }
+.exam-dname-btn i{ font:600 10px/1 var(--ap-font); font-style:normal; color:#5f8259; white-space:nowrap; border:1px solid rgba(95,130,89,.45); border-radius:99px; padding:3px 7px; }
+.exam-dname-btn:active{ background:rgba(112,145,101,.16); }
+.exam-dfield{ display:block; width:100%; text-align:left; padding:9px 12px; border-radius:14px; background:rgba(255,255,255,.80); border:1px solid rgba(255,255,255,.95); box-shadow:0 2px 8px rgba(28,44,30,.08); font-family:var(--ap-font); color:#332e27; }
+.exam-dfield.wide{ grid-column:1 / -1; }
+.exam-dk{ font:600 10px/1 var(--ap-font); letter-spacing:.1em; color:#6d7a67; }
+.exam-dv{ display:block; margin-top:5px; font:600 14px/1.35 var(--ap-font); overflow-wrap:anywhere; }
+html[data-theme="dark"] .exam-card::before{ opacity:.35; }
+html[data-theme="dark"] .exam-card{ background:linear-gradient(145deg, rgba(247,250,240,.18), rgba(216,225,202,.07) 50%, rgba(255,255,255,.14)); border-color:rgba(255,255,255,.22); box-shadow:0 14px 30px rgba(0,0,0,.44), inset 0 1px 0 rgba(255,255,255,.30), inset 0 -1px 0 rgba(255,255,255,.07); }
 html[data-theme="dark"] .exam-when{ color:#e6a8bd; }
 html[data-theme="dark"] .exam-name{ color:#efe7d6; }
 html[data-theme="dark"] .exam-meta{ color:#c8c0b2; }
 html[data-theme="dark"] .exam-sub{ color:#9c9486; }
+html[data-theme="dark"] .exam-note{ border-top-color:rgba(218,241,215,.16); }
+html[data-theme="dark"] .exam-dname-btn{ color:#f3eee1; }
+html[data-theme="dark"] .exam-dname-btn i{ color:#a9c9a2; border-color:rgba(169,201,162,.45); }
+html[data-theme="dark"] .exam-dfield{ background:rgba(255,255,255,.10); border-color:rgba(255,255,255,.16); box-shadow:none; color:#efe9db; }
+html[data-theme="dark"] .exam-dk{ color:#a9b3a2; }
+html[data-style="classic"] .exam-card{ background:var(--cream); -webkit-backdrop-filter:none; backdrop-filter:none; box-shadow:0 2px 8px rgba(0,0,0,.08); }
+html[data-style="classic"] .exam-card::after{ display:none; }
 
 .table-wrap{ overflow-x: auto; -webkit-overflow-scrolling: touch; }table{ width: 100%; border-collapse: collapse; font-size: 12px; }th{ text-align: left; padding: 8px 6px; background: var(--cream-2); border-bottom: 2px solid var(--green); font-family: var(--mono); font-size: 9px; letter-spacing: 0.1em; color: var(--green); white-space: nowrap; }td{ padding: 8px 6px; border-bottom: 1px solid var(--line); }tr:nth-child(even) td{ background: var(--row); }.failed{ color: var(--pink-deep); font-weight: 600; }/* GPA */
 .gpa-hero{ background: linear-gradient(135deg, var(--green-lite), var(--green-deep)); border-radius: 14px; padding: 20px; text-align: center; margin-bottom: 14px;
@@ -2011,7 +2056,7 @@ window.__JSLOG = [];
 <main id="main">
 
   <!-- 今日课程（结果页浮窗） -->
-  <section id="todaySection">
+  <section id="todaySection" class="panel-floating">
     <div class="card card-green">
       <div class="card-header">
         <span class="mono">今日课表</span>
@@ -2022,7 +2067,7 @@ window.__JSLOG = [];
     <div class="fd-tab" onclick="if(this.parentElement._justDragged)return;toggleFloat('todaySection')">今日</div>
   </section>
 
-  <section id="querySection">
+  <section id="querySection" class="panel-floating">
     <div class="card card-pink">
       <div class="card-header"><span class="mono">查询参数</span></div>
       <div class="type-grid" id="typeGrid"></div>
@@ -2054,7 +2099,7 @@ window.__JSLOG = [];
   </section>
 
   <!-- 浏览入口 -->
-  <section id="browseNav">
+  <section id="browseNav" class="panel-floating">
     <div class="card card-green">
       <div class="card-header"><span class="mono">全校查询</span></div>
       <div class="btn-group" style="display:grid; grid-template-columns:repeat(4,1fr); gap:6px;">
@@ -2068,7 +2113,7 @@ window.__JSLOG = [];
   </section>
 
   <!-- 缓存信息（结果页浮窗） -->
-  <section id="cacheInfoSection">
+  <section id="cacheInfoSection" class="panel-floating">
     <div class="card card-green">
       <div class="card-header" onclick="toggleCacheInfo()" style="cursor:pointer; user-select:none;">
         <span class="mono">缓存管理</span>
@@ -2082,7 +2127,7 @@ window.__JSLOG = [];
   </section>
 
   <!-- 官网跳转磁贴 -->
-  <section id="siteSection" class="no-panel">
+  <section id="siteSection" class="no-panel panel-floating">
     <div class="card card-pink">
       <div class="card-header"><span class="mono">教务官网</span></div>
       <div style="padding:2px 0 10px; font-size:11px; color:var(--ink-light); line-height:1.7;">打开教务系统官网对应页面</div>
@@ -2092,7 +2137,7 @@ window.__JSLOG = [];
   </section>
 
   <!-- 设置磁贴（与官网磁贴同款，点击跳动后进设置） -->
-  <section id="settingsTile">
+  <section id="settingsTile" class="panel-floating">
     <div class="card"><div class="card-header"><span class="mono">设置</span></div></div>
     <div class="fd-tab" onclick="if(this.parentElement._justDragged)return;onSettingsTabTap()">设置</div>
   </section>
@@ -2153,7 +2198,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V341</span>
+    <span class="settings-version" id="appVNum">V342</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -2226,7 +2271,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.59 · V341</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.60 · V342</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>

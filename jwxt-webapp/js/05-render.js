@@ -703,6 +703,99 @@ function renderProgressPane(el, data) {
   el.innerHTML = h + '</tbody></table></div>';
 }
 
+/* 考试表两种结构：期末表（考场/授课教师/考试时间）与随堂考表（考试教室/监考教师/周次+星期+节次）。
+   抽成模块级函数，卡片和详情弹层共用同一套取值规则。 */
+function examPick(row, keys) {
+  for (let i = 0; i < keys.length; i++) {
+    const v = row[keys[i]];
+    if (v != null && String(v).trim()) return String(v).trim();
+  }
+  return '';
+}
+const EXAM_CN = ['', '一', '二', '三', '四', '五', '六', '日'];
+function examWhen(row) {
+  const direct = examPick(row, ['考试时间', '考试日期']);
+  if (direct) return direct;
+  const wk = examPick(row, ['考试周次']), wd = examPick(row, ['考试星期']), jc = examPick(row, ['考试节次']);
+  const parts = [];
+  if (wk) parts.push(/^第/.test(wk) ? wk : '第' + wk + '周');
+  if (wd) parts.push(/^星期/.test(wd) ? wd : '星期' + (EXAM_CN[parseInt(wd, 10)] || wd));
+  if (jc) parts.push(/^第/.test(jc) ? jc + '节' : '第' + jc + '节');
+  return parts.join(' ');
+}
+/* 考试表与课表用的是同一套课程编号（实测 5 门课 1111033/1111120/3101230/1111180/3101270 完全一致）。
+   课表里能对上这个编号就用编号精确匹配，对不上（缓存里这门课编号为空、或还没拉过课表）就退回按课程名匹配。 */
+function examCourseCode(code, semester) {
+  if (!code) return '';
+  const has = data => !!(data && Array.isArray(data.courses) && data.courses.some(c => String(c.code || '').trim() === code));
+  try {
+    const all = getCache(cacheKey('self', {semester}) + '_all');
+    if (all && has(all.data)) return code;
+    const scope = activeAccountScope();
+    for (const key of personalCacheKeys(semester)) {
+      const entry = cacheEntry(key, scope);
+      if (!entry || entry.semester !== semester) continue;
+      const cached = readStoredCache(entry.key);
+      if (cached && has(cached.data)) return code;
+    }
+  } catch (err) {}
+  return '';
+}
+/* 考试详情里的课程名：进「查看课程」页，而不是跳到课表查询 */
+function openExamCourse() {
+  const e = S.examDetailRow;
+  if (!e) return;
+  const name = examPick(e, ['课程名称', '课程']);
+  if (!name) return;
+  const semester = (S.lastParams && S.lastParams.semester) || selectedSemester();
+  const code = examCourseCode(examPick(e, ['课程编号']), semester);
+  /* 监考教师不是任课教师，不传 */
+  openCoursePage({ name: name, code: code, teacher: examPick(e, ['授课教师']) }, { semester: semester, type: 'self' });
+}
+
+/* 点考试卡片 → 与课程详情同款的底部玻璃面板，把卡片上省略的列补齐 */
+function openExamDetail(idx) {
+  const rows = (S.examRows || []);
+  const e = rows[idx];
+  if (!e) return;
+  S.examDetailRow = e;
+  const pick = examPick;
+  const when = examWhen(e);
+  const name = pick(e, ['课程名称', '课程']);
+  const teacher = pick(e, ['授课教师', '监考教师', '教师']);
+  const isInvigilator = !pick(e, ['授课教师']) && !!pick(e, ['监考教师']);
+  /* 时间已经写在标题上方，字段里不再重复；校区两列与卡片同口径：本部不写 */
+  const campus = pick(e, ['考试校区', '校区']);
+  const campusShown = campus && !/中央司法警官学院本部$/.test(campus);
+  const fields = [
+    ['考场', pick(e, ['考场', '考试教室', '考试地点', '地点', '教室'])],
+    [isInvigilator ? '监考教师' : '授课教师', teacher],
+    ['考试场次', pick(e, ['考试场次'])],
+    ['考试类型', pick(e, ['考试类型'])],
+    ['课程编号', pick(e, ['课程编号'])],
+    ['座位号', pick(e, ['座位号'])],
+    ['准考证号', pick(e, ['准考证号'])],
+    ['校区', campusShown ? campus : ''],
+    ['备注', pick(e, ['备注', '说明'])],
+    ['批次', pick(e, ['批次'])]
+  ];
+  let h = '<div class="exam-dhead">';
+  if (when) h += '<div class="exam-dwhen">' + esc(when) + '</div>';
+  if (name) h += '<button type="button" class="exam-dname-btn" onclick="openExamCourse()"><span>' + esc(name) + '</span><i>查看课程</i></button>';
+  h += '</div><div class="dt-grid">';
+  let shown = 0;
+  fields.forEach(f => {
+    const v = f[1];
+    if (!v) return;
+    shown++;
+    const wide = v.length > 12 ? ' wide' : '';
+    h += '<div class="exam-dfield' + wide + '"><div class="exam-dk">' + esc(f[0]) + '</div><div class="exam-dv">' + esc(v) + '</div></div>';
+  });
+  if (!shown) h += '<div class="exam-dfield wide"><div class="exam-dk">数据</div><div class="exam-dv">教务未返回这门考试的字段</div></div>';
+  h += '</div><div class="dt-hint">数据来自教务系统考试安排表，有调整以官网为准</div>';
+  openDetailSheet('考试详情', h);
+}
+
 function renderExamPane(el, data) {
   if (!data.exams || !data.exams.length) {
     el.innerHTML = emptyStateHtml(data.error || '无考试安排', '这个学期没有考试安排，或教务系统还没发布。', 'cal');
@@ -710,36 +803,38 @@ function renderExamPane(el, data) {
   }
   /* 教务那张表有 13 列，手机上横滑半天看不到考试时间，考场直接跑到屏幕外。
      改成卡片：时间、课程、考场、老师一眼看完；空列不出现。 */
-  const pick = (row, keys) => {
-    for (let i = 0; i < keys.length; i++) {
-      const v = row[keys[i]];
-      if (v != null && String(v).trim()) return String(v).trim();
-    }
-    return '';
-  };
-  const rows = data.exams.slice().sort((a, b) => {
-    const ta = pick(a, ['考试时间', '考试日期']) || '', tb = pick(b, ['考试时间', '考试日期']) || '';
-    return ta.localeCompare(tb);
-  });
+  /* 两张表字段名不一样：期末表用「考场/授课教师/考试时间」，
+     随堂考表用「考试教室/监考教师/考试周次+星期+节次」。两套都要认，否则随堂考会出现没教室、没时间的空卡片。 */
+  const pick = examPick;
+  const whenOf = examWhen;
+  const rows = data.exams.slice().sort((a, b) => whenOf(a).localeCompare(whenOf(b)));
+  S.examRows = rows;
   let h = '<div class="exam-list">';
-  rows.forEach(e => {
-    const when = pick(e, ['考试时间', '考试日期']);
+  rows.forEach((e, idx) => {
+    const when = whenOf(e);
     const name = pick(e, ['课程名称', '课程']);
-    const room = pick(e, ['考场', '考试地点', '地点']);
-    const teacher = pick(e, ['授课教师', '教师']);
+    const room = pick(e, ['考场', '考试教室', '考试地点', '地点', '教室']);
+    const teacher = pick(e, ['授课教师', '监考教师', '教师']);
+    const isInvigilator = !pick(e, ['授课教师']) && !!pick(e, ['监考教师']);
     const seat = pick(e, ['座位号']);
     const ticket = pick(e, ['准考证号']);
-    const sub = [pick(e, ['考试场次']), pick(e, ['课程编号']), pick(e, ['批次'])].filter(Boolean).join(' · ');
-    h += '<div class="exam-card">';
+    const sub = [pick(e, ['考试场次']), pick(e, ['考试类型']), pick(e, ['课程编号']), pick(e, ['批次'])].filter(Boolean).join(' · ');
+    /* 校区两列：全校都在本部的学期里它俩是废话，占地方；不是本部才写出来 */
+    const campus = pick(e, ['考试校区', '校区']);
+    const campusShown = campus && !/中央司法警官学院本部$/.test(campus);
+    const note = pick(e, ['备注', '说明']);
+    h += '<div class="exam-card" role="button" tabindex="0" data-i="' + idx + '" onclick="openExamDetail(' + idx + ')">';
     if (when) h += '<div class="exam-when">' + esc(when) + '</div>';
     if (name) h += '<div class="exam-name">' + esc(name) + '</div>';
     const meta = [];
     if (room) meta.push('考场 ' + esc(room));
-    if (teacher) meta.push(esc(teacher));
+    if (teacher) meta.push((isInvigilator ? '监考 ' : '') + esc(teacher));
     if (seat) meta.push('座位 ' + esc(seat));
     if (ticket) meta.push('准考证 ' + esc(ticket));
+    if (campusShown) meta.push('校区 ' + esc(campus));
     if (meta.length) h += '<div class="exam-meta">' + meta.map(x => '<span>' + x + '</span>').join('') + '</div>';
     if (sub) h += '<div class="exam-sub">' + esc(sub) + '</div>';
+    if (note) h += '<div class="exam-note">备注 ' + esc(note) + '</div>';
     h += '</div>';
   });
   el.innerHTML = h + '</div>';

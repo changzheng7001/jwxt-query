@@ -273,6 +273,9 @@ async function runQuery(forceRefresh, offlineKey, semesterChanged = false) {
   var cached = offlineKey && getCache(offlineKey);
   if (!cached) cached = type === 'empty' ? emptyWeekCache(params.week, params.semester) : getCache(ck);
   if (type === 'course' && !cached?.data.courses?.length) cached = null;
+  /* 考试安排：旧版本用错参数时把「未查询到数据」存成了空缓存，读到时当没缓存处理，
+     否则以后一直显示「这学期没有考试安排」而不再联网。 */
+  if (type === 'exam' && cached && !(cached.data.exams || []).length) cached = null;
   /* 整学期课表：键拼法对不上时再扫一遍，避免「缓存面板里有、查询却读不到」 */
   if (!cached && FULL_SEM_TYPES.indexOf(type) >= 0 && typeof findAllSemCache === 'function') {
     var alt = findAllSemCache(type, params.name, params.semester);
@@ -705,16 +708,41 @@ function renderExamPane(el, data) {
     el.innerHTML = emptyStateHtml(data.error || '无考试安排', '这个学期没有考试安排，或教务系统还没发布。', 'cal');
     return;
   }
-  const headers = Object.keys(data.exams[0]);
-  let h = '<div class="table-wrap"><table><thead><tr>';
-  headers.forEach(hd => h += '<th>'+esc(hd)+'</th>');
-  h += '</tr></thead><tbody>';
-  data.exams.forEach(e => {
-    h += '<tr>';
-    headers.forEach(hd => h += '<td>'+esc(e[hd])+'</td>');
-    h += '</tr>';
+  /* 教务那张表有 13 列，手机上横滑半天看不到考试时间，考场直接跑到屏幕外。
+     改成卡片：时间、课程、考场、老师一眼看完；空列不出现。 */
+  const pick = (row, keys) => {
+    for (let i = 0; i < keys.length; i++) {
+      const v = row[keys[i]];
+      if (v != null && String(v).trim()) return String(v).trim();
+    }
+    return '';
+  };
+  const rows = data.exams.slice().sort((a, b) => {
+    const ta = pick(a, ['考试时间', '考试日期']) || '', tb = pick(b, ['考试时间', '考试日期']) || '';
+    return ta.localeCompare(tb);
   });
-  el.innerHTML = h + '</tbody></table></div>';
+  let h = '<div class="exam-list">';
+  rows.forEach(e => {
+    const when = pick(e, ['考试时间', '考试日期']);
+    const name = pick(e, ['课程名称', '课程']);
+    const room = pick(e, ['考场', '考试地点', '地点']);
+    const teacher = pick(e, ['授课教师', '教师']);
+    const seat = pick(e, ['座位号']);
+    const ticket = pick(e, ['准考证号']);
+    const sub = [pick(e, ['考试场次']), pick(e, ['课程编号']), pick(e, ['批次'])].filter(Boolean).join(' · ');
+    h += '<div class="exam-card">';
+    if (when) h += '<div class="exam-when">' + esc(when) + '</div>';
+    if (name) h += '<div class="exam-name">' + esc(name) + '</div>';
+    const meta = [];
+    if (room) meta.push('考场 ' + esc(room));
+    if (teacher) meta.push(esc(teacher));
+    if (seat) meta.push('座位 ' + esc(seat));
+    if (ticket) meta.push('准考证 ' + esc(ticket));
+    if (meta.length) h += '<div class="exam-meta">' + meta.map(x => '<span>' + x + '</span>').join('') + '</div>';
+    if (sub) h += '<div class="exam-sub">' + esc(sub) + '</div>';
+    h += '</div>';
+  });
+  el.innerHTML = h + '</div>';
 }
 
 function renderProfilePane(el, data) {

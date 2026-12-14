@@ -262,22 +262,54 @@ async function doQuery(type, params, forceRefresh) {
       return {rows: data, count: data.length, debug: debug};
     }
     case 'exam': {
-      const html = await netPost('/jsxsd/xsks/xsksap_list', 'kksj='+(params.semester||'')+'&pageIndex=1');
-      const doc = parseHTML(html);
-      const table = firstTable(doc);
-      if (!table) return {exams: [], error: '未找到考试安排'};
-      const rows = table.querySelectorAll('tr');
-      const headers = [];
-      if (rows[0]) rows[0].querySelectorAll('th,td').forEach(h => headers.push(h.textContent.trim()));
-      const exams = [];
-      for (let ri = 1; ri < rows.length; ri++) {
-        const cells = rows[ri].querySelectorAll('td');
-        if (!cells.length || !cells[0].textContent.trim()) continue;
-        const row = {};
-        headers.forEach((h,i) => { if (cells[i]) row[h] = cells[i].textContent.trim(); });
-        exams.push(row);
+      /* 考试列表页不用 kksj：它是「考试批次 xqlbmc + 学期 xnxqid」两段筛选，
+         只传 kksj 时教务会返回一行「未查询到数据」，看着就像没有考试。
+         批次还分两个页面：期末/期初/期中在 xsksap_list，提前期末/平时考察在 xsstk_list。 */
+      const sem = params.semester || (typeof selectedSemester === 'function' ? selectedSemester() : '');
+      const batches = [
+        ['期末', '/jsxsd/xsks/xsksap_list'],
+        ['期初', '/jsxsd/xsks/xsksap_list'],
+        ['期中', '/jsxsd/xsks/xsksap_list'],
+        ['提前期末', '/jsxsd/xsks/xsstk_list'],
+        ['平时考察', '/jsxsd/xsks/xsstk_list']
+      ];
+      const collectExamRows = (html) => {
+        const doc = parseHTML(html);
+        const table = firstTable(doc);
+        if (!table) return [];
+        const rows = table.querySelectorAll('tr');
+        const headers = [];
+        if (rows[0]) rows[0].querySelectorAll('th,td').forEach(h => headers.push(h.textContent.trim()));
+        const list = [];
+        for (let ri = 1; ri < rows.length; ri++) {
+          const cells = rows[ri].querySelectorAll('td');
+          if (!cells.length || !cells[0].textContent.trim()) continue;
+          const row = {};
+          headers.forEach((h,i) => { if (cells[i]) row[h] = cells[i].textContent.trim(); });
+          /* 空结果页会把「未查询到数据」写成一行表格数据，别把它当考试 */
+          if (/未查询到|没有.*数据/.test(Object.keys(row).map(k => row[k]).join(' '))) continue;
+          delete row['操作'];   // 表格最后一列是页面上的“备注”按钮，不是数据
+          list.push(row);
+        }
+        return list;
+      };
+      const groups = [];
+      for (let bi = 0; bi < batches.length; bi++) {
+        const batch = batches[bi][0], path = batches[bi][1];
+        const body = 'xqlbmc=' + encodeURIComponent(batch) + '&xnxqid=' + encodeURIComponent(sem) +
+          '&xs0101id=&pageIndex=1';
+        let list = [];
+        try { list = collectExamRows(await netPost(path, body)); } catch (e) { list = []; }
+        if (list.length) groups.push([batch, list]);
+        /* 期末是绝大多数人要看的，有了就不再多跑四次请求 */
+        if (groups.length && batch === '期末') break;
       }
-      return {exams, count: exams.length};
+      let exams = [];
+      if (groups.length === 1) exams = groups[0][1];
+      else for (let gi = 0; gi < groups.length; gi++) {
+        groups[gi][1].forEach(row => exams.push(Object.assign({批次: groups[gi][0]}, row)));
+      }
+      return {exams, count: exams.length, semester: sem};
     }
     case 'profile': {
       // 学籍卡片 - 两种解析方式结合

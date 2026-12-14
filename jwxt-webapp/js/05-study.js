@@ -100,6 +100,42 @@ function studyFields(course, semester) {
   }
   return fields;
 }
+const studyMetadataFields = ['code','credit','hours','examType'];
+async function loadStudyMetadata(course, semester, status) {
+  const missing = () => studyMetadataFields.some(key => studyFields(course, semester)[key] === '');
+  if (!status || !missing()) return;
+  const key = cacheKey('electives', {semester});
+  if (getCache(key)?.data.electives?.length) {
+    status.textContent = '部分课程资料未在本学期选课结果中提供。';
+    return;
+  }
+  if (!S.loggedIn) {
+    status.textContent = '缺少本学期选课结果，登录后可自动补充课程资料。';
+    return;
+  }
+  const scope = activeAccountScope();
+  const container = status.parentElement;
+  status.textContent = '正在加载本学期选课结果…';
+  try {
+    const data = await fetchQuery(key, 'electives', {semester}, false);
+    if (scope !== activeAccountScope()) return;
+    if (data.error) throw new Error(data.error);
+    if (!getCache(key)) setCache(key, data);
+    if (S.lastType === 'self' && (S.lastData?.semester || S.lastParams?.semester) === semester) {
+      updateStudyExamBadges(semester);
+    }
+    if (!status.isConnected) return;
+    const fields = studyFields(course, semester);
+    for (const node of container.querySelectorAll('[data-study-field]')) {
+      node.textContent = fields[node.dataset.studyField] || '暂无数据';
+    }
+    status.textContent = missing() ? '部分课程资料未在本学期选课结果中提供。' : '';
+  } catch (error) {
+    if (status.isConnected && scope === activeAccountScope()) {
+      status.textContent = '课程资料加载失败：' + error.message + '。可重新打开课程详情再试。';
+    }
+  }
+}
 function courseQueryNames(name, semester) {
   const names = courseNameParts(name);
   const directory = getCache('browse_course_' + semester)?.data;
@@ -116,7 +152,11 @@ function courseQueryNames(name, semester) {
   const preferred = splitCourseGroup(name)?.name || name;
   return [...new Set([preferred, lastOf(names)].filter(Boolean))];
 }
-function isExamCourse(course, semester) {
+function hasStudyDetails(type) {
+  return type === 'self' || type === 'electives';
+}
+function isExamCourse(course, semester, type = 'self') {
+  if (type !== 'self') return false;
   return /^(考试|考试课|闭卷(?:考试)?|开卷(?:考试)?)(?:[\s（(].*)?$/.test(String(studyFields(course, semester).examType).trim());
 }
 
@@ -125,14 +165,17 @@ function openElectiveCourse(index) {
   if (row) openCoursePage(electiveCourse(row), {semester:S.lastParams?.semester || selectedSemester(), type:'electives'});
 }
 function openCoursePage(course, context) {
-  if (!course?.name || !context?.semester) return;
+  if (!course?.name || !context?.semester || !hasStudyDetails(context.type)) return;
   closeDetail();
   if (document.getElementById('coursePage').hidden) {
     history.pushState({coursePage:true}, '');
   }
   S.coursePage = {course, semester:context.semester, type:context.type, scope:activeAccountScope()};
   renderCoursePage();
-  document.getElementById('coursePage').scrollTop = 0;
+  const section = document.getElementById('coursePage');
+  section.scrollTop = 0;
+  loadStudyMetadata(course, context.semester, section.querySelector('.study-data-status'));
+
 }
 function closeCoursePage() {
   closeDetail();
@@ -144,26 +187,20 @@ function coursePageData(page) {
   const {course, semester, type} = page;
   const personal = getCache(cacheKey('self', {semester}) + '_all');
   const matching = data => matchCourseRows(course, data?.courses || []);
-  if (type === 'self' || type === 'electives') {
-    const full = matching(personal?.data);
-    if (full.length) return {courses:full, complete:true};
-    const courses = [];
-    const scope = activeAccountScope();
-    for (const key of personalCacheKeys(semester)) {
-      const entry = cacheEntry(key, scope);
-      if (entry?.semester !== semester || !entry.week) continue;
-      const cached = readStoredCache(entry.key)?.data;
-      (cached?.courses || []).forEach(c => courses.push({...c, week:String(entry.week)}));
-    }
-    const partial = matchCourseRows(course, courses);
-    if (partial.length) return {courses:partial, complete:false};
-    const known = type === 'self' ? [course] : [];
-    return {courses:known, complete:false};
+  const full = matching(personal?.data);
+  if (full.length) return {courses:full, complete:true};
+  const courses = [];
+  const scope = activeAccountScope();
+  for (const key of personalCacheKeys(semester)) {
+    const entry = cacheEntry(key, scope);
+    if (entry?.semester !== semester || !entry.week) continue;
+    const cached = readStoredCache(entry.key)?.data;
+    (cached?.courses || []).forEach(c => courses.push({...c, week:String(entry.week)}));
   }
-  // Keep the selected teacher, classroom or class context instead of mixing other groups' lessons.
-  const result = S.lastType === type && (S.lastData?.semester || S.lastParams?.semester) === semester ? S.lastData : null;
-  const courses = matching(result);
-  return {courses:courses.length ? courses : [course], complete:!!result?.allWeeks};
+  const partial = matchCourseRows(course, courses);
+  if (partial.length) return {courses:partial, complete:false};
+  const known = type === 'self' ? [course] : [];
+  return {courses:known, complete:false};
 }
 function courseOccurrences(courses, semester) {
   const lessons = new Map();
@@ -208,8 +245,9 @@ function renderCoursePage() {
   const teachers = lessons.reduce((names, lesson) => unionTeachers(names, lesson.teacher), '') || fields.teacher;
   const details = [['课程编号',fields.code],['学分',fields.credit],['学时',fields.hours],['考核方式',fields.examType],['教师',teachers]];
   let html = '<h1>'+esc(course.name)+'</h1><p>'+esc(semesterLongLabel(semester))+'</p><dl class="study-facts">';
-  for (const [label,value] of details) html += '<div><dt>'+label+'</dt><dd>'+esc(value === '' ? '暂无数据' : value)+'</dd></div>';
-  html += '</dl><h2>课程进度</h2>';
+  for (const [i,[label,value]] of details.entries()) html += '<div><dt>'+label+'</dt><dd'+
+    (i < 4 ? ' data-study-field="'+studyMetadataFields[i]+'"' : '')+'>'+esc(value === '' ? '暂无数据' : value)+'</dd></div>';
+  html += '</dl><p class="study-data-status" role="status"></p><h2>课程进度</h2>';
   html += lessons.length ? '<p>按课表推算，已过 '+completed+' / '+lessons.length+' 次课</p><progress max="'+lessons.length+'" value="'+completed+'"></progress>' :
     '<p>当前没有带周次的课表记录。</p>';
   if (!data.complete) {
@@ -247,7 +285,10 @@ async function loadStudySchedule(button) {
     if (page.scope !== activeAccountScope()) return;
     if (data.error) throw new Error(data.error);
     setCache(data.allWeeks ? key : cacheKey('self', params), data);
-    if (S.coursePage === page && !document.getElementById('coursePage').hidden) renderCoursePage();
+    if (S.coursePage === page && !document.getElementById('coursePage').hidden) {
+      renderCoursePage();
+      loadStudyMetadata(page.course, page.semester, document.querySelector('#coursePage .study-data-status'));
+    }
   } catch(e) { scheduleTip('课表加载失败：'+e.message); }
   finally { button.disabled = false; }
 }

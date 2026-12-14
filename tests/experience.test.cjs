@@ -360,6 +360,46 @@ test('course metadata and personal timetables match safe name variants and cours
  assert.equal(data.courses[0].name,appointment.name);
 });
 
+test('study details fetch missing metadata for the selected semester and reuse it', async () => {
+ const {ctx}=context();
+ const semester='2026-2027-1';
+ const rows=[{课程名称:'证据法学',课程编号:'LAW01',总学时:'48',学分:'3',考核方式:'考试'}];
+ const cache=new Map();
+ const field={dataset:{studyField:'examType'},textContent:''};
+ const status={isConnected:true,parentElement:{querySelectorAll:()=>[field]}};
+ let requests=0;
+ ctx.activeAccountScope=()=> 'alice';
+ ctx.cacheRevision=0;
+ ctx.cacheKey=(type,params)=>type+(params?.semester || '');
+ ctx.getCache=key=>cache.get(key);
+ ctx.setCache=(key,data)=>{cache.set(key,{data});ctx.cacheRevision++;};
+ ctx.fetchQuery=async (key,type,params)=>{
+   assert.equal(type,'electives');
+   assert.equal(params.semester,semester);
+   requests++;
+   return {electives:rows};
+ };
+ vm.runInContext(fs.readFileSync(path.join(root,'jwxt-webapp/js/05-study.js'),'utf8'),ctx);
+ const course={name:'证据法学'};
+ ctx.S={loggedIn:false};
+ await ctx.loadStudyMetadata(course,semester,status);
+ assert.match(status.textContent,/登录后/);
+ assert.equal(requests,0);
+ ctx.S.loggedIn=true;
+ const pending=ctx.loadStudyMetadata(course,semester,status);
+ assert.match(status.textContent,/正在加载/);
+ await pending;
+ assert.equal(field.textContent,'考试');
+ assert.equal(status.textContent,'');
+ await ctx.loadStudyMetadata(course,semester,status);
+ assert.equal(requests,1);
+ assert.equal(ctx.isExamCourse(course,semester,'self'),true);
+ for (const type of ['teacher','class','course','classroom']) {
+   assert.equal(ctx.isExamCourse(course,semester,type),false);
+   assert.equal(ctx.hasStudyDetails(type),false);
+ }
+});
+
 test('course queries use a cached official title or retry once without the trailing annotation', async () => {
  const {ctx}=context();
  ctx.activeAccountScope=()=> 'alice';

@@ -1542,6 +1542,7 @@ function showCourseByIndex(idx, scope) {
 }
 function showCourseDetail(c, context) {
   S.detailContext = context;
+  const study = hasStudyDetails(context.type);
   /* 复制按钮直接读这个对象：网格下标来自按周过滤数组、列表下标来自全量数组，
      共用一个下标去查另一份数组必然串位（复制全部复制到别的课就是这里）。 */
   S.detailCourse = c;
@@ -1550,7 +1551,7 @@ function showCourseDetail(c, context) {
   if (c.periodLabel) h += '<div class="mono" style="color:var(--pink-deep); margin-top:6px; font-size:12px; white-space:pre-line;">'+esc(c.periodLabel)+'</div>';
   h += '</div>';
   h += '<div class="detail-actions">';
-  h += '<button type="button" class="app-action primary" onclick="openCoursePage(S.detailCourse, S.detailContext)">查看课程</button>';
+  if (study) h += '<button type="button" class="app-action primary" onclick="openCoursePage(S.detailCourse, S.detailContext)">查看课程</button>';
   h += '<button type="button" class="app-action" onclick="copyCourseInfo(true)">复制全部</button>';
   h += '</div>';
   h += '<div class="dt-grid">';
@@ -1560,7 +1561,6 @@ function showCourseDetail(c, context) {
               (c.weekday ? '星期' + ['一','二','三','四','五','六','日'][Number(c.weekday) - 1] : '');
   var fields = [
     ['teacher', '教师', teacherWithTitle(c, context.week)],
-    ['assessment', '考核方式', studyFields(c, context.semester).examType],
     ['classroom', '教室', c.classroom],
     ['class', '班级', c.classes],
     ['week', '周次', c.week],
@@ -1575,7 +1575,10 @@ function showCourseDetail(c, context) {
          '<span class="dt-k">'+esc(f[1])+(jumpable?'<i>查课表</i>':'')+'</span>'+
          '<span class="dt-v">'+esc(v)+'</span></button>';
   });
+  if (study) h += '<div class="dt-field"><span class="dt-k">考核方式</span><span class="dt-v" data-study-field="examType">'+
+    esc(studyFields(c, context.semester).examType || '暂无数据')+'</span></div>';
   h += '</div>';
+  if (study) h += '<p class="study-data-status" role="status"></p>';
   h += '<div class="dt-hint">长按任意一项复制 · 点课程名 / 教师 / 教室 / 班级直接查它的课表</div>';
   // 分段授课：不同周由不同教师授课时，逐段列出教师与教室
   if (c.teacherPlan && c.teacherPlan.length) {
@@ -1592,8 +1595,9 @@ function showCourseDetail(c, context) {
     });
     h += '</div>';
   }
-  h += studyToolsHtml(c, context, 'lesson');
-  openDetailSheet('课程详情', h);
+  if (study) h += studyToolsHtml(c, context, 'lesson');
+  openDetailSheet(study ? '课程详情' : '课表信息', h);
+  if (study) loadStudyMetadata(c, context.semester, document.querySelector('#detailBody .study-data-status'));
   try { bindDetailFields(); } catch (e) {}
 }
 

@@ -1067,7 +1067,7 @@ function weekGrid(model, w) {
   model.weeks.set(w, grid);
   return grid;
 }
-function buildSchedulePane(data, w, preview) {
+function buildSchedulePane(data, w, preview, type = S.lastType) {
   const grid = weekGrid(scheduleModel(data), w);
   if (!preview) {
     S.gridCourses = grid.courses;
@@ -1077,20 +1077,31 @@ function buildSchedulePane(data, w, preview) {
   SCHEDULE_TIMES.forEach((t,i) => { h += '<div class="demo-period"><div class="no">'+(i+1)+'</div><div class="tm">'+t[0]+'<br>'+t[1]+'</div></div>'; });
   h += '</div><div class="demo-grid" style="height:'+SCHEDULE_TIMES.length*78+'px">';
   for (let i=1;i<SCHEDULE_TIMES.length;i++) h += '<div class="demo-line" style="top:'+i*78+'px"></div>';
-  h += '<div class="week-courses">' + gridButtonsHtml(grid, preview, data.semester || selectedSemester()) + '</div>';
+  h += '<div class="week-courses">' + gridButtonsHtml(grid, preview, data.semester || selectedSemester(), type) + '</div>';
   return h + '</div></div></div>';
 }
-function gridButtonsHtml(grid, preview, semester = '') {
+const courseExamBadge = '<span class="course-exam" aria-label="考试课">考</span>';
+function updateStudyExamBadges(semester) {
+  for (const cell of document.querySelectorAll('#resultContent .demo-course[data-grid-index]:not([tabindex="-1"])')) {
+    const course = S.gridCourses?.[Number(cell.dataset.gridIndex)];
+    if (!course) continue;
+    const badge = cell.querySelector('.course-exam');
+    if (isExamCourse(course, semester, 'self')) {
+      if (!badge) cell.insertAdjacentHTML('beforeend', courseExamBadge);
+    } else if (badge) badge.remove();
+  }
+}
+function gridButtonsHtml(grid, preview, semester, type) {
   let h = '';
   grid.cells.forEach(({c,i,sp,extra}) => {
     const color = scheduleColor(c.name);
-    const exam = semester && isExamCourse(c, semester);
+    const exam = semester && isExamCourse(c, semester, type || 'public');
     const click = extra > 0 ? 'showCellCourses(' + c.weekday + ',' + sp.s + ')' : 'showCourseByIndex(' + i + ',\'grid\')';
-    h += '<button class="demo-course" '+(preview?'tabindex="-1"':'onclick="'+click+'"')+' aria-label="'+esc((c.name||'')+' 第'+sp.s+'-'+sp.e+'节'+(c.teacher?' '+c.teacher:''))+'" style="top:'+(sp.s-1)*78+'px;height:'+((sp.e-sp.s+1)*78-4)+'px;left:calc('+((c.weekday-1)*100/7)+'% + 1px);width:calc('+(100/7)+'% - 2px);background:'+scheduleFill(color)+';border-color:'+color+';color:'+color+'"><div class="cn">'+formatGridCourseName(c.name||'')+'</div>';
+    h += '<button class="demo-course" data-grid-index="'+i+'" '+(preview?'tabindex="-1"':'onclick="'+click+'"')+' aria-label="'+esc((c.name||'')+' 第'+sp.s+'-'+sp.e+'节'+(c.teacher?' '+c.teacher:''))+'" style="top:'+(sp.s-1)*78+'px;height:'+((sp.e-sp.s+1)*78-4)+'px;left:calc('+((c.weekday-1)*100/7)+'% + 1px);width:calc('+(100/7)+'% - 2px);background:'+scheduleFill(color)+';border-color:'+color+';color:'+color+'"><div class="cn">'+formatGridCourseName(c.name||'')+'</div>';
     var ctName = gridTeacher(c);
     if (ctName) h += '<div class="ct">'+esc(ctName)+'</div>';
     if (c.classroom) h += '<div class="cs">@'+esc(c.classroom).replace(/([（(]\d+-\d+[）)])/g,'<span class="nw">$1</span>')+'</div>';
-    if (exam) h += '<span class="course-exam" aria-label="考试课">考</span>';
+    if (exam) h += courseExamBadge;
     if (extra > 0) h += '<span class="demo-more" aria-hidden="true">+' + extra + '</span>';
     h += '</button>';
   });
@@ -1130,11 +1141,11 @@ function renderScheduleResult(type, data) {
       const grid = weekGrid(model, w);
       S.gridCourses = grid.courses;
       S.gridOverflow = grid.overflow;
-      buttons.innerHTML = gridButtonsHtml(grid, false, data.semester || selectedSemester());
+      buttons.innerHTML = gridButtonsHtml(grid, false, data.semester || selectedSemester(), type);
       el.querySelector('.demo-head').outerHTML = buildWeekHead(w);
       el.querySelectorAll('.demo-unplaced').forEach(node => node.remove());
     } else {
-      el.innerHTML = buildSchedulePane(data,w,false);
+      el.innerHTML = buildSchedulePane(data,w,false,type);
     }
     if (sanityHtml) el.querySelector('.demo-head').insertAdjacentHTML('afterend', sanityHtml);
     if (S.gridOverflow > 0) {

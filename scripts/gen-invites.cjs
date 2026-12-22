@@ -7,7 +7,7 @@
  * 所以清单是公开的也不泄露任何码。
  *
  * 用法：
- *   node scripts/gen-invites.cjs --new 10 --label 首批内测   # 追加 10 个新码并重建清单
+ *   node scripts/gen-invites.cjs --new 10 --label 首批内测   # 追加 10 个新码（默认 5 位，--len 8 可加长）
  *   node scripts/gen-invites.cjs --revoke CICP-4K7P-QM2X    # 停用某个码（转 revoked）
  *   node scripts/gen-invites.cjs                             # 只按现有明文重建 invites.json
  *
@@ -40,13 +40,19 @@ function sha256(s) {
   return crypto.createHash('sha256').update(Buffer.from(s, 'utf8')).digest('hex');
 }
 
-function makeCode() {
-  const pick = () => {
-    let s = '';
-    for (let i = 0; i < 5; i++) s += ALPHABET[crypto.randomInt(0, ALPHABET.length)];
-    return s;
-  };
-  return 'CICP-' + pick() + '-' + pick();
+/* 只生成 5 位本体；展示时可以加 CICP- 前缀，但哈希只算这 5 位 */
+let CODE_LEN = 5;
+
+function makeCode(len) {
+  let s = '';
+  for (let i = 0; i < (len || CODE_LEN); i++) s += ALPHABET[crypto.randomInt(0, ALPHABET.length)];
+  return s;
+}
+
+/* 生成 / 校验共用的「键」：规范化后剥掉开头的 CICP，5 位本体才是真正的码 */
+function codeKey(raw) {
+  const n = normalize(raw);
+  return n.indexOf('CICP') === 0 && n.length > 4 ? n.slice(4) : n;
 }
 
 function readSrc() {
@@ -85,11 +91,13 @@ function main() {
     const n = parseInt(argv[iNew + 1], 10) || 1;
     const iLabel = argv.indexOf('--label');
     const label = iLabel >= 0 ? argv[iLabel + 1] : '内测';
-    const seen = new Set(rows.map((r) => normalize(r.code)));
+    const iLen = argv.indexOf('--len');
+    if (iLen >= 0) CODE_LEN = Math.max(3, Math.min(16, parseInt(argv[iLen + 1], 10) || 5));
+    const seen = new Set(rows.map((r) => codeKey(r.code)));
     for (let i = 0; i < n; i++) {
-      let code = makeCode();
-      while (seen.has(normalize(code))) code = makeCode();
-      seen.add(normalize(code));
+      let code = makeCode(CODE_LEN);
+      while (seen.has(codeKey(code))) code = makeCode(CODE_LEN);
+      seen.add(codeKey(code));
       const row = { code, label, issuedAt: today(), revoked: false };
       rows.push(row);
       added.push(row);
@@ -99,10 +107,10 @@ function main() {
 
   const iRev = argv.indexOf('--revoke');
   if (iRev >= 0) {
-    const target = normalize(argv[iRev + 1]);
+    const target = codeKey(argv[iRev + 1]);
     let hit = false;
     rows.forEach((r) => {
-      if (normalize(r.code) === target) { r.revoked = true; hit = true; }
+      if (codeKey(r.code) === target) { r.revoked = true; hit = true; }
     });
     if (!hit) {
       console.error('没找到这个码：' + argv[iRev + 1]);
@@ -117,7 +125,7 @@ function main() {
     updatedAt: today(),
     note: 'CICP 教务查询内测资格码清单。只存 sha256(规范化后的码)，不含明文。revoked=true 表示已停用。',
     codes: rows.map((r) => ({
-      h: sha256(normalize(r.code)),
+      h: sha256(codeKey(r.code)),
       label: r.label,
       issuedAt: r.issuedAt,
       revoked: !!r.revoked

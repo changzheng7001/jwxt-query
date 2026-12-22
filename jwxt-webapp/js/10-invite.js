@@ -11,8 +11,9 @@
  * 原生桥（MainActivity.WebAppInterface → InviteVerifier）：
  *   Android.inviteFetchList()  → window.__inviteEvent({type:'list', ok, text|error, source})
  *
- * 码的规范化：去空白/全角空格 → 转大写 → 去 '-'(含全角/破折号) → 只留字母数字。
- * 哈希就是 sha256(规范化后的串)，与生成脚本 scripts/gen-invites.cjs 严格一致。
+ * 码本体是 5 位（32 字符集，去掉 0/O/1/I/L）；可以带 CICP- 前缀写，比对时会把前缀剥掉。
+ * 规范化：去空白/全角空格 → 转大写 → 去 '-'(含全角/破折号) → 只留字母数字。
+ * 哈希就是 sha256(剥掉前缀后的本体)，与生成脚本 scripts/gen-invites.cjs 严格一致。
  */
 var INV_KEY = 'jwxt_invite_v1';
 var INV = {
@@ -40,7 +41,10 @@ function inviteNormalize(raw) {
 /* 显示用：只露出尾 4 位，避免整码在界面上明文躺着 */
 function inviteMask(code) {
   var n = inviteNormalize(code);
-  if (n.length < 4) return '••••';
+  if (n.indexOf('CICP') === 0 && n.length > 4) n = n.slice(4);
+  if (n.length <= 2) return '••••';
+  /* 5 位码露前 2 位就够认了，露尾 4 位等于没遮 */
+  if (n.length <= 6) return n.slice(0, 2) + '•••';
   return '••••' + n.slice(-4);
 }
 
@@ -181,13 +185,19 @@ function inviteParseList(text) {
 /* 返回 {status:'ok'|'revoked'|'bad'|'too_short', entry} */
 function inviteMatch(code, list) {
   var n = inviteNormalize(code);
-  if (n.length < 6) return { status: 'too_short', entry: null };
+  if (n.length < 4) return { status: 'too_short', entry: null };
   if (!list || !list.codes) return { status: 'bad', entry: null };
-  var h = inviteSha256Hex(n);
+  /* 带不带 CICP- 前缀都认：先按原样、再按剥掉前缀的 5 位本体各算一次 */
+  var cands = [n];
+  if (n.indexOf('CICP') === 0 && n.length > 4) cands.push(n.slice(4));
+  var hashes = [];
+  for (var c = 0; c < cands.length; c++) hashes.push(inviteSha256Hex(cands[c]));
   for (var i = 0; i < list.codes.length; i++) {
-    if (list.codes[i].h === h) {
-      if (list.codes[i].revoked) return { status: 'revoked', entry: list.codes[i] };
-      return { status: 'ok', entry: list.codes[i] };
+    for (var k = 0; k < hashes.length; k++) {
+      if (list.codes[i].h === hashes[k]) {
+        if (list.codes[i].revoked) return { status: 'revoked', entry: list.codes[i] };
+        return { status: 'ok', entry: list.codes[i] };
+      }
     }
   }
   return { status: 'bad', entry: null };
@@ -229,7 +239,7 @@ function invHintText() {
   if (INV.member) {
     return '已标记为内测成员，仅本机生效：下载安装、清空缓存都不影响。身份只是标识，不影响任何功能的使用，也不会拦截没激活的人。';
   }
-  return '邀请码由开发者发放，一码一人。激活时联网核对一次，成功后本机记住，之后打开 App 不再询问——不拦人、不改任何功能，只在设置页和主页显示「内测成员」标识。';
+  return '邀请码是 5 位字母数字，由开发者发放，一码一人。激活时联网核对一次，成功后本机记住，之后打开 App 不再询问——不拦人、不改任何功能，只在设置页显示「内测成员」标识。';
 }
 
 function renderInviteUI() {
@@ -292,7 +302,7 @@ function activateInvite() {
     renderInviteUI();
     return;
   }
-  if (code.length < 6) {
+  if (code.length < 4) {
     INV.phase = 'error';
     INV.error = '邀请码太短，检查一下是不是漏输了。';
     renderInviteUI();
@@ -381,7 +391,7 @@ function onInviteEvent(raw) {
   INV.phase = 'error';
   if (r.status === 'revoked') INV.error = '这个邀请码已被停用，找发码的人要一个新的。';
   else if (r.status === 'too_short') INV.error = '邀请码不完整，检查一下有没有漏字符。';
-  else INV.error = '这个码不在名单里，核对一下大小写和连字符（连字符输不输都行）。';
+  else INV.error = '这个码不在名单里，核对一下那 5 位有没有输错（大小写、连字符都不用管）。';
   renderInviteUI();
 }
 

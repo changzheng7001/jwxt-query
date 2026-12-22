@@ -23,13 +23,15 @@ const genSrc = fs.readFileSync(path.join(ROOT, 'scripts/gen-invites.cjs'), 'utf8
 const listRaw = fs.readFileSync(path.join(ROOT, 'invites.json'), 'utf8');
 
 /* 测试专用的虚构码：绝不用真实名单里的码，否则明文会随仓库公开 */
-const TEST_CODE = 'CICP-ABCDE-FGHJK';
-const TEST_LOW = 'cicp abcde fghjk';
-const TEST_FULL = 'ＣＩＣＰ-ＡＢＣＤＥ-ＦＧＨＪＫ';
+const TEST_CODE = 'ABCDE';        // 5 位本体
+const TEST_PRE = 'CICP-ABCDE';    // 带前缀写法，应等价
+const TEST_LOW = 'abcde';
+const TEST_FULL = 'ＡＢＣＤＥ';     // 全角输入法
 const NORM = (x) => String(x).replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+const KEY = (x) => { const n = NORM(x); return n.indexOf('CICP') === 0 && n.length > 4 ? n.slice(4) : n; };
 const TEST_LIST = JSON.stringify({
   version: 1, alg: 'sha256', updatedAt: '2026-12-22',
-  codes: [{ h: crypto.createHash('sha256').update(NORM(TEST_CODE), 'utf8').digest('hex'), label: '首批内测', issuedAt: '2026-12-22', revoked: false }]
+  codes: [{ h: crypto.createHash('sha256').update(KEY(TEST_CODE), 'utf8').digest('hex'), label: '首批内测', issuedAt: '2026-12-22', revoked: false }]
 });
 function testListRevoked() {
   const o = JSON.parse(TEST_LIST);
@@ -70,10 +72,10 @@ function pureCtx() {
 {
   const c = pureCtx();
   ok('小写 + 空格 → 规范化成大写去空格', c.inviteNormalize('cicp jx76a nnpx3') === 'CICPJX76ANNPX3');
-  ok('连字符可输可不输', c.inviteNormalize(TEST_CODE) === c.inviteNormalize(NORM(TEST_CODE)));
-  ok('全角破折号/全角字母都能归一', c.inviteNormalize(TEST_FULL.replace('-', '—')) === NORM(TEST_CODE));
-  ok('首尾空白无所谓', c.inviteNormalize('  ' + TEST_CODE + '  ') === NORM(TEST_CODE));
-  ok('显示只露尾 4 位，不把整码摊在界面上', c.inviteMask(TEST_CODE) === '••••GHJK');
+  ok('带 CICP- 前缀时前缀会被单独剥掉，不影响本体', c.inviteNormalize(TEST_PRE) === 'CICPABCDE' && c.inviteNormalize(TEST_CODE) === 'ABCDE');
+  ok('全角字母都能归一', c.inviteNormalize(TEST_FULL) === 'ABCDE');
+  ok('首尾空白无所谓', c.inviteNormalize('  ' + TEST_CODE + '  ') === 'ABCDE');
+  ok('5 位码只露前 2 位（露尾 4 位等于没遮）', c.inviteMask(TEST_CODE) === 'AB•••' && c.inviteMask(TEST_PRE) === 'AB•••');
   ok('码太短时 mask 兜底', c.inviteMask('ab') === '••••');
 }
 
@@ -81,17 +83,18 @@ function pureCtx() {
 {
   const c = pureCtx();
   const list = c.inviteParseList(listRaw);
-  ok('仓库里的 invites.json 能解析，且有 10 条', !!list && list.codes.length === 10);
+  ok('仓库里的 invites.json 能解析，且有 10 条（5 位码）', !!list && list.codes.length === 10);
   ok('名单里全是 64 位 hex 哈希，没有明文码', list.codes.every((x) => /^[0-9a-f]{64}$/.test(x.h)) && !/CICP-/.test(listRaw));
   ok('名单带 alg=sha256 与 updatedAt', list && Object.prototype.hasOwnProperty.call(JSON.parse(listRaw), 'alg') && !!list.updatedAt);
 
   const tl = c.inviteParseList(TEST_LIST);
   ok('正确码 → ok，并带出标签', c.inviteMatch(TEST_CODE, tl).status === 'ok' && c.inviteMatch(TEST_CODE, tl).entry.label === '首批内测');
-  ok('同一码换写法（小写/空格/全角）依然 ok',
+  ok('带不带 CICP- 前缀都认', c.inviteMatch(TEST_PRE, tl).status === 'ok');
+  ok('同一码换写法（小写/全角）依然 ok',
     c.inviteMatch(TEST_LOW, tl).status === 'ok' &&
     c.inviteMatch(TEST_FULL, tl).status === 'ok');
-  ok('不存在的码 → bad', c.inviteMatch('CICP-ZZZZZ-ZZZZZ', tl).status === 'bad');
-  ok('太短 → too_short（先挡掉，不去算哈希）', c.inviteMatch('CICP', tl).status === 'too_short');
+  ok('不存在的码 → bad', c.inviteMatch('ZZZZZ', tl).status === 'bad');
+  ok('太短 → too_short（先挡掉，不去算哈希）', c.inviteMatch('AB', tl).status === 'too_short');
   ok('停用的码 → revoked', c.inviteMatch(TEST_CODE, c.inviteParseList(testListRevoked())).status === 'revoked');
 
   ok('alg 不是 sha256 的名单直接拒绝', c.inviteParseList(JSON.stringify({ alg: 'md5', codes: [] })) === null);
@@ -142,7 +145,7 @@ function listEvt(w, text, okFlag = true, error) {
   ok('空输入不发请求，直接提示先输入', calls.fetch === 0 && /先输入邀请码/.test($('inviteHint').textContent));
 
   // 太短
-  $('inviteInput').value = 'CICP';
+  $('inviteInput').value = 'AB';
   w.eval('activateInvite()');
   ok('太短不发请求，提示漏输', calls.fetch === 0 && /太短/.test($('inviteHint').textContent));
 
@@ -153,11 +156,11 @@ function listEvt(w, text, okFlag = true, error) {
 
   listEvt(w, TEST_LIST);
   ok('核对通过 → 身份生效、徽章出现、待激活块收起', w.eval('INV.phase') === 'active' && !!w.eval('INV.member') && !$('inviteBadge').classList.contains('hidden') && $('inviteBodyActive').classList.contains('hidden') === false && $('inviteBodyIdle').classList.contains('hidden') === true);
-  ok('身份里只存码尾 4 位，不存明文码', w.eval('INV.member.tail') === '••••GHJK' && !JSON.stringify(w.eval('INV.member')).includes('ABCDE'));
+  ok('身份里只存掩码后的码（AB•••），不存明文码', w.eval('INV.member.tail') === 'AB•••' && !JSON.stringify(w.eval('INV.member')).includes('CDE'));
   ok('身份写进 localStorage（重开 App 还在）', !!JSON.parse(w.localStorage.getItem('jwxt_invite_v1')).member.h);
   ok('激活后输入框清空', $('inviteInput').value === '');
   ok('激活后的说明写清「仅标记、不影响功能」', /仅本机生效/.test($('inviteHint').textContent) && /不影响任何功能/.test($('inviteHint').textContent));
-  ok('身份描述带标签与激活日期', /首批内测/.test($('inviteMemberDesc').textContent) && /••••GHJK/.test($('inviteMemberDesc').textContent) && /\d{4}-\d{2}-\d{2}/.test($('inviteMemberDesc').textContent));
+  ok('身份描述带标签与激活日期', /首批内测/.test($('inviteMemberDesc').textContent) && /AB•••/.test($('inviteMemberDesc').textContent) && /\d{4}-\d{2}-\d{2}/.test($('inviteMemberDesc').textContent));
 
   // 退出内测
   w.eval('clearInvite()');
@@ -167,7 +170,7 @@ function listEvt(w, text, okFlag = true, error) {
 // 错码 / 停用码 / 网络失败
 {
   const { w, $ } = makeEnv();
-  $('inviteInput').value = 'CICP-ZZZZZ-ZZZZZ';
+  $('inviteInput').value = 'ZZZZZ';
   w.eval('activateInvite()');
   listEvt(w, TEST_LIST);
   ok('不在名单里的码：给出可操作的提示，身份不生效', w.eval('INV.phase') === 'error' && !w.eval('INV.member') && /不在名单里/.test($('inviteHint').textContent));
@@ -204,9 +207,9 @@ function listEvt(w, text, okFlag = true, error) {
 // 输入框实时净化
 {
   const { w, $ } = makeEnv();
-  $('inviteInput').value = 'cicp - 4k7p__qm2x';
+  $('inviteInput').value = 'a b_c-d';
   w.eval('onInviteInput()');
-  ok('边输边转大写、剔掉非法字符（下划线/空格）', $('inviteInput').value === 'CICP-4K7P-QM2X');
+  ok('边输边转大写、多余分隔符收成一个连字符', $('inviteInput').value === 'A-B-C-D');
 }
 
 // ---------- 5. 静态检查 ----------
@@ -225,7 +228,7 @@ function listEvt(w, text, okFlag = true, error) {
     /releases\/latest\/download\/invites\.json/.test(verifierSrc) && /cdn\.jsdelivr\.net\/gh\/changzheng7001\/jwxt-query@master\/invites\.json/.test(verifierSrc));
   ok('InviteVerifier：复用 AppUpdater 的取文本（不另写一套网络）', /AppUpdater\.fetchText\(/.test(verifierSrc) && /static String fetchText/.test(updaterSrc));
   ok('publish-release.sh：发版顺带上传 invites.json', /INVITES_ARGS/.test(publishSrc) && /invites\.json/.test(publishSrc));
-  ok('gen-invites.cjs：明文只写 private/，清单只写哈希', /private', 'invite-codes\.txt/.test(genSrc) && /sha256\(normalize\(r\.code\)\)/.test(genSrc));
+  ok('gen-invites.cjs：明文只写 private/，清单只写哈希（哈希用剥前缀后的 5 位本体）', /private', 'invite-codes\.txt/.test(genSrc) && /sha256\(codeKey\(r\.code\)\)/.test(genSrc) && /function codeKey/.test(genSrc));
   ok('.gitignore：明文码目录 private/ 不入库', /^private\/$/m.test(fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8')));
 }
 

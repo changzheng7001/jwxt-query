@@ -69,6 +69,8 @@ public class MainActivity extends Activity {
     private java.util.concurrent.ExecutorService netPool;
     /** V362：应用内更新（检查 GitHub Release / 下载 / 拉起安装） */
     private AppUpdater appUpdater;
+    /** V363：内测邀请码，只负责把云端名单文本取回来（校验在 JS 里做） */
+    private InviteVerifier inviteVerifier;
 
     private synchronized java.util.concurrent.ExecutorService netPool() {
         if (netPool == null || netPool.isShutdown()) {
@@ -134,6 +136,16 @@ public class MainActivity extends Activity {
                 } catch (Throwable ignored) {
                 }
                 postUpdateEvent(ev);
+            }
+        });
+        inviteVerifier = new InviteVerifier(new InviteVerifier.Emitter() {
+            @Override
+            public void emit(JSONObject ev) {
+                try {
+                    diagLog("invite", ev.optString("type") + "/" + (ev.optBoolean("ok") ? "ok" : "fail"));
+                } catch (Throwable ignored) {
+                }
+                postInviteEvent(ev);
             }
         });
         restoreCookies();
@@ -270,6 +282,10 @@ public class MainActivity extends Activity {
             if (appUpdater != null) appUpdater.shutdown();
         } catch (Throwable ignored) {
         }
+        try {
+            if (inviteVerifier != null) inviteVerifier.shutdown();
+        } catch (Throwable ignored) {
+        }
         super.onDestroy();
     }
 
@@ -277,6 +293,25 @@ public class MainActivity extends Activity {
     private void postUpdateEvent(final JSONObject ev) {
         if (ev == null || webView == null) return;
         final String js = "window.__updateEvent&&window.__updateEvent("
+                + JSONObject.quote(ev.toString()) + ")";
+        try {
+            webView.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (webView != null) webView.evaluateJavascript(js, null);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** V363：把内测名单的拉取结果回传 Web 层（window.__inviteEvent(JSON字符串)） */
+    private void postInviteEvent(final JSONObject ev) {
+        if (ev == null || webView == null) return;
+        final String js = "window.__inviteEvent&&window.__inviteEvent("
                 + JSONObject.quote(ev.toString()) + ")";
         try {
             webView.post(new Runnable() {
@@ -714,6 +749,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void updateClearDownloads() {
             if (appUpdater != null) appUpdater.clearDownloads();
+        }
+
+        /* ===== V363：内测邀请码（实现在 InviteVerifier；事件回调 window.__inviteEvent） ===== */
+        @JavascriptInterface
+        public void inviteFetchList() {
+            if (inviteVerifier != null) inviteVerifier.fetchList();
         }
 
         @JavascriptInterface

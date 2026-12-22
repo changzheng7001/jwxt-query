@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "alg": "sha256",
+  "updatedAt": "2026-12-22",
+  "note": "CICP 教务查询内测资格码清单。只存 sha256(规范化后的码)，不含明文。revoked=true 表示已停用。",
+  "codes": [
+    {
+      "h": "3806880b5144e86375ea785fad0ea777395ce7e0997970e01c33c08db0b6164f",
+      "label": "首批内测",
+      "issuedAt": "2026-12-22",
+      "revoked": false
+    },
+    {
+      "h": "f13dfc01ebd4736027c20a6760b951abef9a2792231586a4f440cfa4ba42b1cb",
+      "label": "首批内测",
+      "issuedAt": "2026-12-22",
+      "revoked": false
+    },
+    {
+      "h": "7afa408610507a568e6f6d0a3fc4f2170cc314f37e45dba24bc12cf712565efe",
+      "label": "首批内测",
+      "issuedAt": "2026-12-22",
+      "revoked": false
+    },
+    {
+      "h": "1f18881294440a96d84a3eb54056bea8d2351d32530e5352de0c60d80ce2c3af",
+      "label": "首批内测",
+      "issuedAt": "2026-12-22",
+      "revoked": false
+    },
+    {
+      "h": "f71d3fb4bc706bb84d36ab0fada42e787e4ef910a3d99167c548a0f7564254ce",
+      "label": "首批内测",
+      "issuedAt": "2026-12-22",
+      "revoked": false
+    },
+    {
+      "h": "7df4e2c84facd5dc90fe928302473dd20dca22348dbcdddb67ad9a49afd8d9c9",
+      "label": "首批内测",
+      "issuedAt": "2026-12-22",
+      "revoked": false
+    },
+    {
+      "h": "efd439067bf219e16f6baee3ddf9dbb62125cacd8977c92149c90d59e0410583",
+      "label": "首批内测",
+      "issuedAt": "2026-12-22",
+      "revoked": false
+    },
+    {
+      "h": "2c5c2350a884743fe44f36dd8495757f61d883a3f302e0a536e6a2c5249602ee",
+      "label": "首批内测",
+      "issuedAt": "2026-12-22",
+      "revoked": false
+    },
+    {
+      "h": "745fe8cc96b8e8ecf328d54cc27110cf1dfb53bf0d08fdd4d77cfac32c3db0a5",
+      "label": "首批内测",
+      "issuedAt": "2026-12-22",
+      "revoked": false
+    },
+    {
+      "h": "da76883adf2edc7761c91a73893689f07a34b100b37df9d41af6badab85ae37b",
+      "label": "首批内测",
+      "issuedAt": "2026-12-22",
+      "revoked": false
+    }
+  ]
+}

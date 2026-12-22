@@ -1469,6 +1469,7 @@ bootStep('hoistTiles', function () {
     });
 });
 bootStep('update', function () { if (typeof initAppUpdate === 'function') initAppUpdate(); });
+bootStep('invite', function () { if (typeof initInvite === 'function') initInvite(); });
 bootStep('settingsTile', function () {
   var tile = document.getElementById('settingsTile');
   if (!tile) return;

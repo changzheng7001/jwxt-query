@@ -57,3 +57,6 @@ cicp-jwxt-android/signing.properties
 cicp-jwxt-android/.gradle/
 cicp-jwxt-android/app/build/
 dist/
+
+# 内测邀请码明文（只在本地，绝不入库）
+private/

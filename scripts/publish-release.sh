@@ -77,7 +77,7 @@ PY
 if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
   gh release edit "$TAG" -R "$REPO" --title "$TITLE" --notes-file "$WORK/notes.md"
 else
-  gh release create "$TAG" -R "$REPO" --title "$TITLE" --notes-file "$WORK/notes.md" --latest
+  gh release create "$TAG" -R "$REPO" --title "$TITLE" --notes-file "$WORK/notes.md"
 fi
 gh release upload "$TAG" -R "$REPO" "$WORK/$APK_NAME" "$WORK/update.json" --clobber
 

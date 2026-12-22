@@ -23,6 +23,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -36,7 +37,10 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -55,12 +59,16 @@ public class MainActivity extends Activity {
 
     private StringBuilder cookieStore = new StringBuilder();
     private WebView webView;
+    /* 系统返回键先问 Web 层（window.__jwxtBack）：正在处理时挡住重复点击 */
+    private boolean backPending = false;
     /**
      * 网络请求线程池：查询不再占用 WebView 主线程。
      * 不用 static：Activity 销毁后静态池若被 shutdown，之后所有请求都会
      * RejectedExecutionException（表现为 JS 报 "Java exception was raised"）。
      */
     private java.util.concurrent.ExecutorService netPool;
+    /** V362：应用内更新（检查 GitHub Release / 下载 / 拉起安装） */
+    private AppUpdater appUpdater;
 
     private synchronized java.util.concurrent.ExecutorService netPool() {
         if (netPool == null || netPool.isShutdown()) {
@@ -81,6 +89,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        diagLog("onCreate", "savedState=" + (savedInstanceState != null));
         setContentView(R.layout.activity_main);
 
         Window w = getWindow();
@@ -117,6 +126,16 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new WebAppInterface(), "Android");
         webView.setWebViewClient(new WebViewClient());
         webView.setWebChromeClient(new WebChromeClient());
+        appUpdater = new AppUpdater(this, new AppUpdater.Emitter() {
+            @Override
+            public void emit(JSONObject ev) {
+                try {
+                    diagLog("update", ev.optString("type") + "/" + ev.optString("status"));
+                } catch (Throwable ignored) {
+                }
+                postUpdateEvent(ev);
+            }
+        });
         restoreCookies();
         webView.loadUrl("file:///android_asset/index.html");
 
@@ -128,7 +147,15 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        diagLog("onResume", "url=" + (webView == null ? "null" : String.valueOf(webView.getUrl())));
         dispatchSystemTheme();
+        /* V362：从「允许安装未知应用」设置页或系统安装器回来时通知更新模块 */
+        if (appUpdater != null) {
+            try {
+                appUpdater.onResumeFromOwner();
+            } catch (Throwable ignored) {
+            }
+        }
         String gotoExtra = getIntent().getStringExtra("goto");
         if (gotoExtra != null && gotoExtra.equals("schedule")) {
             new Handler().postDelayed(new Runnable() {
@@ -141,6 +168,17 @@ public class MainActivity extends Activity {
         }
     }
 
+    /* V349：切后台前把 WebView 的 Cookie 刷盘，降低强停/杀进程后登录态丢失的概率 */
+    @Override
+    protected void onPause() {
+        super.onPause();
+        try {
+            CookieManager.getInstance().flush();
+        } catch (Throwable ignored) {
+        }
+        diagLog("onPause", "flush cookies");
+    }
+
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
@@ -149,10 +187,64 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (!webView.canGoBack()) {
-            super.onBackPressed();
-        } else {
-            webView.goBack();
+        if (webView == null) {
+            exitApp();
+            return;
+        }
+        /* V351：先看主 WebView 现在显示的是谁。
+           官网（应用内打开）走的是旧 InAppOpen 管线，页面就加载在主 WebView 里；
+           前端返回栈 __jwxtBack 只存在于 index.html，在官网页上问它必然得到 'exit'，
+           这正是 V347 之后「官网里一按返回就退出 App」的根源。
+           所以：显示官网时按 V347 之前的老办法走 WebView 历史回上一页；
+           回到 index.html 后由前端既有的 saveReturnState/restoreReturnState 落回原页面。 */
+        String cur = null;
+        try { cur = webView.getUrl(); } catch (Throwable ignored) { }
+        boolean appPage = cur == null || cur.startsWith("file:///android_asset/") || cur.startsWith("about:");
+        if (!appPage) {
+            try {
+                if (webView.canGoBack()) {
+                    webView.goBack();
+                    diagLog("back", "site goBack");
+                } else {
+                    diagLog("back", "site exit");
+                    exitApp();
+                }
+            } catch (Throwable t) {
+                exitApp();
+            }
+            return;
+        }
+        if (backPending) return;
+        backPending = true;
+        /* V347：系统返回键先交给 Web 层的返回栈（关弹层 / 回上一页）；
+           只有 Web 层明确回 "exit" 时才真正退出 App */
+        webView.evaluateJavascript(
+                "(function(){try{return window.__jwxtBack?window.__jwxtBack():'exit'}catch(e){return 'exit'}})()",
+                new android.webkit.ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String value) {
+                        backPending = false;
+                        if (value == null || value.contains("exit")) exitApp();
+                    }
+                });
+    }
+
+    private void exitApp() {
+        super.onBackPressed();
+    }
+
+    /* V349：原生侧诊断日志，写入 SharedPreferences("jwxt","native_log")，
+       导出日志时由 JS 通过 Android.getNativeLogs() 一并带出；最多保留约 8000 字符 */
+    private synchronized void diagLog(String tag, String msg) {
+        try {
+            SharedPreferences p = getSharedPreferences("jwxt", MODE_PRIVATE);
+            String old = p.getString("native_log", "");
+            String line = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.CHINA).format(new Date())
+                    + " [" + tag + "] " + (msg == null ? "" : msg) + "\n";
+            String all = old + line;
+            if (all.length() > 8000) all = all.substring(all.length() - 8000);
+            p.edit().putString("native_log", all).apply();
+        } catch (Throwable ignored) {
         }
     }
 
@@ -174,7 +266,30 @@ public class MainActivity extends Activity {
             }
         } catch (Throwable ignored) {
         }
+        try {
+            if (appUpdater != null) appUpdater.shutdown();
+        } catch (Throwable ignored) {
+        }
         super.onDestroy();
+    }
+
+    /** V362：把更新模块的事件回传给 Web 层（window.__updateEvent(JSON字符串)） */
+    private void postUpdateEvent(final JSONObject ev) {
+        if (ev == null || webView == null) return;
+        final String js = "window.__updateEvent&&window.__updateEvent("
+                + JSONObject.quote(ev.toString()) + ")";
+        try {
+            webView.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (webView != null) webView.evaluateJavascript(js, null);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        } catch (Throwable ignored) {
+        }
     }
 
     private void dispatchSystemTheme() {
@@ -212,7 +327,17 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void openInApp(String url) {
-            InAppOpen.open(MainActivity.this, url);
+            /* V351：回退到 V347 之前的旧管线 —— 官网直接加载进主 WebView，
+               由 InAppOpen 负责会话预热、手机适配、自定义注入和登录兜底；
+               返回键在 onBackPressed 里按 URL 分流走 WebView 历史。
+               V349 改独立 WebActivity 的做法丢了预热/适配管线（二级页跳登录、
+               页面拖不动），且独立窗口的深色主题带来黑边，全部废弃。 */
+            diagLog("openInApp", "InAppOpen url=" + url);
+            try {
+                InAppOpen.open(MainActivity.this, url);
+            } catch (Throwable t) {
+                diagLog("openInApp-err", String.valueOf(t));
+            }
         }
 
         @JavascriptInterface
@@ -560,6 +685,37 @@ public class MainActivity extends Activity {
             }
         }
 
+        /* ===== V362：应用内更新桥（实现在 AppUpdater；事件回调 window.__updateEvent） ===== */
+        @JavascriptInterface
+        public String updateInfo() {
+            return appUpdater == null ? "{}" : appUpdater.info();
+        }
+
+        @JavascriptInterface
+        public void updateFetch() {
+            if (appUpdater != null) appUpdater.check();
+        }
+
+        @JavascriptInterface
+        public void updateDownload(String apkName, String sha256) {
+            if (appUpdater != null) appUpdater.download(apkName, sha256 == null ? "" : sha256);
+        }
+
+        @JavascriptInterface
+        public void updateInstall(String apkName) {
+            if (appUpdater != null) appUpdater.install(apkName);
+        }
+
+        @JavascriptInterface
+        public String updateFileState(String apkName) {
+            return appUpdater == null ? "{\"exists\":false}" : appUpdater.fileState(apkName);
+        }
+
+        @JavascriptInterface
+        public void updateClearDownloads() {
+            if (appUpdater != null) appUpdater.clearDownloads();
+        }
+
         @JavascriptInterface
         public void clearSession() {
             synchronized (cookieLock) {
@@ -620,6 +776,51 @@ public class MainActivity extends Activity {
                     if (webView != null) applySoundEffects(webView, on);
                 }
             });
+        }
+
+        /* ===== V349：日志扩围与启动自愈桥 =====
+           diagLog：Web 层关键步骤（启动/导航/返回/存储）同步写入原生日志 native_log；
+           getNativeLogs / clearNativeLogs：导出日志时附带原生日志、清空时一并清；
+           setSessionFlag / getBootFlags：记录“上次是否登录过”，用于强停后
+           localStorage 偶发为空时判定这是异常清空，而不是真的退出登录。 */
+        @JavascriptInterface
+        public void diagLog(String kind, String msg) {
+            MainActivity.this.diagLog("js:" + kind, msg);
+        }
+
+        @JavascriptInterface
+        public String getNativeLogs() {
+            try {
+                return getSharedPreferences("jwxt", MODE_PRIVATE).getString("native_log", "");
+            } catch (Throwable t) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public void clearNativeLogs() {
+            try {
+                getSharedPreferences("jwxt", MODE_PRIVATE).edit().remove("native_log").apply();
+            } catch (Throwable ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public void setSessionFlag(boolean on) {
+            try {
+                getSharedPreferences("jwxt", MODE_PRIVATE).edit().putBoolean("was_logged_in", on).apply();
+            } catch (Throwable ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public String getBootFlags() {
+            try {
+                boolean was = getSharedPreferences("jwxt", MODE_PRIVATE).getBoolean("was_logged_in", false);
+                return "{\"wasLoggedIn\":" + was + "}";
+            } catch (Throwable t) {
+                return "{}";
+            }
         }
     }
 

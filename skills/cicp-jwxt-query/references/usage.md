@@ -10,7 +10,7 @@ python scripts/webui.py
 
 启动后自动打开浏览器 `http://127.0.0.1:8765/`，页面左侧选查询类型与参数、右侧展示结果。
 其他方式：`python scripts/webui.py --port 9000`（改端口）、`--no-browser`（不自动开浏览器）。
-- 面板复用 `credentials.json` 登录（也可在页面填账号密码覆盖）
+- 面板复用 `credentials.json` 登录（也可在页面填账号密码覆盖）；读取统一走 `require_credentials()`，返回 `Credentials` 命名元组，不要再自己 `json.load` 或 `.get()`
 - 只监听本机 127.0.0.1，不对外网开放
 - 停止服务：运行面板的终端按 Ctrl+C
 

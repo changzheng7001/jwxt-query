@@ -10,6 +10,7 @@ import os
 import json
 import re
 from datetime import datetime, timedelta
+from typing import NamedTuple
 
 from jwxt_config import CONFIG, SCHEDULE, WEEK_DATES, GRADE_POINTS
 
@@ -160,13 +161,38 @@ def find_duplicate_conflicts(courses):
 
 
 # ========== 本地凭证 ==========
-def load_credentials():
-    """从本地配置文件加载账号密码（若存在）。文件权限应为600。"""
+class Credentials(NamedTuple):
+    """账号密码。刻意用 NamedTuple 而不是 dict：
+    dict 被 `acc, pwd = load_credentials()` 解包时会静默拿到键名 'account'/'password'，
+    被当成真实凭据提交，服务端只会回“账号或密码错误”，无法定位。
+    NamedTuple 让 `acc, pwd = ...` 拿到真值，让 `creds.get(...)` 直接报错。
+    """
+    account: str = ''
+    password: str = ''
+
+
+def load_credentials() -> Credentials:
+    """从本地配置文件加载账号密码（若存在）。文件权限应为600。
+    返回 Credentials（不可变、可按属性或按位置解包），缺文件时返回空值。
+    """
     cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'credentials.json')
-    if os.path.exists(cfg_path):
-        try:
-            with open(cfg_path, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except Exception:
-            return {}
-    return {}
+    if not os.path.exists(cfg_path):
+        return Credentials()
+    try:
+        with open(cfg_path, 'r', encoding='utf-8') as f:
+            raw = json.load(f)
+    except Exception:
+        return Credentials()
+    return Credentials(str(raw.get('account', '') or ''), str(raw.get('password', '') or ''))
+
+
+def require_credentials(account='', password='') -> Credentials:
+    """取凭据，空则抛错。一次性脚本、探针、webui 一律走这里，不要自己读 json。"""
+    creds = load_credentials()
+    acc = account or creds.account
+    pwd = password or creds.password
+    if not acc or not pwd:
+        raise ValueError('未提供账号密码，且本地凭证 credentials.json 不存在或为空')
+    if acc in ('account', 'password') or pwd in ('account', 'password'):
+        raise ValueError('凭据疑似读成了字段名（account/password），请检查是否误用 load_credentials() 的返回值')
+    return Credentials(acc, pwd)

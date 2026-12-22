@@ -39,7 +39,7 @@ function context() {
   ctx.selectedSemester=()=>elements.querySemester.value;
   ctx.isExamCourse=()=>false;
   const helpers=html.slice(html.indexOf('const SCHEDULE_COLORS'), endAt);
-  vm.runInContext(fn('cacheKey')+'\n'+fn('courseSpan')+'\n'+fn('esc')+'\n'+fn('unionTeachers')+'\n'+fn('joinUnique')+'\n'+fn('coalesceCoTeachers')+'\n'+helpers+'\n'+fn('initWeekSwipe'),ctx);
+  vm.runInContext(fn('cacheKey')+'\n'+fn('courseSpan')+'\n'+fn('esc')+'\n'+fn('courseNameKey')+'\n'+fn('courseNameParts')+'\n'+fn('unionTeachers')+'\n'+fn('joinUnique')+'\n'+fn('splitNamedList')+'\n'+fn('coalesceCoTeachers')+'\n'+helpers+'\n'+fn('initWeekSwipe'),ctx);
   ctx.messages=[];ctx.scheduleTip=m=>ctx.messages.push(m);ctx.renderResult=(type,data,options)=>{ctx.rendered={type,data,options}};
   return {ctx,elements,handlers,cache};
 }
@@ -214,4 +214,66 @@ test('previewing a week leaves the visible course index and semester teacher ass
   assert.equal(ctx.S.gridCourses[0].teacher,'甲、乙');
   ctx.buildSchedulePane({...data,courses:[{...first,teacher:'新教师'}]},2,false);
   assert.equal(ctx.S.gridCourses[0].teacher,'新教师');
+});
+
+test('exam blocks are positioned by real start/end clock time, not snapped to a period',()=>{
+  const {ctx}=context();
+  const y9=ctx.examClockY(9*60), y11=ctx.examClockY(11*60);
+  // 09:00 落在第2小节(08:55-09:40)内 5/45 处；11:00 落在第4小节(10:55-11:40)内 5/45 处
+  assert.equal(Math.round(y9*10)/10, 86.7);
+  assert.equal(Math.round(y11*10)/10, 242.7);
+  assert.equal(Math.round((y11-y9)*10)/10, 156);
+  // 课间空档归到下一节行首
+  assert.equal(ctx.examClockY(9*60+45), 2*78);
+});
+
+test('class enumeration punctuation inside parentheses is not a separator',()=>{
+  const {ctx}=context();
+  const split = v => ctx.splitNamedList(v).join('|');
+  assert.equal(split('2026级法学班（一、二区队）'), '2026级法学班（一、二区队）');
+  assert.equal(split('法学一班25、数据警务技术四班25'), '法学一班25|数据警务技术四班25');
+  assert.equal(split('心理矫治班24,涉外法治班24'), '心理矫治班24|涉外法治班24');
+});
+
+/* 学习进度：分类以「学习完成情况」为准，并隐藏未选过的选修 */
+function progressFns(){
+  const ctx={};vm.createContext(ctx);
+  vm.runInContext(['progIsElective','progCourseTaken','filterProgressCourses','mergeProgressCourses','buildProgressCourseGroups'].map(n=>fn(n)).join('\n'),ctx);
+  return ctx;
+}
+test('progress course category follows the study-completion page when the two pages disagree',()=>{
+  const fns=progressFns();
+  const merged=fns.mergeProgressCourses({
+    topy:[{code:'A1',name:'课一',group:'培养方案分类',attr:'必修',nature:'公共必修课'},{code:'B2',name:'课二',group:'方案分类二',attr:'必修',nature:'公共必修课'}],
+    detail:[{code:'A1',name:'课一',group:'学习完成分类',attr:'必修',nature:'公共必修课',status:'已修'}]
+  });
+  const a=merged.find(c=>c.code==='A1');
+  assert.equal(a.group,'学习完成分类');
+  assert.equal(a.groupSeq,0);
+  assert.equal(merged.find(c=>c.code==='B2').group,'方案分类二');
+});
+test('progress course list hides unselected electives and keeps required plus taken electives',()=>{
+  const fns=progressFns();
+  const list=[
+    {code:'1',name:'必修未修',attr:'必修',nature:'公共必修课',status:'未修读'},
+    {code:'2',name:'专业限选未修',attr:'必修',nature:'专业限选课',status:'未修读'},
+    {code:'3',name:'公选没选',attr:'公选',nature:'公共任选课',status:''},
+    {code:'4',name:'专选没选',attr:'限选',nature:'专业任选课',status:''},
+    {code:'5',name:'公选已修',attr:'公选',nature:'公共任选课',status:'已修',inLearn:false},
+    {code:'6',name:'专选在读',attr:'限选',nature:'专业任选课',status:'修读中',inLearn:false},
+    {code:'7',name:'明细有记录',attr:'公选',nature:'公共任选课',status:'',inLearn:true},
+    {code:'8',name:'公选挂科',attr:'公选',nature:'公共任选课',status:'不及格',inLearn:false}
+  ];
+  assert.equal(fns.filterProgressCourses(list).map(c=>c.code).join('|'),'1|2|5|6|7|8');
+});
+test('progress course groups follow study-completion order and push plan-only electives to the end',()=>{
+  const fns=progressFns();
+  const g=fns.buildProgressCourseGroups([
+    {group:'方案里才有',status:'已修'},
+    {group:'政治理论类',status:'已修',groupSeq:1},
+    {group:'实践教学环节',status:'修读中',groupSeq:0},
+    {group:'政治理论类',status:'不及格',groupSeq:1}
+  ]);
+  assert.equal(g.groups.map(x=>x.name).join('|'),'实践教学环节|政治理论类|方案里才有');
+  assert.equal(g.cnt['已修'],2);assert.equal(g.cnt['修读中'],1);assert.equal(g.cnt['不及格'],1);
 });

@@ -136,6 +136,19 @@ aapt dump badging dist/*.apk | head -1        # 版本号应与包内 appVNum �
 apksigner verify --print-certs dist/*.apk     # 证书 SHA-256 应为 9803d130…60f00b
 ```
 
+### 发版与 App 内更新（V362 起）
+
+```bash
+bash scripts/publish-release.sh dist/cicp-jwxt-v0.10.80-V362.apk
+```
+
+把 APK 与 `update.json`（`versionName` / `versionSeq` / `apkName` / `size` / `sha256` / 纯文本更新说明）发到 GitHub Release（tag `v<versionName>-v<V序号>`，Release 正文取 `CHANGELOG.md` 本版条目）。App 内更新读两个固定地址（仓库必须保持公开）：
+
+- 清单：`https://github.com/changzheng7001/jwxt-query/releases/latest/download/update.json`
+- 安装包：`https://github.com/changzheng7001/jwxt-query/releases/latest/download/<apkName>`
+
+不走 GitHub API（不受 60 次/小时限流），也不需要 token。App 端：启动 1.5s 后静默检查一次 + 设置页「应用更新」手动检查；有新版本在右侧「设置」磁贴点小红点；下载到 `files/updates/`，原生校验字节数、sha256、包名与签名证书后，经 `UpdateProvider`（content://，无 androidx 依赖）授权给系统安装器；Android 8+ 首次要允许「安装未知应用」，从系统设置返回后自动续上安装。
+
 ### 关于旧 smali 打包路线（已退役）
 
 `apk-source/`（V296 时刻的 smali 快照）在 V304 随技术债 #11 清账移除：
@@ -204,11 +217,11 @@ Gradle 路线自 V296 起已验收方法级等价并连续出包多个版本，�
 
 ### 6. versionCode 固定带来的取舍
 
-为让任意版本可互相覆盖安装，`versionCode` 固定 `1000`，版本高低只能看设置页的 V 序号。副作用是系统里看不出升级顺序，也无法用版本号做灰度或强制更新判断。属于侧载分发场景下的有意取舍，暂不改。
+为让任意版本可互相覆盖安装，`versionCode` 固定 `1000`，版本高低只能看设置页的 V 序号。副作用是系统里看不出升级顺序；V362 起应用内更新改为比较 `update.json` 里的构建序号 `versionSeq`（缺序号才退回 `versionName` 数值比较），不依赖 `versionCode`，也不做灰度/强制更新。
 
 ### 7. 打包链路没有自动化（无 CI）
 
-发版靠手动跑命令：`sync-web-assets.sh` 同步 → apktool 打包 → uber-apk-signer 签名 → aapt 校验版本 → apksigner 校验证书 → 解包核对 md5。仓库只有源码，两个 jar 要从 `buildtools` Release 下载，没有流水线，换台机器要重搭环境。
+发版靠手动跑命令：`build-release.sh`（`sync-web-assets.sh` 同步 → Gradle `assembleRelease` 签名 → apksigner 校验）→ `publish-release.sh`（上传 APK 与 `update.json` 到 GitHub Release）。没有 CI 流水线，换台机器要重搭环境。
 
 ### 8. 回归样本不入库
 
@@ -248,14 +261,15 @@ Gradle 路线自 V296 起已验收方法级等价并连续出包多个版本，�
 | 2026-12-02 | v290 | 查询面板「空闲教室」补齐；学期列表改抓「我的课表」页与官网弹窗对齐；设置行标注短名；同周双教师并格逐行显示 |
 | 2026-12-02 | v291 | 修复制全部串位（改读详情课程对象）；渲染层再合并缓存里的双教师记录；学期缓存升 v4 带来源标记，只信 xskb 的本人学期 |
 | 2026-12-03 | v292 | 设置「悬浮面板」四项标注磁贴短名（今日/更多/全校/缓存）；版本与文档时间戳对齐 |
+| 2026-12-22 | v362 | 应用内更新：GitHub Releases 挂 `update.json` + APK，`publish-release.sh` 一条命令发版；App 启动静默检查 + 设置页「应用更新」，下载校验后经 `UpdateProvider` 拉起系统安装器 |
 
 ## 版本
 
-当前版本：**v0.10.12（构建序号 V294）**，2026-12-03 更新
+当前版本：**v0.10.80（构建序号 V362）**，2026-12-22 更新
 
 - 对外展示用 `V序号`（设置页右上角），源码同步写 `vX.Y.Z · Vxxx`
 - 安装包 `versionName` 随构建递增（当前 `0.10.12`），`versionCode` 固定 `1000`，新老构建可互相覆盖安装，方便回退验证
-- 最新构建在 [Releases](https://github.com/changzheng7001/jwxt-query/releases) 页面，APK 作为 Release 附件分发，不进 git
+- 最新构建在 [Releases](https://github.com/changzheng7001/jwxt-query/releases) 页面，APK 与 `update.json` 作为 Release 附件分发，不进 git；V362 起 App 内可直接检查更新、下载并安装
 
 ## 开发说明
 

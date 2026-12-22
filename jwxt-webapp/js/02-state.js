@@ -13,10 +13,14 @@ function showTab(which, skipHistory) {
   /* #9：tab 只有两个合法值，写错/传 undefined 直接抛错而不是静默画错页 */
   if (which !== 'main' && which !== 'settings') throw new Error('非法设置页状态: ' + which);
   var settings=which==='settings';
-  /* 只压一条 history 记录、不再把 #settings 写进 URL：
-     WebView 会保存上次的 URL，带 #settings 时下次冷启动会一进来就落到设置页
-     （用户反馈“打开直接进设置页、返回又退回桌面”的根因就在这里）。 */
-  if (settings && !skipHistory) { try { if (!history.state || !history.state.jwxtSettings) history.pushState({ jwxtSettings: 1 }, ''); } catch (e) {} }
+  /* 设置页也纳入 JwxtNav 返回栈：进入前把当前页存栈，返回时原样恢复，
+     不再靠 history.pushState（旧做法只有少数几页压了历史，返回几次就退出 App）。 */
+  var _nav = window.JwxtNav;
+  if (settings) {
+    if (_nav) { if (!skipHistory) _nav.enterSettings(); else if (document.body.classList.contains('show-settings') === false && (!_nav.getCur || !_nav.getCur())) _nav.curSettings(); }
+  } else if (!skipHistory && document.body.classList.contains('show-settings') && _nav) {
+    if (_nav.leaveSettings()) return;
+  }
   document.getElementById('settingsSection').classList.toggle('hidden',!settings);
   document.body.classList.toggle('show-settings',settings);
   document.getElementById('main').inert=settings;
@@ -29,11 +33,12 @@ function showTab(which, skipHistory) {
     Array.prototype.forEach.call(document.querySelectorAll('.edge-tile'),function(el){
       el.classList.remove('open','panel-lift');
       var c=el.querySelector('.card');if(c)c.style.display='';
+      if (window.JwxtNav) JwxtNav.removeOverlay('float:' + el.id);
     });
     layoutOpenFloats(true);
   }
   document.querySelectorAll('#bottomNav .nav-item').forEach(function(n){n.classList.toggle('active',n.dataset.tab===which);n.setAttribute('aria-current',n.dataset.tab===which?'page':'false');});
-  if (settings) refreshCacheList();
+  if (settings) { refreshCacheList(); if (typeof updateLogSummary === 'function') updateLogSummary(); if (typeof renderUpdateUI === 'function') renderUpdateUI(); }
   else layoutOpenFloats();
 }
 /* 设置磁贴的唯一入口：在设置页里点它就是回首页 */
@@ -338,6 +343,7 @@ async function doLogin(accIn, pwdIn) {
     'userAccount=' + encodeURIComponent(acc) + '&userPassword=&encoded=' + encodeURIComponent(enc), true);
   if (typeof html === 'string' && html.indexOf('ERROR:') !== 0 && html.length > 0 && !looksLikeLoginPage(html)) {
     S.loggedIn = true;
+    setSessionFlagNative(true);
     refreshAccountUI();
     // 账号必存（下次回填）；密码只在用户打开「记住密码」开关时明文存本机（V302 起，
     // 设置页有明示文案）。开关关闭时这里绝不写 password 字段——有回归断言盯着。
@@ -407,6 +413,7 @@ function silentSessionCheck() {
     if (typeof h !== 'string' || h.length < 500) return false;
     if (looksLikeLoginPage(h)) return false;
     S.loggedIn = true;
+    setSessionFlagNative(true);
     applyLoggedInUI();
     return true;
   } catch (e) { return false; }
@@ -506,6 +513,7 @@ var ICO_LOGOUT = experienceIcon('logout');
 
 function doLogout() {
   S.loggedIn = false;
+  setSessionFlagNative(false);
   refreshAccountUI();
   // 退出登录：清除本地凭证（无明文密码）并通知原生清除会话 cookie
   try { localStorage.removeItem('jwxt_creds'); } catch (e) {}

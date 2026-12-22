@@ -297,10 +297,10 @@ test('semester switching through the refresh wrapper uses old offline data in bo
  const scripts=Array.from(rawHtml.matchAll(/<script src="([^"]+)"><\/script>/g),match=>
    fs.readFileSync(path.join(root,'jwxt-webapp',match[1]),'utf8'));
  w.scrollTo=()=>{};
- w.eval(scripts.join('\n')+'\nwindow.setQueryLogin = logged => { S.loggedIn = logged; };');
+ w.eval(scripts.join('\n')+'\nwindow.setQueryLogin = logged => { S.loggedIn = logged; };\nwindow.__pv = PARSER_VER;');
  const semester='2025-2026-2';
  w.localStorage.setItem('jwxt_cache_self_uguest_'+semester+'_all',JSON.stringify({
-   t:1,pv:1,data:{semester,allWeeks:true,courses:[{name:'缓存课程',weekday:2,period:'0102',week:'1-20周'}]},
+   t:1,pv:w.__pv,data:{semester,allWeeks:true,courses:[{name:'缓存课程',weekday:2,period:'0102',week:'1-20周'}]},
  }));
  for (const logged of [true,false]) {
    w.setQueryLogin(logged);

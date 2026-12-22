@@ -178,16 +178,41 @@ function diagFold(summary, detail) {
     '<div style="display:none;margin-top:6px;text-align:left;word-break:break-all;white-space:pre-wrap">' + safe + '</div></div>';
 }
 
-// 全局错误捕获：用户看到人话，技术细节折叠可查（#16）
-window.onerror = function(msg, url, line, col, err) {
+/* 全局错误提示条：固定浮在顶栏下方，人人都看得见；错误内容同时记进运行日志，
+   设置 → 诊断与日志 可查看/复制/清空。 */
+function _escErrText(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function showErrorBanner(detail) {
   var box = document.getElementById('errorBox');
-  if (box) {
-    box.innerHTML = '页面出了一点问题，请重试；若反复出现，请截图反馈。' +
-      diagFold('排查信息', msg + ' (行 ' + line + ')');
-    box.classList.remove('hidden');
-  }
+  if (!box) return;
+  var ctx = '';
+  try { ctx = '页面: ' + (S && S.lastType ? S.lastType : '') + ' · ' + new Date().toLocaleString(); } catch (e) {}
+  box.innerHTML = '<div class="eb-head"><span>页面出了一点问题，请重试；若反复出现，请点「复制日志」发给开发者。</span>' +
+    '<button type="button" class="eb-close" onclick="dismissErrorBox()">关闭</button></div>' +
+    diagFold('排查信息', (detail || '') + (ctx ? '\n' + ctx : '')) +
+    '<button type="button" class="eb-copy" onclick="copyErrorLog()">复制日志</button>';
+  box.classList.remove('hidden');
+}
+function dismissErrorBox() {
+  var box = document.getElementById('errorBox');
+  if (!box) return;
+  box.classList.add('hidden');
+  box.innerHTML = '';
+}
+window.onerror = function(msg, url, line, col, err) {
+  var detail = msg + ' (行 ' + line + (col ? ':' + col : '') + ')' + (err && err.stack ? '\n' + err.stack : '');
+  try { if (window.__logPush) window.__logPush('uncaught', detail); } catch (e) {}
+  showErrorBanner(detail);
   return false;
 };
+window.addEventListener('unhandledrejection', function(ev) {
+  var r = ev && ev.reason;
+  var detail = (r && (r.stack || r.message)) || String(r || 'Promise 被拒绝');
+  showErrorBanner('Promise: ' + detail);
+});
 const BASE = 'https://jwxt.cicp.edu.cn';
 const KBJCMSID = '';
 const SEM_START = '2026-08-31';
@@ -208,7 +233,7 @@ function transition(next) {
 }
 /* 解析器版本（#7）：每次改 03-parse.js 的解析逻辑必须 +1。
    缓存值带 pv 字段，读取时版本不符直接丢弃回源——改完解析不再需要用户手动清缓存。 */
-const PARSER_VER = 1;
+const PARSER_VER = 4;
 
 const TYPES = [
   {v:'self', l:'我的课表'}, {v:'teacher', l:'教师课表'},
@@ -261,6 +286,7 @@ var _floatLayoutSig = '';
 function resetFloatLayout() {
   FLOAT_PANEL_IDS.forEach(function (id) {
     var el = document.getElementById(id);
+    if (window.JwxtNav) JwxtNav.removeOverlay('float:' + id);
     if (!el) return;
     el.classList.remove('open', 'fx-in', 'fx-out');
     el.style.removeProperty?.('width');
@@ -417,10 +443,12 @@ function toggleDockFloat(id, open) {
     target.style.top = nextTop; target.style.height = nextH;
     target.classList.add('fx-in');
     target._fxT = setTimeout(function () { target.classList.remove('fx-in'); }, 175);
+    if (window.JwxtNav) JwxtNav.pushOverlay('float:' + id, function () { toggleDockFloat(id, false); });
     return;
   }
 
   /* 收起：卡片内容先退场，面板宽度和高度一起往磁贴收；收完磁贴标签再回弹一下 */
+  if (window.JwxtNav) JwxtNav.removeOverlay('float:' + id);
   target.classList.remove('open', 'fx-in', 'tile-back');
   void target.offsetWidth;
   target.classList.add('fx-out');
@@ -895,4 +923,35 @@ function setThemeMode(v) {
 }
 function toggleTheme() {
   var modes=['system','light','dark'];setThemeMode(modes[(modes.indexOf(themePreference)+1)%modes.length]);
+}
+
+/* V349：登录标记同步给原生（用于强停后 localStorage 偶发为空时的一次自愈重载），
+   以及启动诊断：把 localStorage 键数、登录态记进日志，导出时原生日志也并进来。 */
+function setSessionFlagNative(on) {
+  try { if (window.Android && Android.setSessionFlag) Android.setSessionFlag(!!on); } catch (e) {}
+}
+function bootDiag() {
+  var n = -1;
+  try { n = localStorage.length; } catch (e) { n = -2; }
+  var info = 'storageKeys=' + n + ' loggedIn=' + (typeof S !== 'undefined' && S.loggedIn ? '1' : '0') + ' page=' + location.pathname.split('/').pop();
+  try { if (window.__diag) window.__diag('boot', info); } catch (e) {}
+  try {
+    if (window.Android && Android.getBootFlags) {
+      var f = {};
+      try { f = JSON.parse(Android.getBootFlags() || '{}'); } catch (e) {}
+      if (f.wasLoggedIn && n === 0) {
+        var tried = false;
+        try { tried = sessionStorage.getItem('jwxt_boot_retry') === '1'; } catch (e) {}
+        if (!tried && String(location.pathname).indexOf('index.html') >= 0) {
+          try { sessionStorage.setItem('jwxt_boot_retry', '1'); } catch (e) {}
+          try { if (window.__diag) window.__diag('boot-retry', 'wasLoggedIn=true 但 localStorage 为空，600ms 后重载一次'); } catch (e) {}
+          setTimeout(function () { try { location.reload(); } catch (e) {} }, 600);
+        } else {
+          try { if (window.__diag) window.__diag('boot-warn', '重载后 localStorage 仍为空，需真机排查 WebView 数据目录'); } catch (e) {}
+        }
+      } else {
+        try { if (sessionStorage.getItem('jwxt_boot_retry')) sessionStorage.removeItem('jwxt_boot_retry'); } catch (e) {}
+      }
+    }
+  } catch (e) {}
 }

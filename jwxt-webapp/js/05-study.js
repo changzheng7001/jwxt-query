@@ -71,8 +71,8 @@ function courseMetadata(semester) {
   }
   const electives = getCache(cacheKey('electives', {semester}));
   (electives?.data.electives || []).forEach(row => add(electiveCourse(row)));
-  const scores = getCache(cacheKey('score', {semester})) || getCache(cacheKey('score'));
-  (scores?.data.courses || []).forEach(row => { if (row.semester === semester) add(row); });
+  const scores = getCache(cacheKey('score'));
+  (scores?.data.courses || []).forEach(row => { if (((typeof termToSemester === 'function' && termToSemester(row.semester)) || row.semester) === semester) add(row); });
   const metadata = {names,codes};
   terms.set(semester, metadata);
   return metadata;
@@ -167,11 +167,10 @@ function openElectiveCourse(index) {
 function openCoursePage(course, context) {
   if (!course?.name || !context?.semester || !hasStudyDetails(context.type)) return;
   closeDetail();
-  if (document.getElementById('coursePage').hidden) {
-    history.pushState({coursePage:true}, '');
-  }
+  var _under = window.JwxtNav ? JwxtNav.beforeOpenCourse() : null;
   S.coursePage = {course, semester:context.semester, type:context.type, scope:activeAccountScope()};
   renderCoursePage();
+  if (window.JwxtNav) JwxtNav.afterOpenCourse(_under, S.coursePage);
   const section = document.getElementById('coursePage');
   section.scrollTop = 0;
   loadStudyMetadata(course, context.semester, section.querySelector('.study-data-status'));
@@ -182,6 +181,7 @@ function closeCoursePage() {
   document.getElementById('coursePage').hidden = true;
   document.getElementById('main').inert = document.body.classList.contains('show-settings');
   document.getElementById('mainTopbar').inert = document.body.classList.contains('show-settings');
+  if (window.JwxtNav) JwxtNav.onCourseClosedByCode();
 }
 function coursePageData(page) {
   const {course, semester, type} = page;
@@ -225,6 +225,203 @@ function courseOccurrences(courses, semester) {
   return [...lessons.values()].sort((a,b) => a.occurrenceWeek-b.occurrenceWeek ||
     Number(a.weekday)-Number(b.weekday) || (courseSpan(a)?.s || 0)-(courseSpan(b)?.s || 0));
 }
+
+/* ===== V349：课程页点标题 → 跳回该课所在学期的第一个上课周并圈出格子 ===== */
+function findCourseCellNode(course, occ) {
+  var nodes = document.querySelectorAll('#resultContent .demo-course[data-grid-index]');
+  var list = S.gridCourses || [];
+  var cName = courseNameKey(course && course.name);
+  var cCode = courseCodeKey(course && course.code);
+  var sp = occ ? courseSpan(occ) : null;
+  var day = occ ? Number(occ.weekday) : 0;
+  var fallbackName = null, fallbackCell = null;
+  for (var i = 0; i < nodes.length; i++) {
+    var c = list[Number(nodes[i].getAttribute('data-grid-index'))];
+    if (!c) continue;
+    var nameOk = !!((cCode && courseCodeKey(c.code) && courseCodeKey(c.code) === cCode) ||
+                    (cName && courseNameKey(c.name) === cName));
+    if (!nameOk && course && course.name) {
+      try { nameOk = matchCourseRows(course, [c]).length > 0; } catch (e) {}
+    }
+    var csp = courseSpan(c);
+    var sameCell = !!(sp && day && Number(c.weekday) === day && csp && csp.s === sp.s && csp.e === sp.e);
+    if (nameOk && sameCell) return nodes[i];
+    if (nameOk && !fallbackName) fallbackName = nodes[i];
+    if (sameCell && !fallbackCell) fallbackCell = nodes[i];
+  }
+  return fallbackName || fallbackCell || null;
+}
+async function locateGotoSchedule(semester, week, targetOcc, course, notice) {
+  /* 先给课程页压一份返回快照再关：定位后按返回，先回到刚才的课程页，再按才回到更早的页面 */
+  if (!document.getElementById('coursePage').hidden) {
+    if (window.JwxtNav && JwxtNav.leaveCourseForJump) { try { JwxtNav.leaveCourseForJump(); } catch (e) {} }
+    try { closeCoursePage(); } catch (e) {}
+  }
+  try {
+    applyQuerySemester(semester);
+    selectType('self');
+    var wInput = document.getElementById('queryWeek');
+    if (wInput) wInput.value = String(week || 1);
+    var dInput = document.getElementById('queryWeekday');
+    if (dInput) dInput.value = '';
+    S.scheduleForm = 'grid';
+    S.scheduleView = 'week';
+    document.body.classList.remove('sched-list');
+    await runQuery(false);
+  } catch (e) {
+    if (typeof scheduleTip === 'function') scheduleTip('定位失败：' + (e && e.message ? e.message : '课表加载出错'));
+    return false;
+  }
+  if (notice) { if (typeof scheduleTip === 'function') scheduleTip(notice); return false; }
+  await new Promise(function (r) { setTimeout(r, 50); });
+  var node = null;
+  for (var attempt = 0; attempt < 4 && !node; attempt++) {
+    node = findCourseCellNode(course, targetOcc);
+    if (!node) await new Promise(function (r) { setTimeout(r, 110); });
+  }
+  if (node) {
+    if (typeof scheduleTip === 'function') {
+      var wd = targetOcc && targetOcc.weekday ? ' · 星期' + ('一二三四五六日'[Number(targetOcc.weekday) - 1] || '') : '';
+      scheduleTip('已定位到 ' + semesterLabel(semester) + ' 第 ' + week + ' 周' + wd);
+    }
+    setTimeout(function () { drawLocateRing(node); }, 160);
+    return true;
+  }
+  if (typeof scheduleTip === 'function') scheduleTip('已切到 ' + semesterLabel(semester) + ' 第 ' + week + ' 周课表');
+  return true;
+}
+async function locateCourseInSchedule() {
+  if (S._locatingCourse) return;
+  S._locatingCourse = true;
+  try { await locateCourseInScheduleRun(); }
+  finally { S._locatingCourse = false; }
+}
+async function locateCourseInScheduleRun() {
+  var page = S.coursePage;
+  if (!page || !page.course) return;
+  var sem = page.semester, course = page.course;
+  if (!sem) { if (typeof scheduleTip === 'function') scheduleTip('缺少学期信息，无法定位'); return; }
+  var key = cacheKey('self', {semester: sem}) + '_all';
+  var cached = getCache(key);
+  var rows = (cached && cached.data && cached.data.courses) || [];
+  var hit = rows.length ? matchCourseRows(course, rows) : [];
+  /* 分类 1：整学期课表还没缓存过，且已登录 → 联网补拉一次 */
+  if (!hit.length && S.loggedIn) {
+    try {
+      if (typeof scheduleTip === 'function') scheduleTip('正在加载 ' + semesterLabel(sem) + ' 的课表…');
+      var fetched = await fetchQuery(key, 'self', {semester: sem, week: '1'}, false);
+      if (fetched && !fetched.error && fetched.courses && fetched.courses.length) {
+        setCache(fetched.allWeeks ? key : cacheKey('self', {semester: sem, week: '1'}), fetched);
+        rows = fetched.courses;
+        hit = matchCourseRows(course, rows);
+      }
+    } catch (e) {}
+  }
+  var occs = [];
+  if (hit.length) {
+    occs = courseOccurrences(hit, sem).filter(function (l) { return l && l.occurrenceWeek; });
+  } else if (!rows.length && S.loggedIn) {
+    /* 只缓存了零散周次时，用课程页已经解析出来的课次兜底 */
+    occs = (S.coursePageLessons || []).filter(function (l) { return l && l.occurrenceWeek; });
+  }
+  /* 分类 2：没登录也没整学期缓存 → 不跳转，直接提示 */
+  if (!occs.length && !hit.length && !rows.length) {
+    if (!S.loggedIn) { if (typeof scheduleTip === 'function') scheduleTip('这学期课表还没有缓存，登录后再点课程名定位'); }
+    else if (typeof scheduleTip === 'function') scheduleTip('课表加载失败，暂时无法定位');
+    return;
+  }
+  /* 分类 3：有课表但没这门课，或这门课没有固定周次 → 仍切到该学期课表并说明 */
+  if (!occs.length) {
+    var wk = sem === currentSemester() ? currentWeek() : 1;
+    var notice = hit.length
+      ? ('「' + course.name + '」没有固定周次，可切到列表查看全部课次')
+      : ('「' + course.name + '」没有出现在 ' + semesterLabel(sem) + ' 的我的课表里');
+    await locateGotoSchedule(sem, wk, null, course, notice);
+    return;
+  }
+  /* 分类 4：取最早出现的那一周（同周多天则取最早的那天/节次） */
+  occs.sort(function (a, b) {
+    var sa = courseSpan(a), sb = courseSpan(b);
+    return (Number(a.occurrenceWeek) - Number(b.occurrenceWeek)) ||
+      (Number(a.weekday) - Number(b.weekday)) ||
+      ((sa ? sa.s : 0) - (sb ? sb.s : 0));
+  });
+  var target = occs[0];
+  await locateGotoSchedule(sem, Number(target.occurrenceWeek), target, course, '');
+}
+
+/* ---------- 毛笔涂鸦圈（V352）----------
+   笔触素材是真实的毛笔手绘圈（assets/locate-ring.png，透明底），不再用几何线模拟：
+   一笔绕圈、起笔饱满、收笔飞白、边缘毛糙。播放时用锥形遮罩（conic-gradient mask）
+   按顺时针把圈逐段露出来，看起来就是一笔一笔画出来的；停一下再淡出。 */
+var locateRingState = { raf: 0, timers: [] };
+function clearLocateRing() {
+  if (locateRingState.raf) { try { cancelAnimationFrame(locateRingState.raf); } catch (e) {} locateRingState.raf = 0; }
+  locateRingState.timers.forEach(function (t) { clearTimeout(t); });
+  locateRingState.timers = [];
+  var old = document.querySelector('.locate-ring');
+  if (old && old.parentNode) old.parentNode.removeChild(old);
+}
+window.__clearLocateRing = clearLocateRing;
+function drawLocateRing(node) {
+  if (!node || !node.getBoundingClientRect) return;
+  clearLocateRing();
+  /* 只滚课表自己的纵向滚动区（.demo-scroll）。以前用 scrollIntoView，
+     它会把外层 #resultContent 一起滚 10px，把 62px 的表头往上顶掉一截，
+     之后每次切周表头就在「贴顶」和「被顶掉」之间来回跳。 */
+  var sc = node.closest ? node.closest('.demo-scroll') : null;
+  if (sc) {
+    var nr = node.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+    var target = sc.scrollTop + (nr.top - sr.top) - Math.max(0, (sc.clientHeight - nr.height) / 2);
+    var maxTop = Math.max(0, sc.scrollHeight - sc.clientHeight);
+    sc.scrollTop = Math.max(0, Math.min(target, maxTop));
+  } else {
+    try { node.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (e) { try { node.scrollIntoView(); } catch (e2) {} }
+  }
+  var r = node.getBoundingClientRect();
+  if (!r || r.width < 2 || r.height < 2) return;
+  /* 素材内圈约占宽 84% / 高 88%：把圈撑成贴合格子的竖椭圆，内圈刚好包住课程格子 */
+  var vw = 393;
+  try { vw = window.innerWidth || document.documentElement.clientWidth || 393; } catch (e) {}
+  var W = Math.max(Math.round(r.width + 36), 64);
+  var H = Math.max(Math.round(r.height + 36), 72);
+  if (W > vw - 4) { var k = (vw - 4) / W; W = vw - 4; H = Math.round(H * k); }
+  var x = r.left + r.width / 2 - W / 2;
+  if (x < 2) x = 2;
+  if (x + W > vw - 2) x = Math.max(2, vw - 2 - W);
+  var y = r.top + r.height / 2 - H / 2;
+  var box = document.createElement('div');
+  box.className = 'locate-ring';
+  box.style.left = Math.round(x) + 'px';
+  box.style.top = Math.round(y) + 'px';
+  box.style.width = W + 'px';
+  box.style.height = H + 'px';
+  box.innerHTML = '<img class="ring-img" src="assets/locate-ring.png" alt="" aria-hidden="true">';
+  document.body.appendChild(box);
+  var img = box.querySelector('.ring-img');
+  var START_DEG = -18;   /* 从起笔那团墨附近开始露出来 */
+  function setReveal(deg) {
+    var g = 'conic-gradient(from ' + START_DEG + 'deg at 50% 50%, #000 0deg, #000 ' + deg.toFixed(1) + 'deg, transparent ' + (deg + 1.2).toFixed(1) + 'deg)';
+    img.style.webkitMaskImage = g;
+    img.style.maskImage = g;
+  }
+  setReveal(0);
+  var S_DRAW = 90, D_DRAW = 880, HOLD = 1300, FADE = 560, SWEEP = 368;
+  var t0 = null;
+  function ease(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+  function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+  function frame(ts) {
+    if (t0 === null) t0 = (typeof ts === 'number' ? ts : Date.now());
+    var el = (typeof ts === 'number' ? ts : Date.now()) - t0;
+    var tp = ease(clamp01((el - S_DRAW) / D_DRAW));
+    setReveal(SWEEP * tp);
+    if (el < HOLD + FADE) { locateRingState.raf = requestAnimationFrame(frame); return; }
+    locateRingState.raf = 0;
+    box.classList.add('out');
+    locateRingState.timers.push(setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); }, FADE + 60));
+  }
+  locateRingState.raf = requestAnimationFrame(frame);
+}
 function renderCoursePage() {
   const page = S.coursePage;
   if (!page || page.scope !== activeAccountScope()) { closeCoursePage(); return; }
@@ -244,7 +441,7 @@ function renderCoursePage() {
   }).length;
   const teachers = lessons.reduce((names, lesson) => unionTeachers(names, lesson.teacher), '') || fields.teacher;
   const details = [['课程编号',fields.code],['学分',fields.credit],['学时',fields.hours],['考核方式',fields.examType],['教师',teachers]];
-  let html = '<h1>'+esc(course.name)+'</h1><p>'+esc(semesterLongLabel(semester))+'</p><dl class="study-facts">';
+  let html = '<button type="button" class="study-title-btn" onclick="locateCourseInSchedule()" aria-label="在课表中定位这门课"><span class="study-title-name">'+esc(course.name)+'</span><i>定位课表</i></button><p>'+esc(semesterLongLabel(semester))+'</p><dl class="study-facts">';
   for (const [i,[label,value]] of details.entries()) html += '<div><dt>'+label+'</dt><dd'+
     (i < 4 ? ' data-study-field="'+studyMetadataFields[i]+'"' : '')+'>'+esc(value === '' ? '暂无数据' : value)+'</dd></div>';
   html += '</dl><p class="study-data-status" role="status"></p><h2>课程进度</h2>';
@@ -376,6 +573,7 @@ const DATA_SOURCES = {
   calendar:[['教学周历','/jsxsd/jxzl/jxzl_query']]
 };
 function closeSourceSheet() {
+  if (window.JwxtNav) JwxtNav.removeOverlay('sourceSheet');
   sheetClose(document.getElementById('sourceSheet'), document.getElementById('sourceOverlay'));
 }
 function showSourceSheet() {
@@ -399,7 +597,10 @@ function showSourceSheet() {
   const links = settings ? '' : [...new Map(sources.map(([label,path]) => [path, [label,path]])).values()].map(([label, path]) =>
     '<a class="app-action" href="'+esc(BASE+path)+'" onclick="event.preventDefault();openOfficialPage(this.href)">'+esc(label)+'<span aria-hidden="true">↗</span></a>').join('');
   document.getElementById('sourceBody').innerHTML = '<p>'+intro+'</p>' + (links ? '<div class="source-links">'+links+'</div>' : '');
-  sheetOpen(document.getElementById('sourceSheet'), document.getElementById('sourceOverlay'), 'block');
+  var _src = document.getElementById('sourceSheet');
+  var _wasOpen = _src.classList.contains('sheet-visible');
+  sheetOpen(_src, document.getElementById('sourceOverlay'), 'block');
+  if (!_wasOpen && window.JwxtNav) JwxtNav.pushOverlay('sourceSheet', closeSourceSheet);
 }
 function initSourceButton() {
   const button = document.getElementById('sourceButton');

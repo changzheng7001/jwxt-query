@@ -4,7 +4,7 @@
   "private": true,
   "description": "CICP 教务查询（WebView 壳 + 网页版）。npm test 跑单测+真DOM冒烟；npm run guard 跑黄金基线护栏。",
   "scripts": {
-    "test": "node --test tests/schedule.test.cjs tests/experience.test.cjs && node tests/realdom.smoke.cjs",
+    "test": "node --test tests/schedule.test.cjs tests/experience.test.cjs && node tests/realdom.smoke.cjs && node tests/back-recent.test.cjs && node tests/v349.test.cjs && node tests/v351.test.cjs && node tests/v353.test.cjs && node tests/v354.test.cjs && node tests/v355.test.cjs && node tests/v357.test.cjs && node tests/v358.test.cjs && node tests/v359.test.cjs && node tests/v360.test.cjs && node tests/v361.test.cjs && node tests/v362.test.cjs",
     "guard": "node perf/bench/guard_parity.cjs && node perf/bench/guard_parity.cjs --list-bridge",
     "guard:native": "node perf/bench/guard_native_scan.cjs",
     "build": "bash scripts/build-release.sh",

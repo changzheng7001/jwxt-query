@@ -107,17 +107,31 @@ function markFullSemester(res, sem, week) {
   return res;
 }
 const scoreRequests = new Map();
-function fetchScores(semester) {
-  const key = cacheKey('score', {semester});
+/* V361：成绩只存一份「全部学期 + xsfs=all」。
+   实测（12-21）：kksj 带单个学期时教务不回补考/重修那几行——2025-2026-1 只给 12 行，
+   全量 60 行里大英三 41 / 毛概 50 / 大英二 60 / 法理 44 四行全丢；xsfs 传 max 还要再砍一半。
+   所以单学期不再单独发请求，由 scoreForSemester() 从全量里筛，既不丢多次成绩，
+   也不会「全部学期抓一遍、单学期再抓一遍」重复拉重复存。 */
+function fetchScores() {
+  const key = cacheKey('score');
   if (scoreRequests.has(key)) return scoreRequests.get(key);
-  const body = 'kksj='+encodeURIComponent(semester)+'&kcxz=&kcsx=&kcmc=&xsfs=max&zylx=0&pageIndex=1';
+  const body = 'kksj=&kcxz=&kcsx=&kcmc=&xsfs=all&zylx=0&pageIndex=1';
   const request = netPost('/jsxsd/kscj/cjcx_list', body).then(html => {
     const data = parseScore(html);
-    if (!data.error && key === cacheKey('score', {semester})) setCache(key, data);
+    if (!data.error) setCache(key, data);
     return data;
   }).finally(() => scoreRequests.delete(key));
   scoreRequests.set(key, request);
   return request;
+}
+/* 从全量成绩里筛出一个学期（'2025-2026-1' 或 '2025-秋季' 都认）。
+   补考/重修行的 semester 仍是原开课学期，所以筛完同一门课的两次成绩还在同一组里。 */
+function scoreForSemester(data, sem) {
+  if (!data || !Array.isArray(data.courses) || !sem) return data;
+  const toCode = function (x) { return (typeof termToSemester === 'function' && termToSemester(x)) || x; };
+  const code = toCode(sem);
+  const courses = data.courses.filter(function (c) { return toCode(c.semester) === code; });
+  return Object.assign({}, data, { courses: courses, count: courses.length, semester: sem });
 }
 
 async function doQuery(type, params, forceRefresh) {
@@ -206,10 +220,10 @@ async function doQuery(type, params, forceRefresh) {
       return {courses:[], error:'未找到这门课的课表'};
     }
     case 'score':
-      return fetchScores(params.semester || '');
+      return fetchScores();
     case 'gpa': {
       const scores = forceRefresh ? null : getCache(cacheKey('score'));
-      const result = scores ? scores.data : await fetchScores('');
+      const result = scores ? scores.data : await fetchScores();
       return result.error ? result : calcGPA(result);
     }
     case 'progress': {
@@ -236,13 +250,14 @@ async function doQuery(type, params, forceRefresh) {
         }
       }
       if (!targetTable) return {error: '未找到进度表', debug: debug, raw: html.substring(0, 1000), rows: []};
-      var rows = targetTable.querySelectorAll('tr');
+      var rows = progLeafRows(targetTable);
       debug += '<br>表格行数: ' + rows.length;
       var data = [];
       rows.forEach(function(row) {
         var cells = row.querySelectorAll('td, th');
-        if (cells.length >= 5 && cells[0].textContent.trim() && cells[0].textContent.trim() !== '课程体系') {
-          var systemText = cells[0].textContent.trim();
+        var c0text = cells[0].textContent.trim();
+        if (cells.length >= 5 && c0text && c0text.indexOf('课程体系') !== 0 && cells[1].textContent.indexOf('要求学分') < 0) {
+          var systemText = c0text;
           var system = systemText;
           var attr = '';
           var m = systemText.match(/^(.*?)\(([^)]*)\)$/);
@@ -259,7 +274,30 @@ async function doQuery(type, params, forceRefresh) {
       });
       debug += '<br>有效数据行: ' + data.length;
       if (data.length === 0) return {error: '没有有效数据', debug: debug, raw: html.substring(0, 1000), rows: []};
-      return {rows: data, count: data.length, debug: debug};
+      // 课程并入：学习完成情况明细 + 培养方案及完成情况 + 执行计划 + 计划成绩对应申请（按课程编号合并）
+      var detailCourses = [];
+      try { detailCourses = parseLearnCourses(doc); } catch (e) {}
+      var topyCourses = [], pyfaCourses = [], jhcjCourses = [];
+      try { var topyHtml = await netGet('/jsxsd/pyfa/topyfamx'); topyCourses = parseTopyCourses(parseHTML(topyHtml)); } catch (e) {}
+      try { var pyfaHtml = await netGet('/jsxsd/pyfa/pyfa_query'); pyfaCourses = parsePyfaCourses(parseHTML(pyfaHtml)); } catch (e) {}
+      try { var jcHtml = await netGet('/jsxsd/kscj/jhcjdy_add_right'); jhcjCourses = parseJhcjCourses(parseHTML(jcHtml)); } catch (e) {}
+      var courses = mergeProgressCourses({detail: detailCourses, topy: topyCourses, pyfa: pyfaCourses, jhcj: jhcjCourses});
+      var srcDebug = '明细 ' + detailCourses.length + ' · 方案 ' + topyCourses.length + ' · 执行计划 ' + pyfaCourses.length + ' · 计划成绩 ' + jhcjCourses.length + ' → 合并 ' + courses.length;
+      debug += '<br>' + srcDebug;
+      /* 重判「修读中」：靠每门课的修读学期 + 本学期课表原文，两样都是现成的。
+         教务自己的「修读中」会误标社会实践/专业实习，也会漏掉本学期重修的大英三/毛概。 */
+      var kbText = '';
+      try {
+        var kbHtml = await netGet('/jsxsd/xskb/xskb_list.do?xnxq01id=' + encodeURIComponent(sem));
+        var kbDoc = parseHTML(kbHtml);
+        kbText = (kbDoc.body ? kbDoc.body.textContent : kbDoc.textContent) || '';
+      } catch (e) {}
+      var scoreRows = [];
+      try { var scData = await fetchScores(); scoreRows = (scData && scData.courses) || []; } catch (e) {}
+      var status = fixProgressStatus(courses, { semester: sem, kbText: kbText, scores: scoreRows });
+      debug += '<br>校正：课表 ' + (status.kb ? '有' : '无') + ' · 成绩 ' + scoreRows.length + ' 条 · 在修 ' + status.reading + ' · 重修 ' + status.retake + ' · 待出分 ' + status.pending + ' · 判未修读 ' + status.unread;
+      return {rows: data, courses: courses, srcDebug: srcDebug, count: data.length, debug: debug,
+        statusFixed: status.ready, semester: sem, retakeCount: status.retake, pendingCount: status.pending};
     }
     case 'exam': {
       /* 考试列表页不用 kksj：它是「考试批次 xqlbmc + 学期 xnxqid」两段筛选，
@@ -612,7 +650,20 @@ function setCache(k, v) {
   }
   _CACHE_MEM[k] = item;
   cacheRevision++;
+  try { if (typeof rememberRecentCache === 'function') rememberRecentCache(k); } catch (e) {}
   return true;
+}
+/* V361：旧版按学期存的成绩缓存（每门只有一条、缺补考/重修那几行）作废，开机清掉 */
+function dropLegacySemesterScoreCaches() {
+  try {
+    var kill = [];
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (k && /^jwxt_cache_score_(?:u[^_]+_)?\d{4}-\d{4}-[12]$/.test(k)) kill.push(k);
+    }
+    kill.forEach(function (k) { localStorage.removeItem(k); });
+    if (kill.length) cacheRevision++;
+  } catch (e) {}
 }
 function isQuotaError(error) {
   return error && (error.name === 'QuotaExceededError' || error.code === 22);
@@ -654,6 +705,7 @@ function writeCacheWithEviction(key, payload) {
 // ============ 页面切换 ============
 function showView(v, pushHistory) {
   if (v === 'main') v = 'result'; /* 主视图即课表 */
+  try { if (typeof clearLocateRing === 'function') clearLocateRing(); } catch (e) {}
   var prevView = S.view;
   transition(v);   /* #9：非法状态/转移在这里抛错，不再静默进入半空白 */
   // 结果页时查询/浏览面板变成浮窗，不隐藏
@@ -676,18 +728,10 @@ function showView(v, pushHistory) {
     if (bn) { bn.classList.remove('open'); }
   }
   window.scrollTo(0, 0);
-  // 记录历史：从主页面进入结果页时 push
-  if (pushHistory !== false && v !== prevView && v === 'result') {
-    try {
-      if (prevView === 'main') {
-        history.pushState({view: v}, '');
-      } else {
-        history.replaceState({view: v}, '');
-      }
-    } catch(e) {}
-  }
+  /* 页面历史改由 JwxtNav 返回栈管理（V347），不再往 WebView history 里压零散记录 */
 }
 function closeBrowse() {
+  if (window.JwxtNav) JwxtNav.removeOverlay('browse');
   browseRequest++;
   if (_browsePaint) {
     _browsePaint.cancel();
@@ -698,40 +742,18 @@ function closeBrowse() {
   sheetClose(document.getElementById('browseSection'), document.getElementById('browseOverlay'));
 }
 function goBack() {
-  // 如果弹窗开着，先关弹窗
-  if (!document.getElementById('browseSection').classList.contains('hidden')) {
-    closeBrowse();
-    return;
-  }
-  if (S.view !== 'main') {
-    history.back();
-  }
+  /* 统一走返回栈：先关最上层弹层/浮窗，再回到上一个页面 */
+  if (typeof window.__jwxtBack === 'function') return window.__jwxtBack();
+  if (!document.getElementById('browseSection').classList.contains('hidden')) { closeBrowse(); return; }
 }
-// 监听返回键
-window.addEventListener('popstate', function(e) {
-  if (document.getElementById('sourceSheet')?.classList.contains('sheet-visible')) closeSourceSheet();
-  if (!document.getElementById('coursePage').hidden) {
-    closeCoursePage();
-    return;
-  }
-  if (e.state && e.state.coursePage && S.coursePage) {
-    renderCoursePage();
-    return;
-  }
-  if (document.body.classList.contains('show-settings')) {
-    try { history.replaceState({ view: S.view || 'main' }, '', location.pathname); } catch (err) {}
-    showTab('main', true);
-    return;
-  }
-  if (e.state && e.state.view) {
-    showView(e.state.view, false);
-  } else {
-    showView('main', false);
-  }
+// 浏览器/系统返回事件也并入同一套返回栈
+window.addEventListener('popstate', function() {
+  try { if (typeof window.__jwxtBack === 'function') window.__jwxtBack(); } catch (e) {}
 });
 
 // ============ 初始化 ============
 function init() {
+  try { dropLegacySemesterScoreCaches(); } catch (e) {}
   try {
     // 沉浸式状态栏：读取状态栏高度(物理px)，除以density换算为CSS px(dp)，给顶部topbar预留padding
     if (window.Android && Android.getStatusBarHeight) {
@@ -758,6 +780,7 @@ function init() {
   // 启动时不再做网络校验：只读本地会话标记，首屏不等任何 HTTPS 往返
   // （原来的 silentSessionCheck() 走原生同步请求，会把首帧卡住数秒；会话失效由查询路径兜底提示）
   try { if (localStorage.getItem('jwxt_login') === '1') S.loggedIn = true; } catch (e) {}
+  try { setSessionFlagNative(S.loggedIn); } catch (e) {}
 
   /* 登录状态统一同步到「设置 → 账号」，顶栏与结果页不再有登录按钮 */
   try { refreshAccountUI(); } catch (e) {}
@@ -895,6 +918,7 @@ function init() {
     if (document.body.classList.contains('show-settings')) showTab('main', true);
   } catch (e) {}
   document.body.classList.remove('booting');
+  try { bootDiag(); } catch (e) {}
 }
 
 // 每次打开 App 刷新"今日课程"常驻通知（ongoing，一直显示在通知栏，点击跳本周课表）
@@ -1066,6 +1090,7 @@ function restoreReturnState(st){
 window.__gotoSchedule = function(opt) {
   /* 未登录也允许进课表：有缓存就显示缓存，没有就显示未登录空态 */
   try {
+    if (window.JwxtNav) JwxtNav.beginHome();
     var wantWeek = (opt && opt.week) ? opt.week : 0;
     let best = null, bestT = -1, bestWeek = 0;
     for (const k of personalCacheKeys()) {
@@ -1091,6 +1116,7 @@ window.__gotoSchedule = function(opt) {
          再去拉数据；否则首帧停在“查询中”，横滑是死的，要等一次手动切周才恢复 */
       showView('result', true);
       renderResult('self', { courses: [] });
+      if (window.JwxtNav) JwxtNav.expectHomeQuery();
       runQuery();
       return;
     }

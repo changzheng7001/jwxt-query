@@ -26,7 +26,8 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 from jwxt_query import (JwxtSession, CONFIG, SCHEDULE, WEEK_DAYS,
                         get_current_week, get_current_weekday, get_current_period,
-                        load_credentials, find_duplicate_conflicts)
+                        load_credentials, require_credentials,
+                        find_duplicate_conflicts)
 
 # ---------- 全局会话（登录一次复用） ----------
 _session = None
@@ -38,9 +39,8 @@ def get_session(account='', password=''):
     """获取（或创建）已登录会话。参数为空时使用本地凭证。"""
     global _session, _account_display
     with _session_lock:
-        creds = load_credentials()
-        acc = account or creds.get('account', '')
-        pwd = password or creds.get('password', '')
+        creds = require_credentials(account, password)
+        acc, pwd = creds.account, creds.password
         if not acc or not pwd:
             raise ValueError('未提供账号密码，且本地凭证 credentials.json 不存在或为空')
         if _session is not None and _session.account == acc:

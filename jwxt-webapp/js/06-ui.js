@@ -51,6 +51,56 @@ function doCopy(text) {
   } catch(e2) { return false; }
 }
 
+/* ============ 诊断与日志：查看 / 复制 / 清空运行日志 ============ */
+function errorLogEntries() {
+  try { var a = JSON.parse(localStorage.getItem('jwxt_jslog_v1') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return (window.__JSLOG || []); }
+}
+function buildErrorLogText() {
+  var list = errorLogEntries();
+  var ver = '';
+  try { ver = (document.getElementById('appVNum') || {}).textContent || ''; } catch (e) {}
+  var out = ['CICP 教务查询 ' + ver, '导出时间: ' + new Date().toString(), 'UA: ' + navigator.userAgent, '页面: ' + (typeof location !== 'undefined' ? location.href : '')];
+  try { out.push('最近查询: ' + (S.lastType || '无')); } catch (e) {}
+  out.push('--- 运行日志（' + list.length + ' 条）---');
+  if (!list.length) out.push('（暂无记录）');
+  list.forEach(function (r) { out.push(r.join(' | ')); });
+  try {
+    if (window.Android && Android.getNativeLogs) {
+      var nat = String(Android.getNativeLogs() || '');
+      if (nat) { out.push('--- 原生日志 ---'); out.push(nat); }
+    }
+  } catch (e) {}
+  return out.join('\n');
+}
+function updateLogSummary() {
+  var el = document.getElementById('jslogSummary');
+  if (!el) return;
+  var list = errorLogEntries();
+  el.textContent = list.length ? ('最近 ' + list.length + ' 条 · 最新 ' + String(list[list.length - 1][0] || '').replace('T', ' ').slice(0, 19)) : '暂无异常记录';
+}
+function copyErrorLog() {
+  var text = buildErrorLogText();
+  var ok = doCopy(text);
+  if (typeof toast === 'function') toast(ok ? '日志已复制，' + errorLogEntries().length + ' 条' : '复制失败');
+  else alert(ok ? '日志已复制' : '复制失败');
+}
+function viewErrorLog() {
+  var list = errorLogEntries();
+  var body = list.length
+    ? '<div class="jslog-list">' + list.slice().reverse().map(function (r) {
+        return '<div class="jslog-item"><div class="jslog-t">' + esc(String(r[0] || '').replace('T', ' ').slice(0, 19)) + ' · ' + esc(r[1] || '') + '</div><div class="jslog-m">' + esc(r[2] || '') + '</div></div>';
+      }).join('') + '</div>'
+    : '<p style="font-size:13px;color:var(--muted);line-height:1.7">暂无记录。</p>';
+  openDetailSheet('运行日志', body + '<div class="dt-hint">最近 200 条（启动 / 导航 / 返回 / 存储记录），复制时附带原生侧日志（生命周期、官网打开与返回）。点「复制日志」可整段发给开发者。</div>');
+}
+function clearErrorLog() {
+  try { localStorage.removeItem('jwxt_jslog_v1'); } catch (e) {}
+  try { if (window.Android && Android.clearNativeLogs) Android.clearNativeLogs(); } catch (e) {}
+  window.__JSLOG = [];
+  updateLogSummary();
+  if (typeof toast === 'function') toast('日志已清空');
+}
+
 /* ============ 课程详情面板：拖动调高度 / 长按复制 / 单击跳转 ============ */
 var DETAIL_H_KEY = 'jwxt_detail_h';
 function openDetailSheet(title, html) {
@@ -66,7 +116,9 @@ function openDetailSheet(title, html) {
   body.innerHTML = html;
   body.scrollTop = 0;
   ensureDetailResize(sec);
+  var _wasOpen = sec.classList.contains('sheet-visible');
   sheetOpen(sec, document.getElementById('detailOverlay'), 'flex');
+  if (!_wasOpen && window.JwxtNav) JwxtNav.pushOverlay('detail', closeDetail);
 }
 
 function ensureDetailResize(sec) {
@@ -107,6 +159,26 @@ function ensureDetailResize(sec) {
     sec.style.height = startStyle;
   });
 }
+/* 多值字段拆分：顿号/逗号/空白等是分隔符，但括号内部的同类标点属于名称本身，
+   例如「2026级法学班（一、二区队）」不能被「、」切成两个班。 */
+function splitNamedList(raw) {
+  var src = String(raw || '');
+  var open = '（([【', close = '）)]】';
+  var depth = 0, buf = '', out = [];
+  for (var i = 0; i < src.length; i++) {
+    var ch = src.charAt(i);
+    if (open.indexOf(ch) >= 0) depth++;
+    else if (close.indexOf(ch) >= 0 && depth > 0) depth--;
+    if (depth === 0 && /[、,，;；\/\s]/.test(ch)) {
+      if (buf.trim()) out.push(buf.trim());
+      buf = '';
+    } else {
+      buf += ch;
+    }
+  }
+  if (buf.trim()) out.push(buf.trim());
+  return out;
+}
 /* 字段原始值：教师/班级可能不止一个，教室按官网名单原样保留（名单里就带括号说明） */
 function detailValues(k) {
   var c = S.detailCourse; if (!c) return [];
@@ -116,7 +188,7 @@ function detailValues(k) {
           : k === 'classroom' ? (c.classroom || '') : '';
   /* 教室和课程名不拆：教室常带括号说明，课程名本身就是一整串 */
   if (k === 'classroom' || k === 'course') return raw ? [String(raw).trim()] : [];
-  return String(raw).split(/[、,，;；\/\s]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+  return splitNamedList(raw);
 }
 var DETAIL_LABEL = { teacher: '教师', classroom: '教室', class: '班级' };
 function showDetailPicker(k, vals) {
@@ -127,8 +199,10 @@ function showDetailPicker(k, vals) {
       return '<button type="button" class="dt-pick-i" data-k="' + k + '" data-v="' + esc(v) + '">' + esc(v) + '</button>';
     }).join('');
   box.classList.add('show');
+  if (window.JwxtNav) JwxtNav.pushOverlay('dtPick', hideDetailPicker);
 }
 function hideDetailPicker() {
+  if (window.JwxtNav) JwxtNav.removeOverlay('dtPick');
   var box = document.getElementById('dtPick'); if (box) box.classList.remove('show');
 }
 /* 跳到对应的查询结果页：教师课表 / 教室课表 / 班级课表 */
@@ -147,14 +221,16 @@ function jumpToQuery(type, name, params = {}) {
   hideDetailPicker();
   closeDetail();
   if (!document.getElementById('coursePage').hidden) {
+    if (window.JwxtNav) JwxtNav.leaveCourseForJump();
     closeCoursePage();
-    history.replaceState({view:'result'}, '');
   }
   try { if (typeof scheduleTip === 'function') scheduleTip('正在查「' + name + '」的课表'); } catch (e) {}
   openQueryResult(type, {...params, name:name});
 }
 function detailQueryParams() {
-  return {semester:S.detailContext?.semester, week:S.detailContext?.week, weekday:''};
+  var sem = (S.detailContext && S.detailContext.semester) || S.examDetailSemester || (S.lastParams && S.lastParams.semester) || selectedSemester();
+  var week = (S.detailContext && S.detailContext.week) || (S.lastParams && S.lastParams.week) || '';
+  return {semester:sem, week:week, weekday:''};
 }
 function detailFieldTap(k) {
   var vals = detailValues(k);
@@ -169,8 +245,11 @@ function bindDetailFields() {
     body._dtBound = true;
     var timer = null, fired = false, startX = 0, startY = 0;
     function clear() { if (timer) { clearTimeout(timer); timer = null; } }
+    function fieldOf(target) {
+      return target && target.closest ? target.closest('.dt-field,.dt-name,.exam-dfield') : null;
+    }
     function down(e) {
-      var f = e.target && e.target.closest ? e.target.closest('.dt-field,.dt-name') : null;
+      var f = fieldOf(e.target);
       if (!f) return;
       var p = e.touches ? e.touches[0] : e;
       startX = p.clientX; startY = p.clientY; fired = false;
@@ -178,6 +257,7 @@ function bindDetailFields() {
       timer = setTimeout(function () {
         fired = true;
         var v = f.getAttribute('data-v') || '';
+        if (!v) { fired = false; return; }
         var ok = doCopy(v);
         try { if (window.Android && Android.vibrate) Android.vibrate(18); } catch (e) {}
         try { if (typeof scheduleTip === 'function') scheduleTip(ok ? ('已复制：' + v) : '复制失败'); } catch (e) {}
@@ -197,18 +277,22 @@ function bindDetailFields() {
     body.addEventListener('mousedown', down);
     body.addEventListener('mousemove', move);
     body.addEventListener('mouseup', clear);
-    body.addEventListener('contextmenu', function (e) { if (e.target.closest && e.target.closest('.dt-field,.dt-name')) e.preventDefault(); });
+    body.addEventListener('contextmenu', function (e) { if (fieldOf(e.target)) e.preventDefault(); });
     body.addEventListener('click', function (e) {
       var room = e.target.closest('[data-empty-room]');
       if (room) {
         jumpToQuery('classroom', room.dataset.emptyRoom, {semester:S.emptySemester, week:emptyWeekOf(emptyData()), weekday:''});
         return;
       }
-      var f = e.target && e.target.closest ? e.target.closest('.dt-field,.dt-name') : null;
+      var f = fieldOf(e.target);
       if (!f) return;
       if (fired) { fired = false; e.preventDefault(); e.stopPropagation(); return; }
       var k = f.getAttribute('data-k');
-      if (k === 'teacher' || k === 'classroom' || k === 'class' || k === 'course') detailFieldTap(k);
+      if (k === 'teacher' || k === 'classroom' || k === 'class' || k === 'course') { detailFieldTap(k); return; }
+      var jump = f.getAttribute('data-jump');
+      if (jump) { jumpToQuery(jump, f.getAttribute('data-v') || '', detailQueryParams()); return; }
+      var jumpVal = f.getAttribute('data-jump-v');
+      if (jumpVal) { jumpToQuery(jumpVal, f.getAttribute('data-v') || '', detailQueryParams()); }
     });
   }
   if (pick && !pick._dtBound) {
@@ -250,6 +334,7 @@ function sheetClose(sec, overlay) {
   else sec._shTimer = setTimeout(hide, 170);
 }
 function closeDetail() {
+  if (window.JwxtNav) JwxtNav.removeOverlay('detail');
   sheetClose(document.getElementById('detailSection'), document.getElementById('detailOverlay'));
 }
 /* 同一时段多门课：点格子先列出这一格的全部课程，点哪门看哪门，
@@ -298,7 +383,10 @@ async function openBrowse(type, forceRefresh, offlineKey) {
     _browsePaint.cancel();
     _browsePaint = null;
   }
-  sheetOpen(document.getElementById('browseSection'), document.getElementById('browseOverlay'), 'flex');
+  var _browseEl = document.getElementById('browseSection');
+  var _browseWasOpen = _browseEl.classList.contains('sheet-visible');
+  sheetOpen(_browseEl, document.getElementById('browseOverlay'), 'flex');
+  if (!_browseWasOpen && window.JwxtNav) JwxtNav.pushOverlay('browse', closeBrowse);
   document.getElementById('browseTitle').textContent = titles[type];
   try { ensureSheetResize(); } catch (e) {}
 
@@ -925,6 +1013,7 @@ function switchScheduleWeek(w) {
   return true;
 }
 function closeWeekPicker() {
+  if (window.JwxtNav) JwxtNav.removeOverlay('weekPicker');
   sheetClose(document.getElementById('weekPicker'), document.getElementById('weekPickerMask'));
 }
 function scheduleTip(message) {
@@ -1030,6 +1119,29 @@ function buildWeekHead(w) {
   }
   return h + '</div></div>';
 }
+/* 切周时就地改表头里的日期，不重建 .demo-head 节点：
+   替换节点会让表头闪一下（背景图重绘 + today 标记重算），滑一周跳一下。 */
+function updateWeekHead(el, w) {
+  var head = el && el.querySelector ? el.querySelector('.demo-head') : null;
+  if (!head) return false;
+  var days = head.querySelectorAll('.demo-day');
+  if (days.length !== 7) return false;
+  var monday = new Date(SEMESTER_START); monday.setDate(monday.getDate() + (w-1)*7);
+  var month = head.querySelector('.demo-month');
+  if (month) month.textContent = (monday.getMonth()+1) + '月';
+  var now = new Date();
+  for (var d=1; d<=7; d++) {
+    var date = new Date(monday); date.setDate(date.getDate()+d-1);
+    var today = date.getFullYear()===now.getFullYear() && date.getMonth()===now.getMonth() && date.getDate()===now.getDate();
+    var cell = days[d-1];
+    if (!cell) return false;
+    if (cell.classList.contains('today') !== today) cell.classList.toggle('today', today);
+    var dt = cell.querySelector('.dt');
+    var txt = String(date.getDate());
+    if (dt && dt.textContent !== txt) dt.textContent = txt;
+  }
+  return true;
+}
 // 按接口返回的数组复用合并结果；刷新后的新数组会建立自己的索引。
 const scheduleModels = new WeakMap();
 function scheduleModel(data) {
@@ -1077,10 +1189,129 @@ function buildSchedulePane(data, w, preview, type = S.lastType) {
   SCHEDULE_TIMES.forEach((t,i) => { h += '<div class="demo-period"><div class="no">'+(i+1)+'</div><div class="tm">'+t[0]+'<br>'+t[1]+'</div></div>'; });
   h += '</div><div class="demo-grid" style="height:'+SCHEDULE_TIMES.length*78+'px">';
   for (let i=1;i<SCHEDULE_TIMES.length;i++) h += '<div class="demo-line" style="top:'+i*78+'px"></div>';
-  h += '<div class="week-courses">' + gridButtonsHtml(grid, preview, data.semester || selectedSemester(), type) + '</div>';
+  h += '<div class="week-courses">' + gridButtonsHtml(grid, preview, data.semester || selectedSemester(), type, w) + '</div>';
   return h + '</div></div></div>';
 }
 const courseExamBadge = '<span class="course-exam" aria-label="考试课">考</span>';
+/* ==== 课表格子配色 / 考试格子 ====
+   蓝课 = 专业选修体系·限选（18 学分那组，6 学分的专业限选不算）
+   黄课 = 公共选修体系·公选（公共限选 4 学分不算）
+   口径来自「学习进度」里按课程编号合并后的课程（培养方案带课程体系 + 性质），
+   课表格子只有课名，所以按课名去括号后逐级对齐。 */
+var _kindCache = {rev: -1, map: null};
+function courseKindMap() {
+  var rev = (typeof cacheRevision === 'number') ? cacheRevision : 0;
+  if (_kindCache.map && _kindCache.rev === rev) return _kindCache.map;
+  var map = {};
+  try {
+    var keys = [];
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (k && k.indexOf(CK + 'progress') === 0) keys.push(k.slice(CK.length));
+    }
+    keys.forEach(function (key) {
+      var item = readStoredCache(key);
+      var list = (item && item.data && item.data.courses) || [];
+      list.forEach(function (c) {
+        if (!c || !c.name) return;
+        var kind = '';
+        /* 蓝课 = 专业任选课·限选（专业限选课是「专业限选课/必修」，不算蓝课）
+           黄课 = 公共任选课·公选（公共限选课是「公共限选课/必修」，不算黄课） */
+        if (c.attr === '限选' && c.nature === '专业任选课') kind = 'blue';
+        else if (c.attr === '公选' && c.nature === '公共任选课') kind = 'amber';
+        if (!kind) return;
+        courseNameParts(c.name).forEach(function (n) {
+          var key2 = courseNameKey(n);
+          if (key2 && !map[key2]) map[key2] = kind;
+        });
+      });
+    });
+  } catch (e) {}
+  _kindCache = {rev: rev, map: map};
+  return map;
+}
+function courseKindOf(course) {
+  var map = courseKindMap();
+  var parts = courseNameParts(course && course.name || '');
+  for (var i = 0; i < parts.length; i++) {
+    var key = courseNameKey(parts[i]);
+    if (key && map[key]) return map[key];
+  }
+  return '';
+}
+/* 考试格子：按「考试时间」里的开考/结束时刻，直接换算到课表网格的 y 坐标。
+   每小节 78px；节内按分钟线性插值，课间空档归到下一节行首。只给本人课表用 */
+function clockMinutes(txt) {
+  var m = String(txt || '').match(/(\d{1,2})[:：](\d{2})/);
+  return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : NaN;
+}
+function examClockY(minutes) {
+  for (var i = 0; i < SCHEDULE_TIMES.length; i++) {
+    var s = clockMinutes(SCHEDULE_TIMES[i][0]), e = clockMinutes(SCHEDULE_TIMES[i][1]);
+    if (!(e > s)) continue;
+    if (minutes <= s) return i * 78;
+    if (minutes <= e) return (i + (minutes - s) / (e - s)) * 78;
+  }
+  return SCHEDULE_TIMES.length * 78;
+}
+function examSlotEntries(week, semester) {
+  var out = [], seen = {};
+  if (!week || !semester) return out;
+  var startMs = NaN;
+  try { startMs = new Date(semesterStartDate(semester) + 'T00:00:00').getTime(); } catch (e) {}
+  if (!isFinite(startMs)) return out;
+  var keys = [];
+  try {
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (k && k.indexOf(CK + 'exam') === 0) keys.push(k.slice(CK.length));
+    }
+  } catch (e) {}
+  keys.forEach(function (key) {
+    var item = readStoredCache(key);
+    if (!item || !item.data) return;
+    var cacheSem = item.data.semester || '';
+    if (cacheSem && cacheSem !== semester) return;
+    (item.data.exams || []).forEach(function (row) {
+      if (!row) return;
+      var when = String(row['考试时间'] || row['考试日期'] || '');
+      var dm = when.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+      if (!dm) return;
+      var d = new Date(parseInt(dm[1], 10), parseInt(dm[2], 10) - 1, parseInt(dm[3], 10));
+      var w = Math.floor((d.getTime() - startMs) / 604800000) + 1;
+      if (w !== week) return;
+      var hm = when.match(/(\d{1,2})[:：](\d{2})(?:\s*[~～\-–—至到]\s*(\d{1,2})[:：](\d{2}))?/);
+      var sh = hm ? parseInt(hm[1], 10) : 9, sm = hm ? parseInt(hm[2], 10) : 0;
+      var eh = hm && hm[3] ? parseInt(hm[3], 10) : sh + 2, em = hm && hm[4] ? parseInt(hm[4], 10) : sm;
+      var startMin = sh * 60 + sm, endMin = eh * 60 + em;
+      if (!(endMin > startMin)) endMin = startMin + 120;
+      var name = String(row['课程名称'] || row['课程'] || '').trim();
+      var room = String(row['考场'] || row['考试地点'] || '').trim().replace(/[（(].*$/, '').trim();
+      var id = w + '|' + (d.getDay() || 7) + '|' + startMin + '|' + name;
+      if (seen[id]) return;
+      seen[id] = 1;
+      var topY = examClockY(startMin), botY = examClockY(endMin);
+      out.push({
+        weekday: d.getDay() || 7, exam: true,
+        name: name, classroom: room, row: row,
+        dateLabel: (d.getMonth() + 1) + '/' + d.getDate(),
+        startLabel: sh + ':' + (sm < 10 ? '0' : '') + sm,
+        endLabel: eh + ':' + (em < 10 ? '0' : '') + em,
+        when: (d.getMonth() + 1) + '/' + d.getDate() + ' ' + sh + ':' + (sm < 10 ? '0' : '') + sm + '–' + eh + ':' + (em < 10 ? '0' : '') + em,
+        top: Math.round(topY * 10) / 10,
+        height: Math.max(56, Math.round((botY - topY - 2) * 10) / 10)
+      });
+    });
+  });
+  return out;
+}
+/* 点课表里的考试格：打开与「考试安排」页点卡片同一个考试详情弹层 */
+function showGridExam(idx) {
+  var e = (S.gridExams || [])[idx];
+  if (!e) return;
+  if (e.row && typeof openExamDetailRow === 'function') { openExamDetailRow(e.row); return; }
+  toast((e.name || '考试') + ' · ' + (e.when || '') + (e.classroom ? ' · ' + e.classroom : ''));
+}
 function updateStudyExamBadges(semester) {
   for (const cell of document.querySelectorAll('#resultContent .demo-course[data-grid-index]:not([tabindex="-1"])')) {
     const course = S.gridCourses?.[Number(cell.dataset.gridIndex)];
@@ -1091,19 +1322,41 @@ function updateStudyExamBadges(semester) {
     } else if (badge) badge.remove();
   }
 }
-function gridButtonsHtml(grid, preview, semester, type) {
+function gridButtonsHtml(grid, preview, semester, type, week) {
   let h = '';
+  /* 考试格子只挂在本人课表上，且要按当前查看的周对齐 */
+  const exams = (type === 'self' || (!type && S.lastType === 'self')) ? examSlotEntries(week, semester) : [];
+  if (!preview) S.gridExams = exams;
+  const occupied = {};
   grid.cells.forEach(({c,i,sp,extra}) => {
+    occupied[c.weekday + '|' + sp.s] = 1;
     const color = scheduleColor(c.name);
+    const kind = courseKindOf(c);
     const exam = semester && isExamCourse(c, semester, type || 'public');
     const click = extra > 0 ? 'showCellCourses(' + c.weekday + ',' + sp.s + ')' : 'showCourseByIndex(' + i + ',\'grid\')';
-    h += '<button class="demo-course" data-grid-index="'+i+'" '+(preview?'tabindex="-1"':'onclick="'+click+'"')+' aria-label="'+esc((c.name||'')+' 第'+sp.s+'-'+sp.e+'节'+(c.teacher?' '+c.teacher:''))+'" style="top:'+(sp.s-1)*78+'px;height:'+((sp.e-sp.s+1)*78-4)+'px;left:calc('+((c.weekday-1)*100/7)+'% + 1px);width:calc('+(100/7)+'% - 2px);background:'+scheduleFill(color)+';border-color:'+color+';color:'+color+'"><div class="cn">'+formatGridCourseName(c.name||'')+'</div>';
+    h += '<button class="demo-course' + (kind ? ' k-' + kind : '') + '" data-grid-index="'+i+'" '+(preview?'tabindex="-1"':'onclick="'+click+'"')+' aria-label="'+esc((c.name||'')+' 第'+sp.s+'-'+sp.e+'节'+(c.teacher?' '+c.teacher:''))+'" style="top:'+(sp.s-1)*78+'px;height:'+((sp.e-sp.s+1)*78-4)+'px;left:calc('+((c.weekday-1)*100/7)+'% + 1px);width:calc('+(100/7)+'% - 2px);background:'+scheduleFill(color)+';border-color:'+color+';color:'+color+'"><div class="cn">'+formatGridCourseName(c.name||'')+'</div>';
     var ctName = gridTeacher(c);
     if (ctName) h += '<div class="ct">'+esc(ctName)+'</div>';
     if (c.classroom) h += '<div class="cs">@'+esc(c.classroom).replace(/([（(]\d+-\d+[）)])/g,'<span class="nw">$1</span>')+'</div>';
     if (exam) h += courseExamBadge;
     if (extra > 0) h += '<span class="demo-more" aria-hidden="true">+' + extra + '</span>';
     h += '</button>';
+  });
+  /* 考试格子：按真实开考/结束时刻定位（top/height 由 examClockY 算），画在课程之上。
+     格子上方不再写日期；起止时间用上下两条向左拉到时间轴的虚线标注。 */
+  exams.forEach((e, ei) => {
+    const label = '考试 ' + (e.name || '') + ' ' + (e.when || '') + (e.classroom ? ' ' + e.classroom : '');
+    const leftPct = ((e.weekday-1)*100/7).toFixed(4);
+    const bottomPx = Math.round((e.top + e.height) * 10) / 10;
+    const guideW = 'calc(26px + ' + leftPct + '% + 1px)';
+    if (e.startLabel) h += '<div class="ex-guide ex-guide-top" aria-hidden="true" style="top:'+e.top+'px;width:'+guideW+'"><span>'+esc(e.startLabel)+'</span></div>';
+    if (e.endLabel) h += '<div class="ex-guide ex-guide-bottom" aria-hidden="true" style="top:'+bottomPx+'px;width:'+guideW+'"><span>'+esc(e.endLabel)+'</span></div>';
+    h += '<button class="demo-course demo-exam" data-exam-index="'+ei+'" '+(preview?'tabindex="-1"':'onclick="showGridExam('+ei+')"')+
+      ' aria-label="'+esc(label)+'"'+
+      ' style="top:'+e.top+'px;height:'+e.height+'px;left:calc('+leftPct+'% + 1px);width:calc('+(100/7)+'% - 2px)">'+
+      '<div class="cn ex-name">'+esc(e.name || '')+'</div>'+
+      (e.classroom ? '<div class="cs ex-room">'+esc(e.classroom)+'</div>' : '')+
+      '</button>';
   });
   return h;
 }
@@ -1141,8 +1394,8 @@ function renderScheduleResult(type, data) {
       const grid = weekGrid(model, w);
       S.gridCourses = grid.courses;
       S.gridOverflow = grid.overflow;
-      buttons.innerHTML = gridButtonsHtml(grid, false, data.semester || selectedSemester(), type);
-      el.querySelector('.demo-head').outerHTML = buildWeekHead(w);
+      buttons.innerHTML = gridButtonsHtml(grid, false, data.semester || selectedSemester(), type, w);
+      if (!updateWeekHead(el, w)) el.querySelector('.demo-head').outerHTML = buildWeekHead(w);
       el.querySelectorAll('.demo-unplaced').forEach(node => node.remove());
     } else {
       el.innerHTML = buildSchedulePane(data,w,false,type);
@@ -1215,6 +1468,7 @@ bootStep('hoistTiles', function () {
       if(el&&el.parentElement&&el.parentElement.id==='main')document.body.appendChild(el);
     });
 });
+bootStep('update', function () { if (typeof initAppUpdate === 'function') initAppUpdate(); });
 bootStep('settingsTile', function () {
   var tile = document.getElementById('settingsTile');
   if (!tile) return;

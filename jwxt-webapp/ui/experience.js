@@ -175,9 +175,86 @@ function renderCacheItem(item, ranges) {
   }
   return html;
 }
+/* ===== 近期缓存（V347）：最近 5 次写入/打开的缓存，点一下直接回结果页 ===== */
+var recentCacheRevision = 0;
+function recentCacheStorageKey(scope) { return 'jwxt_recent_cache_v1_' + (scope || ''); }
+function rememberRecentCache(k) {
+  if (!k || String(k).indexOf('jwxt_cache_') === 0) return;
+  try {
+    var scope = activeAccountScope();
+    var entry = cacheEntry('jwxt_cache_' + k, scope);
+    if (!entry || !entry.link) return;
+    var rk = recentCacheStorageKey(scope);
+    var list = [];
+    try { list = JSON.parse(localStorage.getItem(rk) || '[]') || []; } catch (e) { list = []; }
+    var next = [{ key: k, time: Date.now() }];
+    list.forEach(function (it) {
+      if (it && it.key && it.key !== k) next.push({ key: it.key, time: Number(it.time) || 0 });
+    });
+    try { localStorage.setItem(rk, JSON.stringify(next.slice(0, 5))); } catch (e) {}
+    recentCacheRevision++;
+    try { if (typeof refreshCacheList === 'function') refreshCacheList(); } catch (e) {}
+  } catch (e) {}
+}
+function recentCacheEntries(scope) {
+  var out = [], seen = {};
+  try {
+    var list = JSON.parse(localStorage.getItem(recentCacheStorageKey(scope)) || '[]') || [];
+    list.forEach(function (it) {
+      if (!it || !it.key || seen[it.key]) return;
+      var entry = cacheEntry('jwxt_cache_' + it.key, scope);
+      if (!entry || !entry.link || !canOpenCacheEntry(entry)) return;
+      if (localStorage.getItem('jwxt_cache_' + it.key) === null) return;
+      seen[it.key] = 1;
+      entry.activity = Number(it.time) || 0;
+      out.push(entry);
+    });
+  } catch (e) {}
+  if (out.length) return out.slice(0, 5);
+  /* 老版本升级上来还没有「近期」记录：按缓存写入时间补最近 5 条 */
+  try {
+    var candidates = [];
+    for (var i = 0; i < localStorage.length; i++) {
+      var key = localStorage.key(i);
+      if (!key || key.indexOf('jwxt_cache_') !== 0) continue;
+      var en = cacheEntry(key, scope);
+      if (!en || !en.link || !canOpenCacheEntry(en)) continue;
+      var obj = null;
+      try { obj = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
+      if (!obj || obj.data == null || obj.data.error) continue;
+      en.activity = Number(obj.t) || 0;
+      candidates.push(en);
+    }
+    candidates.sort(function (a, b) { return b.activity - a.activity; });
+    return candidates.slice(0, 5);
+  } catch (e) {}
+  return out;
+}
+function recentCacheSemester(semester) {
+  if (!semester) return '全部学期';
+  try { if (typeof semesterLongLabel === 'function') return semesterLongLabel(semester); } catch (e) {}
+  return semester;
+}
+function renderRecentCacheItem(entry) {
+  var label = (CACHE_LABELS[entry.kind] || '缓存') + (entry.name ? ' · ' + entry.name : '');
+  var detail;
+  if (entry.browse) detail = entry.semester ? recentCacheSemester(entry.semester) : '全校名录';
+  else if (['self','teacher','classroom','class','course','empty'].indexOf(entry.kind) >= 0) {
+    detail = (entry.semester ? recentCacheSemester(entry.semester) + ' · ' : '') + cacheWeekLabel(entry);
+  } else detail = recentCacheSemester(entry.semester);
+  if (!cacheDateFormatter) cacheDateFormatter = new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  var time = entry.activity && Number.isFinite(new Date(entry.activity).getTime()) ? cacheDateFormatter.format(entry.activity) : '';
+  return '<button type="button" class="cache-recent-item" data-cache-key="' + esc(entry.key) + '">' +
+    '<span class="cr-main"><b>' + esc(label) + '</b><small>' + esc(detail) + '</small></span>' +
+    '<span class="cr-right"><time>' + esc(time) + '</time><i aria-hidden="true">›</i></span></button>';
+}
 function renderCacheInventory(info, opts = {}) {
   var html = '<div class="cache-stats"><div><strong>' + info.items + '</strong><span>查询项</span></div>' +
     '<div><strong>' + cacheSize(info.bytes) + '</strong><span>估算占用</span></div></div>';
+  if (opts.recent && opts.recent.length) {
+    html += '<div class="cache-recent"><div class="cache-recent-head"><strong>近期缓存</strong><span>最近 ' + opts.recent.length + ' 次</span></div>' +
+      opts.recent.map(renderRecentCacheItem).join('') + '</div>';
+  }
   if (!info.total) html += '<div class="cache-empty">还没有离线数据<br><small>查询成功后会自动保存，之后可离线查看。</small></div>';
   var order = Object.values(CACHE_LABELS);
   Object.keys(info.groups).sort(function (a,b) {

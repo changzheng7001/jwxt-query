@@ -5,14 +5,15 @@ from bs4 import BeautifulSoup
 import re, json, sys, os
 from datetime import datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from jwxt_query import JwxtSession, CONFIG, load_credentials
+from jwxt_query import JwxtSession, CONFIG, require_credentials
 
-creds = load_credentials()
-if not creds.get('account') or not creds.get('password'):
-    print(json.dumps({"error": "无凭证", "open": False}, ensure_ascii=False)); sys.exit(0)
+try:
+    creds = require_credentials()
+except ValueError as e:
+    print(json.dumps({"error": f"凭证不可用: {e}", "open": False}, ensure_ascii=False)); sys.exit(0)
 
 s = JwxtSession()
-ok, msg = s.login(creds['account'], creds['password'])
+ok, msg = s.login(creds.account, creds.password)
 if not ok:
     print(json.dumps({"error": f"登录失败: {msg}", "open": False}, ensure_ascii=False)); sys.exit(0)
 s.refresh_runtime_config()

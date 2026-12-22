@@ -96,8 +96,9 @@ function parseTheorySchedule(html) {
   /* 只拆明确的班级或分组后缀，保留课程名里的括号。 */
   const seen = {}; let out = [];
   raw.forEach(c => {
-    /* 学时/实验这类纯备注行不是课程（如“(讲课:51)”），丢掉 */
-    if (/^(讲课|实验|上机|学时|周学时)/.test(c.name) || /^[(（].*[:：].*[)）]$/.test(c.name)) return;
+    /* 学时/实验这类纯备注行不是课程（如“(讲课:51)”“实验:34”），丢掉。
+       以前用 `^(讲课|实验|…)` 裸前缀匹配，把“实验心理学”这种以“实验”开头的正式课程也一起丢了。 */
+    if (/^[(（].*[:：].*[)）]$/.test(c.name) || /^(讲课|实践|实验|上机|学时|周学时)\s*[:：]\s*[\d,，\s]+$/.test(c.name)) return;
     const split = splitCourseGroup(c.name, c.classes);
     if (split) { c.name = split.name; if (!c.classes) c.classes = split.group; }
     if (!c.name) return;
@@ -840,12 +841,15 @@ function parseScore(html) {
     const row = {};
     headers.forEach((h, i) => { if (cells[i]) row[h] = cells[i].textContent.trim(); });
     if (row['序号'] === '未查询到数据') continue;
+    var gpaRaw = row['绩点'];
     courses.push({
       semester: row['开课学期']||'', name: row['课程名称']||'', grade: row['成绩']||'',
-      credit: parseFloat(row['学分'])||0, gpa: row['绩点']?parseFloat(row['绩点']):null,
+      credit: parseFloat(row['学分'])||0, gpa: (gpaRaw !== undefined && gpaRaw !== '' && !isNaN(parseFloat(gpaRaw))) ? parseFloat(gpaRaw) : null,
       examType: row['考核方式'] || row['考核性质'] || '', courseNature: row['课程性质']||'',
       code: row['课程编号'] || row['课程代码'] || '',
       hours: row['总学时'] || row['学时'] || '',
+      examNature: row['考试性质'] || '', retakeSemester: row['补重学期'] || '',
+      gradeFlag: row['成绩标识'] || '', courseAttr: row['课程属性'] || ''
     });
   }
   return {courses, count: courses.length};
@@ -867,9 +871,50 @@ function isPass(g) {
   if (g in {'不及格':1,'不合格':1,'未通过':1}) return false;
   const s = parseFloat(g); return isNaN(s) ? true : s >= 60;
 }
+/* 缓考/缺考/免修这些行留档展示，但不参与成绩认定：成绩栏常是 0，不能拿来当"最后一次成绩" */
+function scoreSkipRow(c) {
+  var f = String((c && c.gradeFlag) || '').trim();
+  return /缓考|缺考|免修|作弊|违纪/.test(f);
+}
+function scoreRankVal(g) { var n = parseFloat(String(g == null ? '' : g).trim()); return isNaN(n) ? -1 : n; }
+/* 两次成绩谁更"好"：先比绩点档，再比分数（41 与 45 同为 0 绩点，取 45），同分取靠后录入的那次 */
+function scoreBetter(cur, cand) {
+  if (!cur) return cand;
+  if (!cand) return cur;
+  var pa = grade2pt(cur.grade), pb = grade2pt(cand.grade);
+  if (pb !== pa) return pb > pa ? cand : cur;
+  var na = scoreRankVal(cur.grade), nb = scoreRankVal(cand.grade);
+  if (nb !== na) return nb > na ? cand : cur;
+  return cand;
+}
+/* 同一门课多次考试（正常考 / 补考 / 重修）算一门：
+   final = 最后一次及格；都不过就是最后一次有效成绩（跳过缓考/缺考留档行） */
+function scoreUniqueCourses(courses) {
+  var map = {}, out = [];
+  (courses || []).forEach(function (c, i) {
+    var code = String(c.code || '').trim();
+    var key = code ? ('c:' + code) : ('n:' + String(c.name || '').replace(/\s+/g, ''));
+    if (!map[key]) { map[key] = { key: key, name: c.name || '', code: code, attempts: [] }; out.push(map[key]); }
+    map[key].attempts.push({ c: c, i: i });
+  });
+  out.forEach(function (g) {
+    var valid = g.attempts.filter(function (a) { return !scoreSkipRow(a.c); });
+    var pool = valid.length ? valid : g.attempts;
+    /* 认定成绩取最高一次（同分取靠后那行）——与教务 xsfs=max 的显示口径一致，
+       否则 45→41（补考更低）这种会把页面上的成绩改成 41 */
+    var best = null;
+    pool.forEach(function (a) { best = scoreBetter(best, a) || best; });
+    g.final = (best || pool[0] || {}).c || {};
+    g.fail = !isPass(g.final.grade);
+    g.count = g.attempts.length;
+  });
+  return out;
+}
 function calcGPA(scoreData) {
   let tc=0, tp=0, ts=0, sc=0, pc=0, failed=[];
-  for (const c of scoreData.courses) {
+  /* 多次考试的课只算一门，否则学分和绩点会被重复计 */
+  for (const g of scoreUniqueCourses(scoreData.courses)) {
+    const c = g.final;
     const cr = c.credit||0, pt = grade2pt(c.grade);
     tc += cr; tp += pt*cr;
     if (isPass(c.grade)) pc += cr;
@@ -1148,4 +1193,321 @@ function parseSanity(courses, lowConf) {
   if (noRoom / n > 0.40) reasons.push('教室缺失 ' + noRoom + '/' + n);
   if (lowConf && lowConf / n > 0.30) reasons.push('低置信拆名 ' + lowConf + '/' + n + '（教师名靠百家姓兜底拆出，名录匹配不上）');
   return { ok: !reasons.length, reasons: reasons };
+}
+
+/* ===== 学习进度：多源课程合并 =====
+   教务把课程信息拆在四个页面：
+   - xxwcqkOnkctx.do 学习完成情况(体系)：已选课程（含成绩/修读情况）
+   - topyfamx 培养方案及完成情况：方案内全部课程（体系/学分/学时/开设学期/完成情况）
+   - pyfa_query 执行计划：逐学期开课安排（考核方式/开课单位/开课学期）
+   - jhcjdy_add_right 计划成绩对应申请：逐学期计划成绩课程
+   统一以「课程编号」为键合并，各自多出来的字段只补缺，不覆盖已有值。 */
+function progCells(tr) {
+  var out = [], cs = tr ? tr.querySelectorAll('td, th') : [];
+  for (var i = 0; i < cs.length; i++) out.push(String(cs[i].textContent || '').replace(/\s+/g, ' ').trim());
+  return out;
+}
+function progLeafRows(root) {
+  var all = root.querySelectorAll('tr'), out = [];
+  for (var i = 0; i < all.length; i++) {
+    if (!all[i].querySelector('tr')) out.push(all[i]);
+  }
+  return out;
+}
+function progDone(raw) {
+  raw = String(raw || '');
+  if (raw.indexOf('已修') === 0) {
+    // 原文形如「已修(( 良 )」，两层括号是教务模板拼出来的，直接剥掉括号取成绩
+    return { status: '已修', score: raw.replace(/^已修/, '').replace(/[（()）\s]/g, '') };
+  }
+  if (raw.indexOf('不及格') === 0) return { status: '不及格', score: '' };
+  if (raw.indexOf('修读中') >= 0) return { status: '修读中', score: '' };
+  if (raw.indexOf('未修读') >= 0) return { status: '未修读', score: '' };
+  return { status: '', score: '' };
+}
+/* 学习完成情况(体系) 的课程明细表（表头含 修读学期/课程编号/修读情况） */
+function parseLearnCourses(doc) {
+  var tables = doc.querySelectorAll('table'), target = null, t, i;
+  for (i = 0; i < tables.length && !target; i++) {
+    var trs = progLeafRows(tables[i]);
+    for (var j = 0; j < trs.length; j++) {
+      var cells = progCells(trs[j]);
+      if (cells.indexOf('课程编号') >= 0 && cells.indexOf('修读情况') >= 0) { target = tables[i]; break; }
+    }
+  }
+  if (!target) return [];
+  var out = [], group = '', header = null, col = {};
+  var rows = progLeafRows(target);
+  for (i = 0; i < rows.length; i++) {
+    var cs = progCells(rows[i]);
+    if (!cs.length) continue;
+    if (!header && cs.indexOf('课程编号') >= 0) {
+      header = cs;
+      for (var k = 0; k < cs.length; k++) col[cs[k]] = k;
+      continue;
+    }
+    if (cs.length === 1) { group = cs[0]; continue; }
+    if (!header || cs.length !== header.length) continue;
+    var code = cs[col['课程编号']];
+    if (!code || !/^[0-9A-Za-z]{4,}$/.test(code)) continue;
+    var rawCredit = cs[col['学分']] || '';
+    var dm = progDone(cs[col['修读情况']]);
+    var scoreVal = (cs[col['课程成绩']] || '').trim();
+    // 学习完成情况把挂科也记成「已修读」，这里按分数 <60 还原成不及格
+    if (dm.status === '已修' && /^\d+(\.\d+)?$/.test(scoreVal) && parseFloat(scoreVal) < 60) dm.status = '不及格';
+    out.push({
+      code: code, name: cs[col['课程名称']] || '', group: group,
+      term: cs[col['修读学期']] || '',
+      credit: rawCredit.replace(/[（(].*$/, '').trim(),
+      creditNote: (rawCredit.match(/[（(]([^）)]*)[）)]/) || [])[1] || '',
+      attr: cs[col['课程属性']] || '', nature: cs[col['课程性质']] || '',
+      status: dm.status, score: scoreVal,
+      degree: cs[col['是否学位课']] || ''
+    });
+  }
+  return out;
+}
+/* 培养方案及完成情况：课程设置总表（行 13/14 列，首列可能带「(应修 x / 已修 y)」分组头） */
+function parseTopyCourses(doc) {
+  var out = [], group = '', trs = progLeafRows(doc);
+  for (var i = 0; i < trs.length; i++) {
+    var cs = progCells(trs[i]);
+    if (!cs.length) continue;
+    var joined = cs.join(' ');
+    if (joined.indexOf('应修') >= 0) {
+      var g = cs[0].split(/[（(]/)[0].trim();
+      if (g) group = g;
+    }
+    var ci = -1;
+    for (var j = 0; j < cs.length; j++) {
+      if (/^[0-9A-Za-z]{6,12}$/.test(cs[j]) && /\d/.test(cs[j])) { ci = j; break; }
+    }
+    if (ci < 1 || cs.length < ci + 12) continue;
+    var name = cs[ci + 1];
+    if (!name || /^[\d\-\.,]+$/.test(name)) continue;
+    var r = cs.slice(ci + 2);
+    if (r.length < 10) continue;
+    var dm = progDone(r[0]);
+    out.push({
+      code: cs[ci], name: name, group: group, status: dm.status, score: dm.score,
+      nature: r[1], attr: r[2], credit: r[3],
+      hours: { lecture: r[4], practice: r[5], lecture2: r[6], lab: r[7], total: r[8] },
+      totalHours: r[8], terms: r[9]
+    });
+  }
+  return out;
+}
+/* 执行计划：每行一条开课安排（序号/开课学期/课程编号/课程名称/开课单位/学分/总学时/考核方式/课程性质/课程属性/是否考试） */
+function parsePyfaCourses(doc) {
+  var out = [], trs = progLeafRows(doc), header = null, col = {};
+  for (var i = 0; i < trs.length; i++) {
+    var cs = progCells(trs[i]);
+    if (!cs.length) continue;
+    if (!header) {
+      if (cs.indexOf('课程编号') >= 0 && cs.indexOf('考核方式') >= 0) {
+        header = cs;
+        for (var k = 0; k < cs.length; k++) col[cs[k]] = k;
+      }
+      continue;
+    }
+    if (cs.length < 8 || !/^\d+$/.test(cs[0] || '')) continue;
+    var code = cs[col['课程编号']];
+    if (!code) continue;
+    out.push({
+      code: code, name: cs[col['课程名称']] || '', term: cs[col['开课学期']] || '',
+      dept: cs[col['开课单位']] || '', credit: cs[col['学分']] || '',
+      totalHours: cs[col['总学时']] || '', exam: cs[col['考核方式']] || '',
+      nature: cs[col['课程性质']] || '', attr: cs[col['课程属性']] || '',
+      isExam: cs[col['是否考试']] || ''
+    });
+  }
+  return out;
+}
+/* 计划成绩对应申请 right frame（序号/学年学期/课程编号/课程名称/考核方式/学分/总学时/课程性质 + 隐藏列） */
+function parseJhcjCourses(doc) {
+  var out = [], trs = progLeafRows(doc), header = null, col = {};
+  for (var i = 0; i < trs.length; i++) {
+    var cs = progCells(trs[i]);
+    if (!cs.length) continue;
+    if (!header) {
+      if (cs.indexOf('课程编号') >= 0 && cs.indexOf('学年学期') >= 0) {
+        header = cs;
+        for (var k = 0; k < cs.length; k++) col[cs[k]] = k;
+      }
+      continue;
+    }
+    if (cs.length < 8 || !/^\d+$/.test(cs[0] || '')) continue;
+    var code = cs[col['课程编号']];
+    if (!code) continue;
+    out.push({
+      code: code, name: cs[col['课程名称']] || '', term: cs[col['学年学期']] || '',
+      exam: cs[col['考核方式']] || '', credit: cs[col['学分']] || '',
+      totalHours: cs[col['总学时']] || '', nature: cs[col['课程性质']] || ''
+    });
+  }
+  return out;
+}
+/* ===== 学习进度：重判「修读中」 =====
+   教务页的「修读中」不是按本学期选没选判断的，只要计划学期落在当前学年、或者历史上
+   选过一直没出分，就一直挂着：社会实践（修读学期 2026-春季）、专业实习（2027-春季）
+   都被算成在读，虚报 19 学分；反过来本学期重修的大英三、毛概，它只显示「已修读 45/57」。
+   判定改用两样现成的东西，都不需要额外接口：
+   ① 每门课的「修读学期」（学习完成情况明细自带）：等于当前学期 → 在修；早于当前 → 待出分；晚于 → 未修读。
+   ② 本学期课表原文：课表里还出现的课（不管有没有成绩）就是本学期在修，重修据此认出。
+   两样都没有的课保持原样，不猜。 */
+function progNormKey(n) {
+  /* 只剥掉班级名这种括号（含数字且含字母，如「(25政工三A)」）；「(三)」「(四)」这类
+     中文序号括号必须留着，否则 形势与政策(三) 会把 (四) 一起认成本学期在读 */
+  return String(n || '').replace(/[\s\u00a0]+/g, '').replace(/[（]/g, '(').replace(/[）]/g, ')')
+    .replace(/\([^)]*\d[^)]*[A-Za-z][^)]*\)/g, '');
+}
+function progGradeKind(g) {
+  g = String(g || '').trim();
+  if (!g) return '';
+  if (/不及格|不合格|未通过/.test(g)) return 'fail';
+  if (/^[0-9]+(\.[0-9]+)?$/.test(g)) return parseFloat(g) >= 60 ? 'pass' : 'fail';
+  return 'pass';
+}
+function progTermRank(t) {
+  var code = (typeof termToSemester === 'function') ? termToSemester(t) : '';
+  var m = String(code || '').match(/^(\d{4})-(\d{4})-([12])$/);
+  return m ? parseInt(m[1], 10) * 2 + (m[3] === '2' ? 1 : 0) : null;
+}
+/* 课表原文压成一串可比文本：去标签外的空白、统一全角括号，供按课程名找课 */
+function progKbText(text) {
+  return String(text || '').replace(/[\s\u00a0]+/g, '').replace(/[（]/g, '(').replace(/[）]/g, ')');
+}
+function fixProgressStatus(courses, opts) {
+  opts = opts || {};
+  var sem = opts.semester || '';
+  var cur = progTermRank(sem);
+  var kb = progKbText(opts.kbText || '');
+  var scName = {}, scCode = {};
+  /* 同一门课可能考过多次：只认同一条（最后一次及格，否则最后一次有效成绩） */
+  scoreUniqueCourses(opts.scores || []).forEach(function (g) {
+    var fin = g.final || {};
+    var n = progNormKey(fin.name);
+    if (n && n.length >= 4 && !scName[n]) scName[n] = { grade: fin.grade };
+    if (fin.code && !scCode[fin.code]) scCode[fin.code] = { grade: fin.grade };
+  });
+  var stat = { ready: false, reading: 0, pending: 0, unread: 0, retake: 0, studying: 0, kb: kb.length > 0 };
+  (courses || []).forEach(function (c) {
+    c.retake = '';
+    var nn = progNormKey(c.name);
+    var inKb = kb.length > 0 && nn.length >= 4 && kb.indexOf(nn) >= 0;
+    var r = c.learnTerm ? progTermRank(c.learnTerm) : null;
+    if (c.status === '修读中') {
+      if (r != null && cur != null) {
+        stat.ready = true;
+        if (r === cur) stat.reading++;
+        else if (r < cur) { c.status = '待出分'; c.statusFixed1 = true; stat.pending++; }
+        else { c.status = '未修读'; c.statusFixed1 = true; stat.unread++; }
+      } else if (inKb) {
+        stat.ready = true; stat.reading++;
+      }
+      /* 既没修读学期又不在课表里：无从判断，保持原样 */
+      return;
+    }
+    if ((c.status === '已修' || c.status === '不及格') && inKb) {
+      /* 已有成绩、本学期课表里还有 → 重修在读 */
+      stat.ready = true;
+      var sc = scCode[String(c.code || '').trim()] || scName[nn];
+      c.retake = String(c.score || (sc && sc.grade) || '');
+      if (c.retake) stat.retake++;
+      c.status = '修读中';
+      c.statusFixed1 = true;
+      stat.reading++;
+    }
+  });
+  if (stat.ready) {
+    (courses || []).forEach(function (c) {
+      if (c.status === '修读中') stat.studying += (parseFloat(c.credit) || 0);
+    });
+  }
+  return stat;
+}
+
+/* 学习进度课程清单的展示口径：
+   只显示必修课程 + 已经选过的选修（已修/修读中/不及格，或在学习完成情况里有记录），
+   培养方案里没选过的公选课、专业任选课整门隐藏。 */
+function progIsElective(c) {
+  if (!c) return false;
+  var attr = (c.attr || '').trim(), nature = (c.nature || '').trim();
+  return attr === '公选' || attr === '限选' || nature.indexOf('任选') >= 0;
+}
+function progCourseTaken(c) {
+  if (!c) return false;
+  return !!c.inLearn || c.status === '已修' || c.status === '修读中' || c.status === '不及格';
+}
+function filterProgressCourses(list) {
+  var out = [];
+  (list || []).forEach(function (c) { if (!progIsElective(c) || progCourseTaken(c)) out.push(c); });
+  return out;
+}
+function mergeProgressCourses(src) {
+  src = src || {};
+  var map = {}, order = [], learnGroupSeq = {}, learnGroupCount = 0;
+  function get(code) {
+    if (!map[code]) {
+      map[code] = { code: code, name: '', group: '', nature: '', attr: '', credit: '', totalHours: '',
+        hours: null, terms: '', status: '', score: '', exam: '', dept: '', groupSeq: null,
+        offerTerms: [], applyTerms: [], inPlan: false, inLearn: false, learnTerm: '' };
+      order.push(code);
+    }
+    return map[code];
+  }
+  (src.topy || []).forEach(function (r) {
+    var c = get(r.code);
+    c.inPlan = true;
+    if (r.name) c.name = c.name || r.name;
+    if (r.group) c.group = c.group || r.group;
+    if (r.nature) c.nature = c.nature || r.nature;
+    if (r.attr) c.attr = c.attr || r.attr;
+    if (r.credit) c.credit = c.credit || r.credit;
+    if (r.totalHours) c.totalHours = c.totalHours || r.totalHours;
+    if (r.hours) c.hours = c.hours || r.hours;
+    if (r.terms) c.terms = c.terms || r.terms;
+    if (r.status) c.status = r.status;
+    if (r.score) c.score = r.score;
+  });
+  (src.detail || []).forEach(function (r) {
+    var c = get(r.code);
+    c.inLearn = true;
+    if (r.name) c.name = r.name || c.name;
+    if (r.attr) c.attr = r.attr || c.attr;
+    if (r.nature) c.nature = c.nature || c.nature;
+    if (r.credit) c.credit = r.credit || c.credit;
+    /* 分类以「学习完成情况」为准：同一门课两页分组不一致时，覆盖培养方案的分组 */
+    if (r.group) {
+      c.group = r.group;
+      if (learnGroupSeq[r.group] == null) learnGroupSeq[r.group] = learnGroupCount++;
+      c.groupSeq = learnGroupSeq[r.group];
+    }
+    if (r.term) c.learnTerm = r.term;
+    if (r.status) c.status = r.status;
+    if (r.score && r.score !== '0') c.score = r.score;
+  });
+  (src.pyfa || []).forEach(function (r) {
+    var c = get(r.code);
+    if (r.name && !c.name) c.name = r.name;
+    if (r.dept && !c.dept) c.dept = r.dept;
+    if (r.exam && !c.exam) c.exam = r.exam;
+    if (r.totalHours && !c.totalHours) c.totalHours = r.totalHours;
+    if (r.credit && !c.credit) c.credit = r.credit;
+    if (r.nature && !c.nature) c.nature = r.nature;
+    if (r.term && c.offerTerms.indexOf(r.term) < 0) c.offerTerms.push(r.term);
+  });
+  (src.jhcj || []).forEach(function (r) {
+    var c = get(r.code);
+    if (r.name && !c.name) c.name = r.name;
+    if (r.exam && !c.exam) c.exam = r.exam;
+    if (r.term && c.applyTerms.indexOf(r.term) < 0) c.applyTerms.push(r.term);
+  });
+  var list = [];
+  for (var i = 0; i < order.length; i++) {
+    var c = map[order[i]];
+    if (!c.group) c.group = c.inPlan ? '未分组' : (c.inLearn ? '计划外课程' : '未分组');
+    list.push(c);
+  }
+  return list;
 }

@@ -138,7 +138,16 @@ html[data-style="classic"] html::before{ background-image: none; background-colo
   background: linear-gradient(135deg, var(--green), var(--green-deep)); color: var(--cream); font-weight: 600; cursor: pointer; font-size: 13px;
   box-shadow: 0 2px 10px rgba(0,0,0,0.08), inset 0 1px 0 var(--glass-hi);
   transition: transform .1s ease, opacity .2s, box-shadow .2s; }button:active{ transform: scale(0.96); }button:disabled{ opacity: 0.5; }button.outline{ background: var(--glass); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: var(--green); }button.small{ min-height: 34px; padding: 0 10px; font-size: 11px; }.btn-group{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }.btn-chip{ min-height: 32px; padding: 0 4px; background: transparent; color: var(--green); border: 2px solid var(--green); font-size: 11px; white-space: nowrap; }/* === 查询结果全屏模式 === */
-body.in-result main{ max-width:100%; padding:0; }body.in-result #resultContent{ padding:0; }body.in-result #resultSection > .card{ background:transparent; border:none; box-shadow:none; }body.in-result #resultSection .card-header,body.in-result #resultSection .cache-notice{ display:none; }/* 结果页顶栏：更高、三栏布局 */
+body.in-result main{ max-width:100%; padding:0; }body.in-result #resultContent{ padding:0; }
+/* 非课表结果页（学习进度/考试安排等）：顶栏固定、结果区独立滚动。
+   原来 .topbar 是 sticky，但整页的滚动盒是 html、body 是 overflow:hidden 的裁切框，
+   sticky 没有可粘的祖先滚动容器，退化成静态，一滚标题条就整条飞出去。 */
+body.in-result{ overflow:hidden; height:100%; }
+body.in-result #mainTopbar{ position:fixed; top:0; right:0; bottom:auto; left:0; z-index:100; }
+body.in-result #resultSection{ position:fixed; top:calc(84px + var(--sb, 0px)); right:0; bottom:0; left:0; z-index:1; overflow:hidden; }
+body.in-result #resultSection > .card{ height:100%; min-height:0; display:flex; flex-direction:column; }
+body.in-result #resultContent{ flex:1 1 auto; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding:0; }
+body.in-result #resultContent > *:last-child{ margin-bottom:calc(10px + env(safe-area-inset-bottom,0px)); }body.in-result #resultSection > .card{ background:transparent; border:none; box-shadow:none; }body.in-result #resultSection .card-header,body.in-result #resultSection .cache-notice{ display:none; }/* 结果页顶栏：更高、三栏布局 */
 body.in-result #mainTopbar{ padding: var(--sb, 0px) 15px 0; height: calc(84px + var(--sb, 0px)); min-height: 0; align-items: flex-start; }body.in-result #loginBtn,body.in-result #logoutBtn,body.in-result #statusDot,body.in-result #statusText{ display:none !important; }body.in-result .tb-result-wrap{ display:flex !important; align-items:flex-start; justify-content:space-between; gap:8px; }.tb-result-wrap{ display:none; width:100%; position:relative; min-height:56px; }.tb-col{ display:flex; align-items:flex-start; gap:8px; }.tb-col-center{ flex:1; justify-content:center; text-align:center; }.tb-col-right{ align-items:center; gap:6px; }.tb-week-block{ display:flex; flex-direction:column; gap:1px; }.tb-r-week{ display:flex; align-items:center; gap:3px; cursor:pointer; font-size:15px; font-weight:800; color:var(--ink); line-height:1.2; }.tb-r-arrow{ font-size:9px; color:var(--ink-light); }.tb-r-sem{ font-size:10px; color:var(--ink-light); line-height:1.2; }.tb-r-title{ font-size:16px; font-weight:800; color:var(--ink); line-height:1.3; }.tb-r-range{ font-size:10px; color:var(--ink-light); margin-top:1px; }.tb-icon-btn{ width:26px; height:24px; border-radius:5px; border:1px solid var(--line); background:transparent; color:var(--ink); display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0; }.back-btn{ display:block; padding:0; width:26px; height:24px; font-size:14px; line-height:24px; text-align:center; border-radius:5px; border:1px solid var(--line); background:transparent; color:var(--ink); cursor:pointer; }/* === 查询参数面板 + 浏览列表：结果页变成可拖动浮窗 === */
 body.in-result #querySection,body.in-result #browseNav{
   position: fixed; z-index: 160; right: 0; width: 22px; height: 70px; overflow: hidden;
@@ -277,7 +286,7 @@ body.show-settings .panel-floating:not(.open){ opacity:.92; }
   background:linear-gradient(150deg, rgba(255,255,255,.74), rgba(255,255,255,.34) 46%, rgba(255,255,255,.58));
   -webkit-backdrop-filter:blur(26px) saturate(185%); backdrop-filter:blur(26px) saturate(185%);
   border:1px solid rgba(255,255,255,.85);
-  box-shadow:0 16px 34px rgba(25,37,28,.14), 0 2px 7px rgba(25,37,28,.07), inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(120,135,115,.12);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(120,135,115,.12);
   transition:transform .12s ease;
 }
 .exam-card::before{ content:''; position:absolute; top:-20%; left:4%; right:4%; height:70%; border-radius:50%; background:linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,0) 72%); filter:blur(6px); pointer-events:none; }
@@ -300,7 +309,7 @@ body.show-settings .panel-floating:not(.open){ opacity:.92; }
 .exam-dk{ font:600 10px/1 var(--ap-font); letter-spacing:.1em; color:#6d7a67; }
 .exam-dv{ display:block; margin-top:5px; font:600 14px/1.35 var(--ap-font); overflow-wrap:anywhere; }
 html[data-theme="dark"] .exam-card::before{ opacity:.35; }
-html[data-theme="dark"] .exam-card{ background:linear-gradient(145deg, rgba(247,250,240,.18), rgba(216,225,202,.07) 50%, rgba(255,255,255,.14)); border-color:rgba(255,255,255,.22); box-shadow:0 14px 30px rgba(0,0,0,.44), inset 0 1px 0 rgba(255,255,255,.30), inset 0 -1px 0 rgba(255,255,255,.07); }
+html[data-theme="dark"] .exam-card{ background:linear-gradient(145deg, rgba(247,250,240,.18), rgba(216,225,202,.07) 50%, rgba(255,255,255,.14)); border-color:rgba(255,255,255,.22); box-shadow:inset 0 1px 0 rgba(255,255,255,.30), inset 0 -1px 0 rgba(255,255,255,.07); }
 html[data-theme="dark"] .exam-when{ color:#e6a8bd; }
 html[data-theme="dark"] .exam-name{ color:#efe7d6; }
 html[data-theme="dark"] .exam-meta{ color:#c8c0b2; }
@@ -310,8 +319,76 @@ html[data-theme="dark"] .exam-dname-btn{ color:#f3eee1; }
 html[data-theme="dark"] .exam-dname-btn i{ color:#a9c9a2; border-color:rgba(169,201,162,.45); }
 html[data-theme="dark"] .exam-dfield{ background:rgba(255,255,255,.10); border-color:rgba(255,255,255,.16); box-shadow:none; color:#efe9db; }
 html[data-theme="dark"] .exam-dk{ color:#a9b3a2; }
-html[data-style="classic"] .exam-card{ background:var(--cream); -webkit-backdrop-filter:none; backdrop-filter:none; box-shadow:0 2px 8px rgba(0,0,0,.08); }
+html[data-style="classic"] .exam-card{ background:var(--cream); -webkit-backdrop-filter:none; backdrop-filter:none; box-shadow:inset 0 0 0 1px rgba(0,0,0,.04); }
 html[data-style="classic"] .exam-card::after{ display:none; }
+
+/* 成绩查询 / 选课结果：与考试安排同一套玻璃卡片（V345） */
+.score-list,.el-list{ display:flex; flex-direction:column; gap:10px; padding:4px 2px 60px; }
+.score-summary,.el-summary{
+  position:relative; overflow:hidden; padding:12px 14px; border-radius:18px;
+  background:linear-gradient(150deg, rgba(255,255,255,.70), rgba(255,255,255,.32) 48%, rgba(255,255,255,.54));
+  -webkit-backdrop-filter:blur(24px) saturate(180%); backdrop-filter:blur(24px) saturate(180%);
+  border:1px solid rgba(255,255,255,.82);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.92), inset 0 -1px 0 rgba(120,135,115,.10);
+  color:var(--ink); font-family:var(--ap-font);
+}
+.score-summary{ display:grid; grid-template-columns:repeat(3,1fr); text-align:center; }
+.score-summary>div+div{ border-left:1px solid rgba(120,140,115,.20); }
+.score-summary b{ display:block; font-size:20px; font-weight:750; line-height:1.1; letter-spacing:-.02em; }
+.score-summary b.bad{ color:var(--pink-deep); }
+.score-summary span{ display:block; margin-top:4px; font-size:10.5px; color:var(--ink-light); letter-spacing:.06em; }
+.el-summary{ font-size:12.5px; color:var(--ink-light); }
+.el-summary b{ font-size:16px; font-weight:750; color:var(--ink); letter-spacing:-.01em; }
+.el-summary i{ font-style:normal; margin:0 5px; opacity:.55; }
+.score-sem{ margin:8px 4px 0; font-size:11.5px; font-weight:650; color:var(--ink-light); letter-spacing:.03em; }
+.score-group{ display:flex; flex-direction:column; gap:10px; }
+.score-card,.el-card{
+  position:relative; overflow:hidden; padding:13px 15px 12px; border-radius:19px;
+  background:linear-gradient(150deg, rgba(255,255,255,.74), rgba(255,255,255,.34) 46%, rgba(255,255,255,.58));
+  -webkit-backdrop-filter:blur(26px) saturate(185%); backdrop-filter:blur(26px) saturate(185%);
+  border:1px solid rgba(255,255,255,.85);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(120,135,115,.10);
+  color:var(--ink); font-family:var(--ap-font);
+}
+.score-card::before,.el-card::before{ content:''; position:absolute; top:-22%; left:4%; right:4%; height:70%; border-radius:50%; background:linear-gradient(180deg, rgba(255,255,255,.50), rgba(255,255,255,0) 72%); filter:blur(6px); pointer-events:none; }
+.score-card.fail{ border-color:rgba(214,120,108,.55); }
+.score-top{ position:relative; display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.score-name{ flex:1; min-width:0; font-size:15.5px; font-weight:700; line-height:1.4; color:var(--ink); overflow-wrap:anywhere; }
+.score-grade{ flex:none; min-width:44px; text-align:right; font-size:24px; font-weight:750; line-height:1.05; letter-spacing:-.03em; color:var(--green-deep); }
+.score-grade.high{ color:#2e7d4f; }
+.score-card.fail .score-grade{ color:var(--pink-deep); }
+.score-meta,.el-meta{ position:relative; display:flex; flex-wrap:wrap; gap:3px 12px; margin-top:7px; font-size:12px; line-height:1.45; color:var(--ink-2,var(--ink-light)); }
+.score-sub,.el-sub{ position:relative; margin-top:6px; font-size:10.5px; line-height:1.45; color:var(--ink-light); overflow-wrap:anywhere; }
+.el-name{
+  position:relative; display:inline-flex; align-items:center; flex-wrap:wrap; gap:6px; max-width:100%;
+  height:auto; min-height:0; margin:0; padding:0; border:0; border-radius:8px; background:none; box-shadow:none;
+  font-family:var(--ap-font); font-size:15.5px; font-weight:700; line-height:1.4; color:var(--ink); text-align:left; cursor:pointer; -webkit-tap-highlight-color:transparent;
+}
+.el-name span{ overflow-wrap:anywhere; }
+.el-name i{ font:600 10px/1 var(--ap-font); font-style:normal; color:#5f8259; white-space:nowrap; border:1px solid rgba(95,130,89,.45); border-radius:99px; padding:3px 7px; }
+.el-name:active{ background:rgba(112,145,101,.14); }
+.el-tags{ position:relative; display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
+.el-tag{ display:inline-flex; align-items:center; padding:2.5px 8px; border-radius:99px; border:1px solid rgba(120,140,115,.28); background:rgba(255,255,255,.38); font-size:10px; font-weight:600; line-height:1.3; color:var(--ink-light); }
+.el-tag.attr{ color:#3f6b46; border-color:rgba(95,130,89,.42); background:rgba(112,145,101,.12); }
+.el-tag.exam{ color:#a3382c; border-color:rgba(196,87,63,.45); background:rgba(196,87,63,.12); }
+html[data-theme="dark"] .score-summary,html[data-theme="dark"] .el-summary{ background:linear-gradient(145deg, rgba(247,250,240,.16), rgba(216,225,202,.06) 50%, rgba(255,255,255,.12)); border-color:rgba(255,255,255,.20); box-shadow:inset 0 1px 0 rgba(255,255,255,.26); color:#efe7d6; }
+html[data-theme="dark"] .score-summary span,html[data-theme="dark"] .score-sem,html[data-theme="dark"] .el-summary{ color:#a8a091; }
+html[data-theme="dark"] .el-summary b{ color:#efe7d6; }
+html[data-theme="dark"] .score-summary>div+div{ border-left-color:rgba(218,241,215,.16); }
+html[data-theme="dark"] .score-card,html[data-theme="dark"] .el-card{ background:linear-gradient(145deg, rgba(247,250,240,.18), rgba(216,225,202,.07) 50%, rgba(255,255,255,.14)); border-color:rgba(255,255,255,.22); box-shadow:inset 0 1px 0 rgba(255,255,255,.30), inset 0 -1px 0 rgba(255,255,255,.07); color:#efe7d6; }
+html[data-theme="dark"] .score-card::before,html[data-theme="dark"] .el-card::before{ opacity:.35; }
+html[data-theme="dark"] .score-card.fail{ border-color:rgba(255,140,130,.42); }
+html[data-theme="dark"] .score-name,html[data-theme="dark"] .score-summary b,html[data-theme="dark"] .el-name{ color:#efe9db; }
+html[data-theme="dark"] .score-grade{ color:#b9d8b0; }
+html[data-theme="dark"] .score-grade.high{ color:#9fe0b8; }
+html[data-theme="dark"] .score-summary b.bad,html[data-theme="dark"] .score-card.fail .score-grade{ color:#ffb3a6; }
+html[data-theme="dark"] .score-meta,html[data-theme="dark"] .el-meta{ color:#c8c0b2; }
+html[data-theme="dark"] .score-sub,html[data-theme="dark"] .el-sub{ color:#9c9486; }
+html[data-theme="dark"] .el-name i{ color:#a9c9a2; border-color:rgba(169,201,162,.45); }
+html[data-theme="dark"] .el-tag{ color:#b4aca1; border-color:rgba(218,241,215,.20); background:rgba(255,255,255,.06); }
+html[data-theme="dark"] .el-tag.attr{ color:#a9d3ae; border-color:rgba(169,201,162,.42); background:rgba(112,145,101,.18); }
+html[data-theme="dark"] .el-tag.exam{ color:#ff9f8f; border-color:rgba(255,140,130,.5); background:rgba(196,87,63,.22); }
+html[data-style="classic"] .score-summary,html[data-style="classic"] .el-summary,html[data-style="classic"] .score-card,html[data-style="classic"] .el-card{ background:var(--cream); -webkit-backdrop-filter:none; backdrop-filter:none; box-shadow:inset 0 0 0 1px rgba(0,0,0,.04); }
 
 .table-wrap{ overflow-x: auto; -webkit-overflow-scrolling: touch; }table{ width: 100%; border-collapse: collapse; font-size: 12px; }th{ text-align: left; padding: 8px 6px; background: var(--cream-2); border-bottom: 2px solid var(--green); font-family: var(--mono); font-size: 9px; letter-spacing: 0.1em; color: var(--green); white-space: nowrap; }td{ padding: 8px 6px; border-bottom: 1px solid var(--line); }tr:nth-child(even) td{ background: var(--row); }.failed{ color: var(--pink-deep); font-weight: 600; }/* GPA */
 .gpa-hero{ background: linear-gradient(135deg, var(--green-lite), var(--green-deep)); border-radius: 14px; padding: 20px; text-align: center; margin-bottom: 14px;
@@ -1151,6 +1228,177 @@ html[data-theme="dark"] body #todaySection.panel-floating.open[class] .today-cou
 }
 html[data-theme="dark"] body #todaySection.panel-floating.open[class] .today-course-chip .tc-meta{ color:rgba(240,234,220,.62) !important; }
 
+/* ==== V360：收起动画期间沿用展开态样式 ====
+   V359 只钉住了卡片那一层。面板自己这层（玻璃底、28px 圆角、blur 34、投影、标题 17px、胶囊按钮、输入框）
+   全是 V312 那套挂在 .panel-floating.open 上的规则，.open 一摘就整段失效，fx-out 那 145ms 里
+   面板当场退回收起磁贴的旧外观（透明底、9px 圆角、blur 22、标题 13px、按钮 10px 圆角）。
+   做法：把 V312 整段原样再写一份，选择器里的 .open 换成 .fx-out，专管退场期间。 */
+/* ==== V312：悬浮面板改「玻璃浮层」风格 ====
+   底色降到 26% 白 + 30px 模糊、大圆角 28px、按钮胶囊、主操作墨黑实底。
+   选择器必须压过三条旧规则，所以用 ID + [class] 把特异性抬到 (1,4,2)：
+   - app.css        html body .panel-floating.fx-out（0,3,2）宽 272px
+   - index.html 尾  html[data-theme] body .panel-floating.fx-out.edge-r（0,4,2）圆角三态
+   - index.html 中  html:not([data-theme="dark"]) body.in-result #querySection.open（1,3,2）不透明米色底
+   贴边 / 悬空仍由 01-foundation.js 打的 edge-r / edge-l 决定，这里只换数值。 */
+html[data-theme] body #todaySection.panel-floating.fx-out[class],
+html[data-theme] body #querySection.panel-floating.fx-out[class],
+html[data-theme] body #browseNav.panel-floating.fx-out[class],
+html[data-theme] body #cacheInfoSection.panel-floating.fx-out[class]{
+  width:258px !important;
+  max-width:calc(100vw - 44px) !important;
+  background:rgba(255,255,255,.18) !important;
+  border:1px solid rgba(255,255,255,.85) !important;
+  border-radius:28px !important;
+  box-shadow:0 26px 64px rgba(22,34,24,.28),inset 0 1px 0 rgba(255,255,255,.95) !important;
+  backdrop-filter:blur(34px) saturate(190%) !important;
+  -webkit-backdrop-filter:blur(34px) saturate(190%) !important;
+}
+html[data-theme] body #todaySection.panel-floating.fx-out.edge-r[class],
+html[data-theme] body #querySection.panel-floating.fx-out.edge-r[class],
+html[data-theme] body #browseNav.panel-floating.fx-out.edge-r[class],
+html[data-theme] body #cacheInfoSection.panel-floating.fx-out.edge-r[class]{
+  border-radius:28px 0 0 28px !important; border-right:0 !important;
+}
+html[data-theme] body #todaySection.panel-floating.fx-out.edge-l[class],
+html[data-theme] body #querySection.panel-floating.fx-out.edge-l[class],
+html[data-theme] body #browseNav.panel-floating.fx-out.edge-l[class],
+html[data-theme] body #cacheInfoSection.panel-floating.fx-out.edge-l[class]{
+  border-radius:0 28px 28px 0 !important; border-left:0 !important;
+}
+html[data-theme="dark"] body #todaySection.panel-floating.fx-out[class],
+html[data-theme="dark"] body #querySection.panel-floating.fx-out[class],
+html[data-theme="dark"] body #browseNav.panel-floating.fx-out[class],
+html[data-theme="dark"] body #cacheInfoSection.panel-floating.fx-out[class]{
+  background:rgba(30,36,30,.26) !important;
+  border-color:rgba(255,255,255,.16) !important;
+  box-shadow:0 26px 64px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.10) !important;
+  color:#efe9db !important;
+}
+
+/* 标题：真机反馈「标题区多出一条透明长条，浅色深色都有」。
+   原因是标题自己带 backdrop-filter（V312 给它加了和面板同款的模糊）+ sticky：
+   在已经模糊过的面板里再叠一层滤镜，桌面 Chromium 几乎看不出，真机 WebView 会显出一条
+   比面板亮/暗一档的矩形带。改成不 sticky、不加滤镜，只留一条发丝线。 */
+html[data-theme] body #todaySection.panel-floating.fx-out[class] .card > .card-header,
+html[data-theme] body #querySection.panel-floating.fx-out[class] .card > .card-header,
+html[data-theme] body #browseNav.panel-floating.fx-out[class] .card > .card-header,
+html[data-theme] body #cacheInfoSection.panel-floating.fx-out[class] .card > .card-header{
+  position:static !important;
+  background:transparent !important;
+  backdrop-filter:none !important;
+  -webkit-backdrop-filter:none !important;
+  border-bottom:1px solid rgba(40,50,40,.10) !important;
+  padding:0 0 8px !important;
+  margin-bottom:11px !important;
+}
+html[data-theme="dark"] body #todaySection.panel-floating.fx-out[class] .card > .card-header,
+html[data-theme="dark"] body #querySection.panel-floating.fx-out[class] .card > .card-header,
+html[data-theme="dark"] body #browseNav.panel-floating.fx-out[class] .card > .card-header,
+html[data-theme="dark"] body #cacheInfoSection.panel-floating.fx-out[class] .card > .card-header{
+  border-bottom-color:rgba(255,255,255,.12) !important;
+}
+html[data-theme] body #todaySection.panel-floating.fx-out[class] .card-header .mono,
+html[data-theme] body #querySection.panel-floating.fx-out[class] .card-header .mono,
+html[data-theme] body #browseNav.panel-floating.fx-out[class] .card-header .mono,
+html[data-theme] body #cacheInfoSection.panel-floating.fx-out[class] .card-header .mono{
+  font-size:17px !important; font-weight:680 !important; letter-spacing:-.03em !important; color:#2b2721 !important;
+}
+html[data-theme="dark"] body #todaySection.panel-floating.fx-out[class] .card-header .mono,
+html[data-theme="dark"] body #querySection.panel-floating.fx-out[class] .card-header .mono,
+html[data-theme="dark"] body #browseNav.panel-floating.fx-out[class] .card-header .mono,
+html[data-theme="dark"] body #cacheInfoSection.panel-floating.fx-out[class] .card-header .mono{ color:#f0eadc !important; }
+
+/* 面板里的按钮：胶囊玻璃；选中态 / 主操作压成墨黑实底 */
+:root{
+  --action-primary-bg:#2b2721;
+  --action-primary-text:#fbf7ee;
+  --action-secondary-bg:rgba(255,255,255,.55);
+  --action-secondary-border:rgba(255,255,255,.92);
+  --action-secondary-text:#38322b;
+}
+html[data-theme="dark"]{
+  --action-primary-bg:#e9dfc8;
+  --action-primary-text:#26302a;
+  --action-secondary-bg:rgba(255,255,255,.10);
+  --action-secondary-border:rgba(255,255,255,.18);
+  --action-secondary-text:#f0eadc;
+}
+.app-action{
+  min-height:40px;
+  padding:8px 14px;
+  border:1px solid var(--action-secondary-border);
+  border-radius:16px;
+  background:var(--action-secondary-bg);
+  color:var(--action-secondary-text);
+  box-shadow:none;
+  font:650 13px/1.3 var(--ap-font);
+}
+.app-action.primary{
+  background:var(--action-primary-bg);
+  color:var(--action-primary-text);
+  border-color:var(--action-primary-bg);
+}
+.app-action:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+html[data-theme] body #querySection.panel-floating.fx-out[class] .type-btn,
+html[data-theme] body #browseNav.panel-floating.fx-out[class] .btn-chip,
+html[data-theme] body #querySection.panel-floating.fx-out[class] button.small.outline{
+  background:rgba(255,255,255,.66) !important;
+  border:1px solid rgba(255,255,255,.98) !important;
+  border-radius:16px !important;
+  box-shadow:0 2px 7px rgba(28,44,30,.10) !important;
+  color:#38322b !important;
+  font-weight:600 !important;
+}
+html[data-theme] body #querySection.panel-floating.fx-out[class] .type-btn.active{
+  background:#2b2721 !important; border-color:#2b2721 !important; color:#fbf7ee !important;
+  box-shadow:0 7px 18px rgba(20,30,20,.32) !important;
+}
+html[data-theme] body #querySection.panel-floating.fx-out[class] .type-btn *,
+html[data-theme] body #browseNav.panel-floating.fx-out[class] .btn-chip *{ color:inherit !important; }
+html[data-theme] body #querySection.panel-floating.fx-out[class] input,
+html[data-theme] body #querySection.panel-floating.fx-out[class] select{
+  background:rgba(255,255,255,.60) !important;
+  border:1px solid rgba(255,255,255,.95) !important;
+  border-radius:16px !important;
+  box-shadow:0 2px 7px rgba(28,44,30,.08) !important;
+  color:#38322b !important;
+}
+html[data-theme] body #querySection.panel-floating.fx-out[class] button[type="submit"]{
+  background:var(--action-primary-bg) !important; border:1px solid var(--action-primary-bg) !important; color:var(--action-primary-text) !important;
+  border-radius:16px !important; box-shadow:0 8px 20px rgba(20,30,20,.30) !important; font-weight:650 !important;
+}
+html[data-theme] body #querySection.panel-floating.fx-out[class] button[onclick="runQuery(true)"],
+html[data-theme] body #querySection.panel-floating.fx-out[class] .js-refresh{
+  background:var(--action-secondary-bg) !important; border:1px solid var(--action-secondary-border) !important; color:var(--action-secondary-text) !important;
+  border-radius:16px !important; box-shadow:none !important; font-weight:650 !important;
+}
+html[data-theme="dark"] body #querySection.panel-floating.fx-out[class] .type-btn,
+html[data-theme="dark"] body #browseNav.panel-floating.fx-out[class] .btn-chip,
+html[data-theme="dark"] body #querySection.panel-floating.fx-out[class] button.small.outline,
+html[data-theme="dark"] body #querySection.panel-floating.fx-out[class] input,
+html[data-theme="dark"] body #querySection.panel-floating.fx-out[class] select{
+  background:rgba(255,255,255,.10) !important; border-color:rgba(255,255,255,.18) !important; color:#f0eadc !important;
+  box-shadow:none !important;
+}
+html[data-theme="dark"] body #querySection.panel-floating.fx-out[class] .type-btn.active{
+  background:#e9dfc8 !important; border-color:#e9dfc8 !important; color:#26302a !important;
+}
+/* 今日课程卡：玻璃胶囊，保留左侧色条区分课程 */
+html[data-theme] body #todaySection.panel-floating.fx-out[class] .today-course-chip{
+  background:rgba(255,255,255,.62) !important;
+  border:1px solid rgba(255,255,255,.95) !important;
+  border-left:3px solid var(--accent) !important;
+  border-radius:16px !important;
+  box-shadow:0 2px 7px rgba(28,44,30,.09) !important;
+  color:#38322b !important;
+}
+html[data-theme] body #todaySection.panel-floating.fx-out[class] .today-course-chip.pink{ border-left-color:var(--pink) !important; }
+html[data-theme] body #todaySection.panel-floating.fx-out[class] .today-course-chip .tc-meta{ color:rgba(56,50,43,.62) !important; }
+html[data-theme="dark"] body #todaySection.panel-floating.fx-out[class] .today-course-chip{
+  background:rgba(255,255,255,.08) !important; border-color:rgba(255,255,255,.16) !important; color:#f0eadc !important;
+}
+html[data-theme="dark"] body #todaySection.panel-floating.fx-out[class] .today-course-chip .tc-meta{ color:rgba(240,234,220,.62) !important; }
+
 /* 真机反馈「展开先偏宽、点一下闪一下才变成对的宽度」：
    面板挂着的 width .3s 过渡在部分 WebView 上会先按旧规则（app.css 的 272px）插值，
    动画结束才跳到 258px。宽度过渡整个关掉，展开/收起直接到位，不再有中间态。
@@ -1193,6 +1441,14 @@ html[data-theme] body .panel-floating.fx-out[class] > .card{
   transform-origin:100% 0;
 }
 html[data-theme] body .panel-floating.fx-out.edge-l[class] > .card{ animation-name:fxPanelSinkL; transform-origin:0 0; }
+/* V359：fx-out 一开始 .open 就被摘掉，open 态那套「无底、无边、无影、内边距 13」的规则同时失效，
+   卡片当场退回基础 .card 的旧样式（玻璃底 + 1px 边 + 14px 圆角 + 投影 + 14 内边距 + 下外边距），
+   收起动画里于是露出一张旧白卡。这里把 open 态的样式在退场期间原样钉住。 */
+html[data-theme] body .panel-floating.fx-out[class] > .card{
+  margin:0 !important; padding:13px !important; border:0 !important; border-radius:0 !important;
+  background:transparent !important; box-shadow:none !important;
+  -webkit-backdrop-filter:none !important; backdrop-filter:none !important; min-height:0 !important;
+}
 /* 收起期间磁贴标签先藏住，等面板收完再回弹 */
 html[data-theme] body .panel-floating.fx-out[class] > .fd-tab{ opacity:0 !important; }
 /* 展开：磁贴标签可见地淡出，而不是一帧消失 */
@@ -1945,17 +2201,130 @@ button.course-entry:focus-visible{ outline:2px solid var(--accent); outline-offs
 .source-links{ display:grid; gap:6px; }
 .source-links a{ display:flex; align-items:center; justify-content:space-between; gap:8px; text-decoration:none; }
 .source-head{ display:flex; align-items:center; justify-content:space-between; padding-bottom:10px; border-bottom:1px solid var(--rule); }
+/* 错误提示条：固定在顶栏下方浮层显示，不再被固定的结果区/顶栏盖住 */
+#errorBox.error-box{ position:fixed; left:12px; right:12px; top:calc(76px + var(--sb, 0px)); z-index:220; margin:0; max-height:56vh; overflow-y:auto; -webkit-overflow-scrolling:touch; box-shadow:0 14px 34px rgba(60,24,18,.22); }
+body.in-result #errorBox.error-box{ top:calc(94px + var(--sb, 0px)); }
+#errorBox .eb-head{ display:flex; align-items:flex-start; justify-content:space-between; gap:10px; font-size:13px; font-weight:600; line-height:1.5; }
+#errorBox .eb-close{ flex:none; height:auto; min-height:0; border:0; background:transparent; color:inherit; font-size:12px; line-height:1.4; padding:2px 0 2px 8px; cursor:pointer; text-decoration:underline; }
+#errorBox .eb-copy{ margin-top:8px; height:auto; min-height:0; border:1px solid currentColor; background:transparent; color:inherit; border-radius:8px; padding:5px 10px; font-size:12px; line-height:1.3; cursor:pointer; }
+html[data-theme="dark"] #errorBox .eb-close{ color:#ffd9d3; }
 @media (prefers-reduced-motion: reduce){ html[data-theme] body .panel-floating[class]{ transition:none !important; } }
+</style>
+<style id="v349-style">
+/* ===== V349：虚线链接 / 标签配色 / 多次成绩合并 / 详情可点 / 手绘涂鸦定位圈 ===== */
+/* 点进去是课程页的文字：底部虚线 */
+.el-name span,.exam-dname-btn span,.detail-actions .app-action.primary .dt-link-text{ text-decoration:underline dashed; text-decoration-thickness:1.5px; text-underline-offset:3px; }
+/* 标签配色：考试红（.exam 已有）、专业任选蓝、公共任选黄、多次考试 */
+.el-tag.blue{ color:#2b5a94; border-color:rgba(64,120,190,.48); background:rgba(64,120,190,.13); }
+.el-tag.yellow{ color:#8a6414; border-color:rgba(196,150,44,.52); background:rgba(226,182,68,.20); }
+.el-tag.multi{ color:#5d6a55; border-color:rgba(112,140,105,.38); background:rgba(112,145,101,.10); }
+html[data-theme="dark"] .el-tag.blue{ color:#9cc4ff; border-color:rgba(120,168,240,.5); background:rgba(64,120,190,.24); }
+html[data-theme="dark"] .el-tag.yellow{ color:#f0cf7c; border-color:rgba(226,182,68,.5); background:rgba(226,182,68,.16); }
+html[data-theme="dark"] .el-tag.multi{ color:#c8c0b2; border-color:rgba(218,241,215,.2); background:rgba(255,255,255,.06); }
+.el-card[role="button"],.score-card[role="button"]{ cursor:pointer; }
+.el-card[role="button"]:active,.score-card[role="button"]:active{ transform:scale(.992); }
+.score-tags{ margin-top:7px; }
+.score-attempts{ margin-top:8px; padding-top:7px; border-top:1px dashed rgba(120,140,115,.28); display:flex; flex-direction:column; gap:4px; }
+.score-attempt{ display:flex; align-items:baseline; gap:8px; font-size:12px; line-height:1.45; color:var(--ink-2,var(--ink-light)); }
+.score-attempt i{ flex:none; font-style:normal; font-size:10px; font-weight:650; letter-spacing:.02em; color:var(--ink-light); min-width:30px; }
+.score-attempt.fail span{ color:#a3382c; }
+.score-attempt.pass span{ color:#2e6a45; }
+.score-attempt.skip span{ color:var(--ink-light); opacity:.85; }
+html[data-theme="dark"] .score-attempt.fail span{ color:#ff9f8f; }
+html[data-theme="dark"] .score-attempt.pass span{ color:#9fe0b8; }
+.score-attempt-list{ display:flex; flex-direction:column; gap:6px; }
+.score-attempt-row{ display:flex; align-items:baseline; gap:8px; width:100%; height:auto; min-height:0; padding:6px 9px; border-radius:10px; border:1px solid rgba(120,140,115,.24); background:rgba(255,255,255,.5); text-align:left; font:600 12.5px/1.4 var(--ap-font); color:var(--ink); }
+.score-attempt-row i{ flex:none; font-style:normal; font-size:10px; color:var(--ink-light); min-width:30px; }
+.score-attempt-row.copied{ background:rgba(112,145,101,.22) !important; }
+html[data-theme="dark"] body .score-attempt-row{ background:rgba(255,255,255,.08); border-color:rgba(255,255,255,.16); color:#efe9db; }
+/* 考试详情/成绩详情里可查询的格子 & 复制反馈 */
+.exam-dfield.jump{ cursor:pointer; }
+.exam-dfield.jump .exam-dv{ color:#2f4a2c; }
+html[data-theme="dark"] .exam-dfield.jump .exam-dv{ color:#b9d3b2; }
+.exam-dfield .exam-dk i{ font:600 9.5px/1 var(--ap-font); font-style:normal; margin-left:6px; color:#5f8259; border:1px solid rgba(95,130,89,.45); border-radius:99px; padding:2px 6px; vertical-align:middle; }
+html[data-theme="dark"] .exam-dfield .exam-dk i{ color:#a9c9a2; border-color:rgba(169,201,162,.45); }
+.exam-dfield.copied{ background:rgba(112,145,101,.22) !important; }
+/* 课程页左上角课程标题按钮（点了在课表中定位） */
+.study-title-btn{ display:inline-flex; align-items:center; flex-wrap:wrap; gap:8px; width:auto; max-width:100%; height:auto; min-height:0; margin:0 0 6px; padding:0; border:0; background:none; box-shadow:none; font:700 24px/1.25 var(--ap-font); color:var(--ink); text-align:left; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.study-title-btn .study-title-name{ overflow-wrap:anywhere; }
+.study-title-btn i{ flex:none; font:600 10px/1 var(--ap-font); font-style:normal; color:#5f8259; border:1px solid rgba(95,130,89,.45); border-radius:99px; padding:3px 7px; white-space:nowrap; }
+.study-title-btn:active{ opacity:.7; }
+.study-title-btn + p{ font-size:13px; color:var(--muted); margin:0 0 14px; }
+html[data-theme="dark"] .study-title-btn i{ color:#a9c9a2; border-color:rgba(169,201,162,.45); }
+/* 手绘涂鸦圈（V352）：毛笔笔触素材 + 锥形遮罩逐段露出，停一下淡出 */
+.locate-ring{ position:fixed; pointer-events:none; z-index:285; overflow:visible; opacity:1; transform-origin:50% 50%; transition:opacity .55s ease, transform .55s ease; }
+.locate-ring.out{ opacity:0; transform:scale(1.03); }
+.locate-ring .ring-img{ display:block; width:100%; height:100%; object-fit:fill; -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat; }
+html[data-theme="dark"] .locate-ring .ring-img{ filter:brightness(1.28) saturate(1.05); }
+/* V353 缓存面板：上半（统计 + 近期缓存）恢复宽松；下半靠「单行排版」变紧凑，不再缩字号 */
+button.cache-entry.cache-link{ min-height:0!important; border:0!important; border-top:1px dashed var(--ap-line)!important; border-radius:0!important; }
+.cache-entry{ align-items:center!important; gap:3px!important; padding:6px 0!important; font:11px/1.4 var(--ap-font)!important; }
+.cache-entry > div:first-child{ display:flex; align-items:baseline; gap:3px; min-width:0; flex:1 1 auto; }
+.cache-entry b{ flex:none; white-space:nowrap; }
+.cache-entry small{ flex:1 1 auto; min-width:0; margin-top:0!important; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cache-entry-meta{ display:flex; align-items:baseline; gap:3px; white-space:nowrap; }
+.cache-entry-meta span, .cache-entry-meta time{ display:inline; margin-top:0; }
+.cache-weeks summary{ padding:2px 0; font-size:10.5px; }
+/* V354 课表页：外层内容区不留 10px 余量，表头永远贴顶；底部安全区留白挪进内部滚动区 */
+body.schedule-result #resultContent > .demo-pane{ margin-bottom:0!important; }
+body.schedule-result .demo-scroll{ padding-bottom:calc(6px + env(safe-area-inset-bottom,0px)); }
+
+/* ===== V362 应用内更新 ===== */
+#settingsTile.upd-avail > .fd-tab{ position:relative; }
+#settingsTile.upd-avail > .fd-tab::after{ content:''; position:absolute; top:5px; left:50%; margin-left:-3px; width:6px; height:6px; border-radius:50%; background:#c4553d; box-shadow:0 0 0 2px rgba(255,255,255,.65); animation:updDot 1.8s ease-in-out infinite; }
+@keyframes updDot{ 0%,100%{ transform:scale(1); opacity:1; } 50%{ transform:scale(1.25); opacity:.7; } }
+.upd-box{ margin:10px 0 4px; padding:12px 13px; border-radius:14px; border:1px solid var(--glass-border); background:rgba(255,255,255,.30); }
+.upd-head{ display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+.upd-head strong{ font-size:13px; color:var(--ink); }
+.upd-meta{ font:10px var(--mono); color:var(--ink-light); white-space:nowrap; }
+.upd-notes{ margin-top:8px; padding-top:8px; border-top:1px dashed var(--line); font-size:12px; line-height:1.7; color:var(--ink-light); white-space:pre-wrap; word-break:break-word; max-height:168px; overflow-y:auto; }
+.upd-notes:empty{ display:none; }
+.upd-bar{ margin-top:10px; height:6px; border-radius:999px; overflow:hidden; background:rgba(0,0,0,.08); }
+.upd-bar i{ display:block; height:100%; width:0%; border-radius:999px; background:linear-gradient(90deg,var(--green),#8aa27a); transition:width .18s linear; }
+.upd-foot{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:10px; }
+.upd-status{ font-size:11px; color:var(--ink-light); line-height:1.5; flex:1; }
+.upd-action{ border-color:var(--green); background:var(--green); color:var(--cream); font-weight:600; white-space:nowrap; }
+.upd-action:disabled{ opacity:.55; }
+html[data-theme="dark"] .upd-box{ background:rgba(255,255,255,.06); border-color:rgba(255,255,255,.16); }
+html[data-theme="dark"] .upd-bar{ background:rgba(255,255,255,.14); }
 </style>
 </head>
 <script>
-/* 轻量运行日志：控制台错误 / 未捕获异常 / Promise 拒绝，统一留痕，便于排查 */
+/* 轻量运行日志：控制台错误 / 未捕获异常 / Promise 拒绝，统一留痕，便于排查。
+   写进 localStorage（最多 200 条；启动、返回、登录态同步等关键步骤也会记录），
+   设置页「诊断与日志」可查看、复制、清空，导出时附带原生日志。 */
 window.__JSLOG = [];
+window.__JSLOG_KEY = 'jwxt_jslog_v1';
 (function(){
+  function load(){ try{ var a=JSON.parse(localStorage.getItem(window.__JSLOG_KEY)||'[]'); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
+  function save(){ try{ localStorage.setItem(window.__JSLOG_KEY, JSON.stringify(window.__JSLOG.slice(-200))); }catch(e){} }
+  window.__JSLOG = load();
+  window.__logPush = function(kind, msg){
+    try{
+      var text = String(msg == null ? '' : msg).slice(0, 1500);
+      window.__JSLOG.push([new Date().toISOString(), kind, text]);
+      if(window.__JSLOG.length > 200) window.__JSLOG = window.__JSLOG.slice(-200);
+      save();
+    }catch(e){}
+  };
+  /* V349：关键步骤诊断（启动 / 返回 / 登录态同步 / 官网打开），同时写一份到原生侧日志 */
+  window.__diag = function(kind, msg){
+    try{ window.__logPush(kind, msg); }catch(e){}
+    try{ if(window.Android && Android.diagLog) Android.diagLog(kind, String(msg == null ? '' : msg).slice(0, 400)); }catch(e){}
+  };
   var ce = console.error;
-  console.error = function(){ try{ window.__JSLOG.push([new Date().toISOString(),'error',Array.prototype.join.call(arguments,' ')]); }catch(e){} ce.apply(console, arguments); };
-  window.addEventListener('error', function(ev){ try{ window.__JSLOG.push([new Date().toISOString(),'error',(ev.message||'')+' @'+(ev.filename||'')+':'+(ev.lineno||'')]); }catch(e){} });
-  window.addEventListener('unhandledrejection', function(ev){ try{ window.__JSLOG.push([new Date().toISOString(),'reject',String(ev.reason)]); }catch(e){} });
+  console.error = function(){ try{ window.__logPush('error', Array.prototype.join.call(arguments,' ')); }catch(e){} ce.apply(console, arguments); };
+  window.addEventListener('error', function(ev){
+    try{
+      /* 运行时异常由 01-foundation 里的 window.onerror 记一次（带行号和堆栈），这里只补资源加载失败，避免同一条重复记 */
+      if(ev && ev.error) return;
+      var where = (ev.filename||'').split('/').pop();
+      window.__logPush('error', (ev.message||'资源加载失败') + (where ? ' @'+where+':'+(ev.lineno||0)+(ev.colno?':'+ev.colno:'') : ''));
+    }catch(e){}
+  });
+  window.addEventListener('unhandledrejection', function(ev){
+    try{ var r=ev.reason; window.__logPush('reject', (r && (r.stack || r.message)) || String(r)); }catch(e){}
+  });
   window.__dumpLog = function(){ return (window.__JSLOG||[]).map(function(r){return r.join(' | ');}).join('\n'); };
 })();
 </script>
@@ -2199,7 +2568,7 @@ window.__JSLOG = [];
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V342</span>
+    <span class="settings-version" id="appVNum">V362</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -2249,6 +2618,25 @@ window.__JSLOG = [];
     <div class="set-hint">用于计算当前教学周和今日课程。校历调整时可在这里修改。</div>
   </section>
 
+  <section class="settings-group card" id="updateGroup">
+    <div class="settings-section-head"><span class="settings-icon">⇪</span><div><h3>应用更新</h3><p>从 GitHub 获取新版本，下载后直接安装</p></div></div>
+    <div class="set-row"><div class="set-label">当前版本<small class="set-desc" id="updateCurDesc">—</small></div><button type="button" class="set-btn" id="updateCheckBtn" onclick="checkAppUpdate(true)">检查更新</button></div>
+    <div id="updateBox" class="upd-box hidden">
+      <div class="upd-head"><strong id="updateHeadline"></strong><span class="upd-meta" id="updateMeta"></span></div>
+      <div id="updateNotes" class="upd-notes"></div>
+      <div id="updateBar" class="upd-bar hidden"><i id="updateBarFill"></i></div>
+      <div class="upd-foot"><span id="updateStatus" class="upd-status"></span><button type="button" class="set-btn upd-action hidden" id="updateActionBtn" onclick="onUpdateAction()">下载并安装</button></div>
+    </div>
+    <div class="set-hint" id="updateHint">启动 App 时会静默检查一次，有新版本会在右侧「设置」磁贴上点一个小红点；下载完成后自动拉起系统安装器，覆盖安装即可保留全部数据和登录态。</div>
+  </section>
+
+  <section class="settings-group card" id="logGroup">
+    <div class="settings-section-head"><span class="settings-icon">⚠</span><div><h3>诊断与日志</h3><p>出问题时把日志发给开发者定位</p></div></div>
+    <div class="set-row"><div class="set-label">运行日志<small class="set-desc" id="jslogSummary">暂无异常记录</small></div><div style="display:flex; gap:6px;"><button class="set-btn" onclick="viewErrorLog()">查看</button><button class="set-btn" onclick="copyErrorLog()">复制</button></div></div>
+    <div class="set-row"><div class="set-label">清空日志<small class="set-desc">只清除本机异常记录，不影响缓存和设置</small></div><button class="set-btn" onclick="clearErrorLog()">清空</button></div>
+    <div class="set-hint">记录页面报错、未处理异常，以及启动、返回、登录态同步等关键步骤，最多保存最近 200 条；导出时附带原生日志（生命周期、官网打开与返回）。页面出错时顶部提示条里的「复制日志」也是同一份内容。</div>
+  </section>
+
   <section class="settings-group card">
     <div class="settings-section-head"><span class="settings-icon">◇</span><div><h3>缓存</h3><p>离线数据管理</p></div></div>
     <div id="settingsCacheSummary"></div><div class="set-row"><div class="set-label">缓存路径</div><div class="cache-path">/data/data/com.cicp.jwxt/app_webview/</div></div>
@@ -2272,7 +2660,7 @@ window.__JSLOG = [];
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.60 · V342</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.80 · V362</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>
@@ -2283,7 +2671,7 @@ window.__JSLOG = [];
 
 
 <section id="coursePage" class="study-page" aria-label="课程页面" hidden>
-  <header class="study-bar"><button type="button" class="app-action" onclick="history.back()">返回</button></header>
+  <header class="study-bar"><button type="button" class="app-action" onclick="goBack()">返回</button></header>
   <div class="study-content"></div>
 </section>
 <button type="button" id="sourceButton" class="source-button" aria-label="数据来源，可拖动" data-source-control>i</button>
@@ -2301,6 +2689,8 @@ window.__JSLOG = [];
 <script src="js/04-query.js"></script>
 <script src="js/05-render.js"></script>
 <script src="js/05-study.js"></script>
+<script src="js/08-back.js"></script>
+<script src="js/09-update.js"></script>
 <script src="js/06-ui.js"></script>
 <script src="js/07-motion.js"></script>
 </body>

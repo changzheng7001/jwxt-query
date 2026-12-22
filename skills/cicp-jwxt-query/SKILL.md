@@ -8,9 +8,18 @@ description: 中央司法警官学院教务系统全能查询工具。用户提�
 通过 Python 脚本直接调用教务系统 HTTP 接口（无需浏览器），支持 13 类查询。
 **注：查"空教室/自习室"请走 `cicp-free-room`（极速缓存版），不要用本 skill 的 classroom。**
 
+## 硬规则（违反即视为没做完）
+
+1. **禁止手写凭据读取。** 一律 `from jwxt_utils import require_credentials`；`load_credentials()` 返回值是 `Credentials` 命名元组，只准 `creds.account` / `creds.password` 或 `acc, pwd = load_credentials()` 解包。**不要自己 `json.load` 凭据文件，不要用 `.get()`。**
+2. **写一次性探针前先跑基线。** 第一条命令必须是 `python3 scripts/jwxt_query.py --type calendar`（或任何已知会成功的类型）。基线过不了就不许往下写；基线过了，后面失败只可能是探针自己的错。
+3. **报错先自证输入。** 登录失败时第一件事是打印实际提交的账号/密码长度，与已知位数（账号 12 位、密码 14 位）核对。对不上就是自己的问题，不要先说"密码错了"。
+4. **服务端文案不具诊断力。** `该帐号不存在或密码错误，请联系管理员!` 是通用兜底，账号不存在、密码错、被拒绝都回这句，不能据此判断原因。
+
+> 事故记录（2026-12-15）：一次性探针用 `acc, pwd = load_credentials()` 解包 dict，拿到键名 `'account'`(7)/`'password'`(8)，被当凭据提交，服务端回"账号或密码错误"，被误判为"用户密码失效"。轨迹里 `acc_len=7 pwd_len=8` 就是铁证。三个硬规则正是针对这条事故。
+
 ## 前置条件
 
-- 凭证已配置在 `scripts/credentials.json`，命令**无需带账号密码**。
+- 凭证已配置在 `scripts/credentials.json`，命令**无需带账号密码**；脚本用 `require_credentials()` 读取，见上方硬规则。
 - 若未配置，命令后加 `--account 学号 --password 密码`。
 
 ## 脚本位置

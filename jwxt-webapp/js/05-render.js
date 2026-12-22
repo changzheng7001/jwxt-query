@@ -92,15 +92,17 @@ function refreshCacheList() {
     if (!ranges.has(sem)) ranges.set(sem, emptyWeekRange(sem));
   }
   const calendar = JSON.stringify(Array.from(ranges));
+  const recent = (typeof recentCacheEntries === 'function') ? recentCacheEntries(scope) : [];
+  const recentSig = recent.map(function (e) { return e.key + ':' + e.activity; }).join('|');
   function paint(id) {
     const el = document.getElementById(id);
     const old = paintedCache.get(el);
-    if (old && old.info === info && old.calendar === calendar) return;
+    if (old && old.info === info && old.calendar === calendar && old.recentSig === recentSig) return;
     const open = el.querySelector('.cache-category') ? Array.from(
       el.querySelectorAll('.cache-category[open]'), section => section.dataset.cacheCategory
     ) : null;
-    el.innerHTML = renderCacheInventory(info, {collapsed:id === 'cacheList', open, ranges});
-    paintedCache.set(el, {info, calendar});
+    el.innerHTML = renderCacheInventory(info, {collapsed:id === 'cacheList', open, ranges, recent:recent});
+    paintedCache.set(el, {info, calendar, recentSig});
   }
   if (tile) paint('cacheList');
   if (settings) {
@@ -121,6 +123,7 @@ window.addEventListener('storage', function (event) {
 function openCacheEntry(key) {
   var entry = cacheEntry(CK + key, activeAccountScope());
   if (!entry || !canOpenCacheEntry(entry)) return;
+  if (typeof rememberRecentCache === 'function') rememberRecentCache(key);
   if (entry.browse) {
     if (entry.semester) applyQuerySemester(entry.semester);
     openBrowse(entry.type, false, entry.key);
@@ -253,6 +256,7 @@ async function runQuery(forceRefresh, offlineKey, semesterChanged = false) {
     var range = emptyWeekRange(params.semester);
     if (range.first > range.last) {
       closeWeekPicker();
+      if (window.JwxtNav) JwxtNav.beforeNavigate(type, params, offlineKey);
       showView('result', true);
       renderResult('empty', {semester:params.semester});
       return;
@@ -270,6 +274,10 @@ async function runQuery(forceRefresh, offlineKey, semesterChanged = false) {
 
   var ck = cacheKey(type, params);
   if (FULL_SEM_TYPES.indexOf(type) >= 0) ck = cacheKey(type, { name: params.name, semester: params.semester }) + '_all';
+  /* V361：成绩只有一份全量缓存（全部学期）。选单学期也读这一份，渲染前再筛出该学期 */
+  if (type === 'score') ck = cacheKey('score');
+  /* 进入结果页之前，把当前页面存进返回栈（同一页刷新不重复入栈） */
+  if (window.JwxtNav) JwxtNav.beforeNavigate(type, params, offlineKey);
   var cached = offlineKey && getCache(offlineKey);
   if (!cached) cached = type === 'empty' ? emptyWeekCache(params.week, params.semester) : getCache(ck);
   if (type === 'course' && !cached?.data.courses?.length) cached = null;
@@ -287,13 +295,6 @@ async function runQuery(forceRefresh, offlineKey, semesterChanged = false) {
     cached = findCourseScheduleCache(params.name, params.semester, params);
   }
 
-  if (!cached && type === 'score' && params.semester) {
-    const all = getCache(cacheKey('score'));
-    if (all && Array.isArray(all.data.courses) && all.data.courses.every(c => /^\d{4}-\d{4}-[12]$/.test(c.semester))) {
-      const courses = all.data.courses.filter(c => c.semester === params.semester);
-      cached = {t:all.t, data:{courses, count:courses.length}};
-    }
-  }
   if (type === 'gpa') {
     const all = getCache(cacheKey('score'));
     if (all && (!cached || all.t > cached.t)) cached = {t:all.t, data:calcGPA(all.data)};
@@ -316,7 +317,7 @@ async function runQuery(forceRefresh, offlineKey, semesterChanged = false) {
     for (var i = 0; i < TYPES.length; i++) { if (TYPES[i].v === type) { typeName = TYPES[i].l; break; } }
     document.getElementById('resultLabel').textContent = typeName + ' (缓存)';
     try {
-      renderResult(type, cached.data);
+      renderResult(type, type === 'score' ? scoreForSemester(cached.data, params.semester) : cached.data);
     } catch(err) {
       document.getElementById('resultContent').innerHTML = '<div class="error-box">渲染出错，请点刷新重试<br><span style="font-size:12px;opacity:.7">'+esc(err.message)+'</span></div>';
     }
@@ -356,7 +357,7 @@ async function runQuery(forceRefresh, offlineKey, semesterChanged = false) {
     var typeName2 = '';
     for (var ti = 0; ti < TYPES.length; ti++) { if (TYPES[ti].v === type) { typeName2 = TYPES[ti].l; break; } }
     document.getElementById('resultLabel').textContent = typeName2;
-    renderResult(type, data);
+    renderResult(type, type === 'score' ? scoreForSemester(data, params.semester) : data);
     if(!saved){document.getElementById('cacheNotice').textContent='本次查询未能保存离线缓存';document.getElementById('cacheNotice').classList.remove('hidden');}
     if (forceRefresh && saved) scheduleTip('已更新');
     checkCacheStatus();renderTodayCourses();
@@ -366,12 +367,13 @@ async function runQuery(forceRefresh, offlineKey, semesterChanged = false) {
     /* 登录态失效时别再报“查不到”：直接拉起系统登录框，登录成功后自动重跑这次查询 */
     if (cached) {
       document.getElementById('cacheNotice').classList.remove('hidden');
-      renderResult(type, cached.data);
+      renderResult(type, type === 'score' ? scoreForSemester(cached.data, params.semester) : cached.data);
       scheduleTip('刷新失败，已保留并显示离线缓存');
       return;
     }
     if (!S.loggedIn || e.auth || /登录|会话|未登|Logon/i.test(msg)) {
       S.loggedIn = false;
+      try { setSessionFlagNative(false); } catch (e) {}
       S.retryAfterLogin = { type: type, params: params, force: true };
       showLogin();
       document.getElementById('resultContent').innerHTML =
@@ -645,23 +647,199 @@ function renderResult(type, data, options) {
 /* ===== 各查询类型的内容面板（#10 拆分）=====
    从 renderResultImpl 逐分支机械搬出，逻辑未动；renderResultImpl 只剩
    「画外壳（顶栏/周次/学期行）+ 按类型分发 + 兜底空态」。 */
+function termToSemester(term) {
+  var s = String(term || '').trim();
+  if (/^\d{4}-\d{4}-[12]$/.test(s)) return s;
+  var m = s.match(/^(\d{4})-(\d{4})学年?第?([12一二])学期$/);
+  if (m) return m[1] + '-' + m[2] + '-' + (m[3] === '一' ? '1' : (m[3] === '二' ? '2' : m[3]));
+  m = s.match(/^(\d{4})-秋季$/);
+  if (m) { var y = parseInt(m[1], 10); return y + '-' + (y + 1) + '-1'; }
+  m = s.match(/^(\d{4})-春季$/);
+  if (m) { var y2 = parseInt(m[1], 10); return (y2 - 1) + '-' + y2 + '-2'; }
+  return '';
+}
+function scoreTermSortKey(term) {
+  var code = termToSemester(term);
+  var m = code.match(/^(\d{4})-(\d{4})-([12])$/);
+  if (!m) return null;
+  return parseInt(m[1], 10) * 2 + (m[3] === '2' ? 1 : 0);
+}
+function courseNatureTagClass(n) {
+  n = String(n || '');
+  if (/专业任选|专业选修/.test(n)) return 'blue';
+  if (/公共任选|公共选修|公选/.test(n)) return 'yellow';
+  return '';
+}
+/* 把同一门课的多次成绩（正常考试 / 补考 / 重修）归到一组，按学期先后排列 */
+function groupScoreCourses(courses) {
+  var groups = [], map = {};
+  (courses || []).forEach(function (c, i) {
+    var code = courseCodeKey(c.code);
+    var key = code ? ('c:' + code) : ('n:' + courseNameKey(c.name));
+    if (!map[key]) {
+      map[key] = { key: key, name: c.name || '未命名课程', code: c.code || '', courseNature: c.courseNature || '', examType: c.examType || '', attempts: [] };
+      groups.push(map[key]);
+    }
+    var g = map[key];
+    if (!g.code && c.code) g.code = c.code;
+    if (!g.courseNature && c.courseNature) g.courseNature = c.courseNature;
+    if (!g.examType && c.examType) g.examType = c.examType;
+    g.attempts.push({ row: c, i: i });
+  });
+  groups.forEach(function (g) {
+    /* 补考/重修行的"发生学期"是补重学期，排序要用它，否则 45→41 这种会前后颠倒 */
+    var keyed = g.attempts.map(function (a) { return { a: a.row, i: a.i, k: scoreTermSortKey(a.row.retakeSemester || a.row.semester) }; });
+    if (keyed.every(function (x) { return x.k !== null; })) {
+      keyed.sort(function (x, y) { return (x.k - y.k) || (x.i - y.i); });
+    }
+    g.attempts = keyed.map(function (x) { return x.a; });
+    /* 认定成绩：缓考/缺考/免修只留档不参与；其余取最高一次（同分取靠后），与教务 max 口径一致 */
+    var valid = g.attempts.filter(function (a) { return !scoreSkipRow(a); });
+    var pool = valid.length ? valid : g.attempts;
+    var best = null;
+    pool.forEach(function (a) { best = scoreBetter(best, a) || best; });
+    g.final = best || g.attempts[g.attempts.length - 1] || {};
+    g.fail = !isPass(g.final.grade);
+    g.credit = g.final.credit || (g.attempts[0] && g.attempts[0].credit) || 0;
+    g.semester = g.final.semester || (g.attempts[0] && g.attempts[0].semester) || '';
+    g.multi = g.attempts.length > 1;
+  });
+  return groups;
+}
+function scoreAttemptLabel(a) {
+  var bits = [];
+  if (a.semester) bits.push(a.semester);
+  var nat = String(a.examNature || '').trim();
+  if (nat && nat !== '正常考试') bits.push(nat);
+  if (a.retakeSemester && a.retakeSemester !== a.semester) bits.push('补重学期 ' + a.retakeSemester);
+  var head = bits.length ? bits.join(' · ') + ' ' : '';
+  var flag = String(a.gradeFlag || '').trim();
+  if (flag && /缓考|缺考|免修|作弊|违纪/.test(flag)) return head + flag;
+  return head + String(a.grade || '—');
+}
 function renderScorePane(el, data) {
   if (!data.courses || !data.courses.length) {
     el.innerHTML = emptyStateHtml('无成绩', '这个学期还没有成绩记录。换一个学期，或登录后刷新再查一次。', 'doc');
     return;
   }
-  let h = '<div class="table-wrap"><table><thead><tr><th>课程</th><th>成绩</th><th>学分</th><th>绩点</th><th>性质</th><th>学期</th></tr></thead><tbody>';
-  data.courses.forEach(c => {
-    const fail = !isPass(c.grade);
-    h += '<tr><td style="'+(fail?'color:var(--pink-deep);':'')+'">'+esc(c.name)+'</td>';
-    h += '<td class="'+(fail?'failed':'')+'">'+esc(c.grade)+'</td>';
-    h += '<td>'+c.credit+'</td><td>'+(c.gpa||'—')+'</td>';
-    h += '<td style="font-size:11px;">'+esc(c.courseNature||'')+'</td>';
-    h += '<td style="font-size:11px; color:var(--ink-light);">'+esc(c.semester ? semesterLabel(c.semester) : '')+'</td></tr>';
+  /* 成绩查询：玻璃卡片。同一门课多次考试（挂科后补考/重修）合并进同一张卡片，
+     右侧显示最终成绩，下方列出每一次的成绩。点击卡片打开成绩详情。 */
+  const groups = groupScoreCourses(data.courses);
+  S.scoreCards = groups;
+  const sems = [];
+  groups.forEach(function (g) {
+    const s = g.semester || '';
+    if (s && sems.indexOf(s) < 0) sems.push(s);
   });
-  el.innerHTML = h + '</tbody></table></div>';
+  const multiSem = sems.length > 1;
+  let totalCredit = 0, failed = 0;
+  groups.forEach(function (g) {
+    totalCredit += parseFloat(g.credit) || 0;
+    if (g.fail) failed++;
+  });
+  const fmtCredit = function (n) { return Math.abs(n - Math.round(n)) < 0.001 ? String(Math.round(n)) : n.toFixed(1); };
+  let h = '<div class="score-list">';
+  h += '<div class="score-summary">'
+    + '<div><b>' + groups.length + '</b><span>课程</span></div>'
+    + '<div><b>' + fmtCredit(totalCredit) + '</b><span>学分</span></div>'
+    + '<div><b' + (failed ? ' class="bad"' : '') + '>' + failed + '</b><span>挂科</span></div>'
+    + '</div>';
+  let lastSem = null, groupOpen = false;
+  groups.forEach(function (g, idx) {
+    const c = g.final;
+    if (multiSem && g.semester !== lastSem) {
+      if (groupOpen) h += '</div>';
+      lastSem = g.semester;
+      h += '<div class="score-sem">' + esc(g.semester || '未知学期') + '</div><div class="score-group">';
+      groupOpen = true;
+    }
+    const fail = g.fail;
+    const gradeText = String(c.grade || '—');
+    const numeric = parseFloat(gradeText);
+    const high = !fail && ((!isNaN(numeric) && numeric >= 90) || gradeText === '优秀' || gradeText === '优');
+    const meta = [];
+    if (g.credit) meta.push((parseFloat(g.credit) || 0) + ' 学分');
+    if (c.gpa !== null && c.gpa !== undefined && c.gpa !== 0) meta.push('绩点 ' + c.gpa);
+    var tags = '';
+    if (g.examType) tags += '<span class="el-tag' + (/考试/.test(g.examType) ? ' exam' : '') + '">' + esc(g.examType) + '</span>';
+    if (g.courseNature) tags += '<span class="el-tag' + (courseNatureTagClass(g.courseNature) ? ' ' + courseNatureTagClass(g.courseNature) : '') + '">' + esc(g.courseNature) + '</span>';
+    if (g.multi) tags += '<span class="el-tag multi">考 ' + g.attempts.length + ' 次</span>';
+    const sub = [];
+    if (g.semester) sub.push(g.semester);
+    if (g.code) sub.push('课程编号 ' + g.code);
+    h += '<div class="score-card' + (fail ? ' fail' : '') + '" role="button" tabindex="0" onclick="openScoreDetail(' + idx + ')">'
+      + '<div class="score-top"><div class="score-name">' + esc(g.name) + '</div>'
+      + '<div class="score-grade' + (high ? ' high' : '') + '">' + esc(gradeText) + '</div></div>';
+    if (tags) h += '<div class="el-tags score-tags">' + tags + '</div>';
+    if (meta.length) h += '<div class="score-meta">' + meta.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + '</div>';
+    if (g.multi) {
+      h += '<div class="score-attempts">';
+      g.attempts.forEach(function (a, ai) {
+        var skip = scoreSkipRow(a);
+        h += '<div class="score-attempt' + (skip ? ' skip' : (isPass(a.grade) ? ' pass' : ' fail')) + '"><i>第' + (ai + 1) + '次</i><span>' + esc(scoreAttemptLabel(a)) + '</span></div>';
+      });
+      h += '</div>';
+    }
+    if (sub.length) h += '<div class="score-sub">' + esc(sub.join(' · ')) + '</div>';
+    h += '</div>';
+  });
+  if (groupOpen) h += '</div>';
+  el.innerHTML = h + '</div>';
 }
-
+function openScoreDetail(idx) {
+  var g = (S.scoreCards || [])[idx];
+  if (!g) return;
+  S.scoreDetailGroup = g;
+  S.examDetailSemester = termToSemester(g.semester) || selectedSemester();
+  var c = g.final;
+  var h = '<div class="exam-dhead">'
+    + '<div class="exam-dwhen">' + esc(g.semester || '') + (g.multi ? ' · 共考 ' + g.attempts.length + ' 次' : '') + '</div>'
+    + '<button type="button" class="exam-dname-btn dt-name" data-v="' + esc(g.name) + '" onclick="openScoreCourseDetail()"><span>' + esc(g.name) + '</span><i>课程详情</i></button>'
+    + '</div><div class="dt-grid">';
+  var rows = [
+    ['成绩', String(c.grade || '')],
+    ['绩点', (c.gpa === null || c.gpa === undefined) ? '' : String(c.gpa)],
+    ['学分', g.credit ? String(g.credit) : ''],
+    ['学时', c.hours ? String(c.hours) : ''],
+    ['考核方式', g.examType || ''],
+    ['考试性质', c.examNature || ''],
+    ['课程性质', g.courseNature || ''],
+    ['课程外属性', c.courseAttr || ''],
+    ['课程编号', g.code || ''],
+    ['补重学期', c.retakeSemester || '']
+  ];
+  rows.forEach(function (r) {
+    if (!r[1]) return;
+    var wide = r[1].length > 12 ? ' wide' : '';
+    h += '<div class="exam-dfield dt-field' + wide + '" data-v="' + esc(r[1]) + '"><div class="exam-dk">' + esc(r[0]) + '</div><div class="exam-dv">' + esc(r[1]) + '</div></div>';
+  });
+  if (g.multi) {
+    h += '<div class="exam-dfield wide"><div class="exam-dk">各次成绩</div><div class="exam-dv score-attempt-list">';
+    g.attempts.forEach(function (a, ai) {
+      h += '<button type="button" class="score-attempt-row dt-field" data-v="' + esc(scoreAttemptLabel(a)) + '"><i>第' + (ai + 1) + '次</i><span>' + esc(scoreAttemptLabel(a)) + '</span></button>';
+    });
+    h += '</div></div>';
+  }
+  h += '</div><div class="dt-hint">长按任意一项复制 · 点课程名查看课表课程详情</div>';
+  openDetailSheet('成绩详情', h);
+  try { bindDetailFields(); } catch (e) {}
+}
+function openScoreCourseDetail() {
+  var g = S.scoreDetailGroup;
+  if (!g) return;
+  var sem = termToSemester(g.semester) || selectedSemester();
+  var course = { name: g.name, code: g.code, credit: g.credit, hours: g.final && g.final.hours, examType: g.examType, classroom: '', teacher: '' };
+  /* 如果该学期课表有缓存，把上课时间/教室/教师一并带上，和课表里点出来的课程详情一致 */
+  try {
+    var cache = getCache(cacheKey('self', {semester: sem}) + '_all');
+    var rows = (cache && cache.data && cache.data.courses) || [];
+    var hit = rows.length ? matchCourseRows(course, rows) : [];
+    if (hit.length) {
+      course = Object.assign({}, hit[0], course, { name: course.name || hit[0].name, code: course.code || hit[0].code });
+    }
+  } catch (e) {}
+  showCourseDetail(course, { semester: sem, week: '', type: 'self' });
+}
 function renderGpaPane(el, data) {
   const f = data.failedCourses || [];
   let h = '<div class="gpa-hero"><div class="label">GPA</div><div class="value">'+data.gpa.toFixed(2)+'</div><div class="sub">加权均分 '+(data.weightedAvg||'—')+'</div></div>';
@@ -683,24 +861,303 @@ function renderGpaPane(el, data) {
   el.innerHTML = h;
 }
 
+/* V355：体系卡片 / 子项可点——点了弹出该项包含的课程。
+   归属规则按课程的分类字段（学习完成情况的 leaf group / 课程性质 / 属性）：
+   - 专业选修体系：「专业限选课」(必修 6 学分) + 「限选」蓝课（专业任选课 18 学分，培养方案里分在 基础类 / 实务技能类 / 拓展类）
+   - 公共选修体系：「公共限选课」(必修 4 学分) + 「公选」黄课（公共任选课）
+   - 通选课单独一张卡
+   - 其余体系：子项名就是学习完成情况的 leaf group 名 */
+var PROG_COURSES = null, PROG_VIEW = null;
+function progCourseBucket(c) {
+  if (!c) return null;
+  var g = (c.group || '').trim(), nature = (c.nature || '').trim(), attr = (c.attr || '').trim();
+  if (g === '实践教学环节' || g === '文化基础类' || g === '体育劳动与国防教育类' || g === '政治理论类') return { sys: '公共必修体系', sub: g };
+  if (g === '专业核心课' || g === '专业基础课' || g === '警察技能课') return { sys: '专业必修体系', sub: g };
+  if (g === '专业限选课' || nature === '专业限选课') return { sys: '专业选修体系', sub: '专业限选课' };
+  if (g === '基础类' || g === '实务技能类' || g === '拓展类' || nature === '专业任选课' || (attr === '限选' && nature !== '公共任选课')) return { sys: '专业选修体系', sub: '限选' };
+  if (g === '公共限选课' || nature === '公共限选课') return { sys: '公共选修体系', sub: '公共限选课' };
+  if (g === '通选课' || nature === '公共选修课') return { sys: '通选课', sub: '通选课' };
+  if (nature === '公共任选课' || attr === '公选') return { sys: '公共选修体系', sub: '公选' };
+  return null;
+}
+function progBucketCourses(sys, sub) {
+  var out = [];
+  (PROG_COURSES || []).forEach(function (c) {
+    var b = progCourseBucket(c);
+    if (!b || b.sys !== sys) return;
+    if (sub && b.sub !== sub) return;
+    out.push(c);
+  });
+  return out;
+}
+function progSheetStats(list) {
+  var cnt = {};
+  list.forEach(function (c) { var st = c.status || '未修读'; cnt[st] = (cnt[st] || 0) + 1; });
+  var parts = ['共 ' + list.length + ' 门'];
+  ['已修', '修读中', '待出分', '不及格', '未修读'].forEach(function (k) { if (cnt[k]) parts.push(k + ' ' + cnt[k]); });
+  return parts.join(' · ');
+}
+function progSheetListHtml(list) {
+  if (!list.length) return '<p class="prog-sheet-empty">这一项下暂无课程记录。</p>';
+  var h = '<div class="prog-sheet-list">';
+  list.forEach(function (c) { h += progCourseRowHtml(c); });
+  return h + '</div>';
+}
+function openProgGroup(trigger) {
+  if (!trigger || !trigger.getAttribute) return;
+  var kind = trigger.getAttribute('data-pkind') || 'sys';
+  var sys = trigger.getAttribute('data-psys') || '';
+  var sub = kind === 'sub' ? (trigger.getAttribute('data-psub') || '') : '';
+  if (!sys) return;
+  var h = '';
+  if (sub) {
+    var list = progBucketCourses(sys, sub);
+    h += '<div class="prog-sheet-head"><b>' + esc(sub) + '<i> · ' + esc(sys) + '</i></b><span>' + esc(progSheetStats(list)) + '</span></div>';
+    h += progSheetListHtml(list);
+  } else {
+    var g = null, groups = (PROG_VIEW && PROG_VIEW.groups) || [], i;
+    for (i = 0; i < groups.length; i++) if (groups[i].name === sys) { g = groups[i]; break; }
+    var all = progBucketCourses(sys, '');
+    h += '<div class="prog-sheet-head"><b>' + esc(sys) + '</b><span>' + esc(progSheetStats(all)) + '</span></div>';
+    if (g && g.items && g.items.length > 1) {
+      var used = {};
+      g.items.forEach(function (it) {
+        var sec = progBucketCourses(sys, it.name);
+        if (!sec.length) return;
+        used[it.name] = 1;
+        h += '<div class="prog-sheet-sub"><b>' + esc(it.name) + (it.tag ? '<em>' + esc(it.tag) + '</em>' : '') + '</b><span>' + esc(progFmt(it.done) + ' / ' + progFmt(it.required) + ' 学分 · ' + sec.length + ' 门') + '</span></div>';
+        h += progSheetListHtml(sec);
+      });
+      var rest = all.filter(function (c) { var b = progCourseBucket(c); return b && !used[b.sub]; });
+      if (rest.length) h += '<div class="prog-sheet-sub"><b>其他</b><span>' + rest.length + ' 门</span></div>' + progSheetListHtml(rest);
+    } else {
+      h += progSheetListHtml(all);
+    }
+  }
+  openDetailSheet(sub ? (sub + ' · ' + sys) : sys, h + '<div class="dt-hint">这里只列必修课和已选过的选修；没选过的公选 / 专业任选不显示。</div>');
+}
+
+function progCourseRowHtml(c) {
+  var st = c.status || '未修读';
+  var stCls = st === '已修' ? 'st-done' : (st === '修读中' ? 'st-ing' : (st === '不及格' ? 'st-fail' : (st === '待出分' ? 'st-pending' : 'st-none')));
+  var meta = ['编号 ' + c.code];
+  if (c.credit) meta.push(c.credit + ' 学分');
+  if (c.totalHours) meta.push(c.totalHours + ' 学时');
+  if (c.nature) meta.push(c.nature);
+  if (c.attr) meta.push(c.attr);
+  if (c.exam) meta.push(c.exam);
+  if (c.terms) meta.push('开设学期 ' + c.terms);
+  var stText = st + (c.score && !c.retake && st !== '待出分' ? ' ' + c.score : '');
+  var h = '<div class="prog-course" data-st="' + esc(st) + '">';
+  h += '<div class="pc-head"><b class="pc-name">' + esc(c.name || c.code) + '</b><span class="pc-st ' + stCls + '">' + esc(stText) + '</span></div>';
+  h += '<div class="pc-meta">' + meta.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('<i>·</i>') + '</div>';
+  if (c.retake) h += '<div class="pc-extra pc-retake">重修 · 上次成绩 ' + esc(c.retake) + '</div>';
+  if (c.dept) h += '<div class="pc-extra">开课单位：' + esc(c.dept) + (c.inLearn && typeof progIsElective === 'function' && progIsElective(c) ? ' · 已选课记录' : '') + '</div>';
+  h += '</div>';
+  return h;
+}
+
+function progFilter(btn, mode) {
+  var block = btn.closest ? btn.closest('.prog-block') : null;
+  if (!block) return;
+  var chips = block.querySelectorAll('.prog-chip');
+  for (var i = 0; i < chips.length; i++) chips[i].classList.toggle('on', chips[i] === btn);
+  var groups = block.querySelectorAll('.prog-group'), total = 0;
+  for (var g = 0; g < groups.length; g++) {
+    var items = groups[g].querySelectorAll('.prog-course'), vis = 0;
+    for (var j = 0; j < items.length; j++) {
+      var st = items[j].getAttribute('data-st');
+      var show = mode === 'all' || st === mode;
+      items[j].style.display = show ? '' : 'none';
+      if (show) vis++;
+    }
+    groups[g].style.display = vis ? '' : 'none';
+    if (mode !== 'all' && vis) groups[g].setAttribute('open', 'open');
+    total += vis;
+  }
+  var cntEl = block.querySelector('.prog-visible-count');
+  if (cntEl) cntEl.textContent = '显示 ' + total + ' 门';
+}
+
+function progNum(v) {
+  var n = parseFloat(v);
+  return isNaN(n) ? 0 : n;
+}
+function progFmt(v) {
+  var n = progNum(v);
+  return Math.abs(n - Math.round(n)) < 0.001 ? String(Math.round(n)) : n.toFixed(1);
+}
+/* 把 xxwcqk 的 19 行体系汇总整理成「总览 + 体系 + 子项」：
+   官方行里「XX体系_子类」是明细；专业选修/公共选修的顶层行本身就带 限选(蓝课)/公选(黄课) 口径，
+   直接用顶层行，其余带子类的体系用子类行做明细。 */
+function buildProgressView(rows) {
+  var total = null, tops = [], topMap = {}, childMap = {};
+  rows.forEach(function (r) {
+    if (!r || !r.system) return;
+    if (r.system === '总计') { total = r; return; }
+    var sys = r.system, child = '';
+    var us = sys.indexOf('_');
+    if (us > 0) { child = sys.slice(us + 1); sys = sys.slice(0, us); }
+    var rec = { attr: r.attr || '', required: r.required, done: r.done, studying: r.studying, remaining: r.remaining };
+    if (child) {
+      if (!childMap[sys]) childMap[sys] = [];
+      rec.name = child;
+      childMap[sys].push(rec);
+    } else {
+      if (!topMap[sys]) { topMap[sys] = []; tops.push(sys); }
+      topMap[sys].push(rec);
+    }
+  });
+  function item(name, attr, req, done, cls, tag) {
+    var full = progNum(req) > 0 && progNum(done) >= progNum(req);
+    return { name: name, attr: attr || '', required: progNum(req), done: progNum(done), cls: cls || '', tag: tag || '', full: full };
+  }
+  var groups = [];
+  tops.forEach(function (sys) {
+    var list = topMap[sys], items = [];
+    if (sys === '专业选修体系') {
+      list.forEach(function (r) {
+        if (r.attr === '限选') items.push(item('限选', '', r.required, r.done, 'blue', '蓝课'));
+        else items.push(item('专业限选课', r.attr, r.required, r.done));
+      });
+    } else if (sys === '公共选修体系') {
+      list.forEach(function (r) {
+        if (r.attr === '公选') items.push(item('公选', '', r.required, r.done, 'amber', '黄课'));
+        else items.push(item('公共限选课', r.attr, r.required, r.done));
+      });
+    } else if (childMap[sys] && childMap[sys].length) {
+      childMap[sys].forEach(function (r) {
+        items.push(item(r.name, r.attr, r.required, r.done));
+      });
+    } else {
+      list.forEach(function (r) {
+        items.push(item(sys, r.attr && r.attr !== '必修' ? r.attr : '', r.required, r.done));
+      });
+    }
+    var req = 0, done = 0, studying = 0;
+    if (list.length === 1 && childMap[sys] && childMap[sys].length && sys !== '专业选修体系' && sys !== '公共选修体系') {
+      // 顶层是体系合计，用它做组口径（与子项合计一致）
+      req = progNum(list[0].required); done = progNum(list[0].done); studying = progNum(list[0].studying);
+    } else {
+      items.forEach(function (it) { req += it.required; done += it.done; });
+      list.forEach(function (r) { studying += progNum(r.studying); });
+    }
+    groups.push({ name: sys, required: req, done: done, studying: studying, items: items });
+  });
+  var tReq = total ? progNum(total.required) : 0, tDone = total ? progNum(total.done) : 0;
+  var tStu = total ? progNum(total.studying) : 0, tRem = total ? progNum(total.remaining) : 0;
+  if (!total && groups.length) {
+    groups.forEach(function (g) { tReq += g.required; tDone += g.done; tStu += g.studying; });
+    tRem = Math.max(0, tReq - tDone - tStu);
+  }
+  var pct = tReq > 0 ? Math.min(100, Math.round(tDone / tReq * 100)) : 0;
+  var over = tDone > tReq;
+  return { total: { required: tReq, done: tDone, studying: tStu, remaining: tRem, pct: pct, over: over }, groups: groups };
+}
+
+/* 课程清单按分组归堆：分组顺序跟「学习完成情况」一致（带 groupSeq 的排前按序号），
+   只在培养方案里出现过的已修选修（没有 groupSeq）排在后面。 */
+function buildProgressCourseGroups(courses) {
+  var cnt = { '已修': 0, '修读中': 0, '待出分': 0, '不及格': 0, '未修读': 0 }, groups = [], gmap = {};
+  (courses || []).forEach(function (c) {
+    var st = c.status || '未修读';
+    if (cnt[st] == null) cnt[st] = 0;
+    cnt[st]++;
+    var gname = c.group || '未分组';
+    if (!gmap[gname]) { gmap[gname] = { name: gname, items: [], done: 0, seq: 999 }; groups.push(gmap[gname]); }
+    if (typeof c.groupSeq === 'number' && c.groupSeq < gmap[gname].seq) gmap[gname].seq = c.groupSeq;
+    gmap[gname].items.push(c);
+    if (st === '已修' || st === '修读中' || st === '待出分' || st === '不及格') gmap[gname].done++;
+  });
+  groups.sort(function (a, b) { return a.seq - b.seq; });
+  return { cnt: cnt, groups: groups };
+}
 function renderProgressPane(el, data) {
   if (!data.rows || !data.rows.length) {
+    PROG_COURSES = null; PROG_VIEW = null;
     var errMsg = data.error || '无进度数据';
     if (data.raw) errMsg += diagFold('排查信息（原始返回）', data.raw);
     el.innerHTML = emptyStateHtml(errMsg, '没有取到进度数据，登录后刷新一次试试。', 'list');
     return;
   }
-  // 先显示表格形式，确保能看到数据
-  var headers = Object.keys(data.rows[0]);
-  var h = '<div class="table-wrap"><table><thead><tr>';
-  headers.forEach(function(hd) { h += '<th>'+esc(hd)+'</th>'; });
-  h += '</tr></thead><tbody>';
-  data.rows.forEach(function(r) {
-    h += '<tr>';
-    headers.forEach(function(hd) { h += '<td>'+esc(r[hd])+'</td>'; });
-    h += '</tr>';
+  var rows = data.rows, allCourses = data.courses || [];
+  /* 只留必修 + 已选过的选修；没选过的公选/专业任选整门隐藏（旧缓存也按这里过滤） */
+  var courses = typeof filterProgressCourses === 'function' ? filterProgressCourses(allCourses) : allCourses;
+  var hiddenCount = allCourses.length - courses.length;
+  var view = buildProgressView(rows), tot = view.total;
+  /* 状态按本学期选课校正过时，总览的「在修 / 待出分 / 还需」跟着重算：
+     已修沿用教务（等于已修课程的学分合计，实测一致），
+     在修 = 修读中课程学分合计，待出分单列，还需 = 要求 - 已修 - 在修 - 待出分 */
+  var fixTot = null;
+  if (data.statusFixed && courses.length) {
+    var fst = 0, fpd = 0;
+    courses.forEach(function (c) {
+      var cr = progNum(c.credit);
+      if (c.status === '修读中') fst += cr;
+      else if (c.status === '待出分') fpd += cr;
+    });
+    fixTot = { studying: fst, pending: fpd };
+    tot.studying = fst;
+    tot.remaining = Math.max(0, progNum(tot.required) - progNum(tot.done) - fst - fpd);
+  }
+  PROG_COURSES = courses; PROG_VIEW = view;
+  var h = '<div class="prog-wrap">';
+  /* 液态玻璃总览 */
+  h += '<div class="prog-hero">';
+  h += '<div class="prog-hero-top"><span class="prog-cap">已修学分</span><span class="prog-cap dim">总要求 ' + esc(progFmt(tot.required)) + ' 学分</span></div>';
+  var doneStr = progNum(tot.done).toFixed(1), doneDot = doneStr.indexOf('.');
+  h += '<div class="prog-big">' + esc(doneStr.slice(0, doneDot)) + '<b>' + esc(doneStr.slice(doneDot)) + '</b></div>';
+  h += '<div class="prog-bar"><i style="width:' + tot.pct + '%"></i></div>';
+  h += '<div class="prog-metas">' +
+    '<span><em>在修</em><b>' + esc(progFmt(tot.studying)) + '</b></span>' +
+    (fixTot && fixTot.pending > 0 ? '<span><em>待出分</em><b>' + esc(progFmt(fixTot.pending)) + '</b></span>' : '') +
+    '<span><em>还需</em><b>' + esc(progFmt(tot.remaining)) + '</b></span>' +
+    '<span><em>完成</em><b>' + tot.pct + '%</b></span></div>';
+  if (fixTot) h += '<div class="prog-fixnote">修读情况已按修读学期 + 本学期课表校正：重修算修读中，过了学期还没出分的算待出分。</div>';
+  h += '</div>';
+  /* 体系卡片（玻璃列表） */
+  h += '<div class="prog-list">';
+  view.groups.forEach(function (g) {
+    var p = g.required > 0 ? Math.min(100, Math.round(g.done / g.required * 100)) : 0;
+    var over = g.done > g.required;
+    h += '<div class="prog-item">';
+    h += '<div class="prog-gh" role="button" tabindex="0" data-pkind="sys" data-psys="' + esc(g.name) + '" onclick="openProgGroup(this)"><span class="prog-gn">' + esc(g.name) + '</span><span class="prog-gv">' + esc(progFmt(g.done)) + '<i>/' + esc(progFmt(g.required)) + '</i>' + (over ? '<s>+' + esc(progFmt(g.done - g.required)) + '</s>' : '') + '</span></div>';
+    h += '<div class="prog-gbar"><i style="width:' + p + '%"></i></div>';
+    g.items.forEach(function (it) {
+      h += '<div class="prog-sub' + (it.full ? ' full' : '') + (it.cls ? ' is-' + it.cls : '') + '" role="button" tabindex="0" data-pkind="sub" data-psys="' + esc(g.name) + '" data-psub="' + esc(it.name) + '" onclick="openProgGroup(this)">' +
+        '<span class="prog-sn">' + esc(it.name) + '</span>' +
+        (it.tag ? '<span class="prog-tag ' + it.cls + '">' + esc(it.tag) + '</span>' : '') +
+        (it.attr && it.attr !== it.name ? '<span class="prog-t">' + esc(it.attr) + '</span>' : '') +
+        '<span class="prog-sv">' + esc(progFmt(it.done)) + '<i>/' + esc(progFmt(it.required)) + '</i></span></div>';
+    });
+    h += '</div>';
   });
-  el.innerHTML = h + '</tbody></table></div>';
+  h += '</div>';
+  /* 课程清单（分类以学习完成情况为准） */
+  if (!courses.length) {
+    h += '<div class="prog-block"><div class="prog-block-head"><b>课程清单</b></div><p class="prog-empty">' +
+      esc(data.srcDebug ? '课程合并结果为空（' + data.srcDebug + '）' : '暂无课程明细，刷新后再试一次。') + '</p></div></div>';
+    el.innerHTML = h;
+    return;
+  }
+  var grouped = buildProgressCourseGroups(courses), cnt = grouped.cnt, groups = grouped.groups;
+  h += '<div class="prog-block prog-courses"><div class="prog-block-head"><b>课程清单</b><span>' + courses.length + ' 门 · 已修 ' + cnt['已修'] + ' · 修读中 ' + cnt['修读中'] + (cnt['待出分'] ? ' · 待出分 ' + cnt['待出分'] : '') + ' · 未修读 ' + cnt['未修读'] + '</span></div>';
+  if (hiddenCount > 0) h += '<div class="prog-hidden-note">已隐藏 ' + hiddenCount + ' 门未选的选修课（公选 / 专业任选），只显示必修和已选过的课</div>';
+  h += '<div class="prog-filters">';
+  h += '<button type="button" class="prog-chip on" onclick="progFilter(this,\'all\')">全部 ' + courses.length + '</button>';
+  h += '<button type="button" class="prog-chip" onclick="progFilter(this,\'已修\')">已修 ' + cnt['已修'] + '</button>';
+  h += '<button type="button" class="prog-chip" onclick="progFilter(this,\'修读中\')">修读中 ' + cnt['修读中'] + '</button>';
+  if (cnt['待出分']) h += '<button type="button" class="prog-chip" onclick="progFilter(this,\'待出分\')">待出分 ' + cnt['待出分'] + '</button>';
+  h += '<button type="button" class="prog-chip" onclick="progFilter(this,\'未修读\')">未修读 ' + cnt['未修读'] + '</button>';
+  h += '<button type="button" class="prog-chip" onclick="progFilter(this,\'不及格\')">不及格 ' + cnt['不及格'] + '</button>';
+  h += '<span class="prog-visible-count">显示 ' + courses.length + ' 门</span></div>';
+  groups.forEach(function (g) {
+    h += '<details class="prog-group"' + (g.done ? ' open' : '') + '><summary><b>' + esc(g.name) + '</b><span>' + g.items.length + ' 门' + (g.done ? ' · 有记录 ' + g.done : '') + '</span></summary><div class="prog-group-body">';
+    g.items.forEach(function (c) { h += progCourseRowHtml(c); });
+    h += '</div></details>';
+  });
+  h += '</div></div>';
+  el.innerHTML = h;
 }
 
 /* 考试表两种结构：期末表（考场/授课教师/考试时间）与随堂考表（考试教室/监考教师/周次+星期+节次）。
@@ -747,7 +1204,7 @@ function openExamCourse() {
   if (!e) return;
   const name = examPick(e, ['课程名称', '课程']);
   if (!name) return;
-  const semester = (S.lastParams && S.lastParams.semester) || selectedSemester();
+  const semester = S.examDetailSemester || (S.lastParams && S.lastParams.semester) || selectedSemester();
   const code = examCourseCode(examPick(e, ['课程编号']), semester);
   /* 监考教师不是任课教师，不传 */
   openCoursePage({ name: name, code: code, teacher: examPick(e, ['授课教师']) }, { semester: semester, type: 'self' });
@@ -756,32 +1213,38 @@ function openExamCourse() {
 /* 点考试卡片 → 与课程详情同款的底部玻璃面板，把卡片上省略的列补齐 */
 function openExamDetail(idx) {
   const rows = (S.examRows || []);
-  const e = rows[idx];
+  openExamDetailRow(rows[idx]);
+}
+/* 考试详情弹层：考试安排页的卡片和课表里的考试格共用同一份渲染 */
+function openExamDetailRow(e) {
   if (!e) return;
   S.examDetailRow = e;
+  S.examDetailSemester = (S.lastParams && S.lastParams.semester) || selectedSemester();
   const pick = examPick;
   const when = examWhen(e);
   const name = pick(e, ['课程名称', '课程']);
   const teacher = pick(e, ['授课教师', '监考教师', '教师']);
   const isInvigilator = !pick(e, ['授课教师']) && !!pick(e, ['监考教师']);
+  const room = pick(e, ['考场', '考试教室', '考试地点', '地点', '教室']);
   /* 时间已经写在标题上方，字段里不再重复；校区两列与卡片同口径：本部不写 */
   const campus = pick(e, ['考试校区', '校区']);
   const campusShown = campus && !/中央司法警官学院本部$/.test(campus);
+  /* [label, value, jumpType]：jumpType 非空时点击格子直接跳到对应课表查询 */
   const fields = [
-    ['考场', pick(e, ['考场', '考试教室', '考试地点', '地点', '教室'])],
-    [isInvigilator ? '监考教师' : '授课教师', teacher],
-    ['考试场次', pick(e, ['考试场次'])],
-    ['考试类型', pick(e, ['考试类型'])],
-    ['课程编号', pick(e, ['课程编号'])],
-    ['座位号', pick(e, ['座位号'])],
-    ['准考证号', pick(e, ['准考证号'])],
-    ['校区', campusShown ? campus : ''],
-    ['备注', pick(e, ['备注', '说明'])],
-    ['批次', pick(e, ['批次'])]
+    ['考场', room, 'classroom'],
+    [isInvigilator ? '监考教师' : '授课教师', teacher, 'teacher'],
+    ['考试场次', pick(e, ['考试场次']), ''],
+    ['考试类型', pick(e, ['考试类型']), ''],
+    ['课程编号', pick(e, ['课程编号']), ''],
+    ['座位号', pick(e, ['座位号']), ''],
+    ['准考证号', pick(e, ['准考证号']), ''],
+    ['校区', campusShown ? campus : '', ''],
+    ['备注', pick(e, ['备注', '说明']), ''],
+    ['批次', pick(e, ['批次']), '']
   ];
   let h = '<div class="exam-dhead">';
   if (when) h += '<div class="exam-dwhen">' + esc(when) + '</div>';
-  if (name) h += '<button type="button" class="exam-dname-btn" onclick="openExamCourse()"><span>' + esc(name) + '</span><i>查看课程</i></button>';
+  if (name) h += '<button type="button" class="exam-dname-btn dt-name" data-v="' + esc(name) + '" onclick="openExamCourse()"><span>' + esc(name) + '</span><i>查看课程</i></button>';
   h += '</div><div class="dt-grid">';
   let shown = 0;
   fields.forEach(f => {
@@ -789,11 +1252,14 @@ function openExamDetail(idx) {
     if (!v) return;
     shown++;
     const wide = v.length > 12 ? ' wide' : '';
-    h += '<div class="exam-dfield' + wide + '"><div class="exam-dk">' + esc(f[0]) + '</div><div class="exam-dv">' + esc(v) + '</div></div>';
+    const jump = f[2] || '';
+    h += '<div class="exam-dfield dt-field' + wide + (jump ? ' jump' : '') + '" data-v="' + esc(v) + '"' + (jump ? ' data-jump="' + jump + '"' : '') + '>'
+      + '<div class="exam-dk">' + esc(f[0]) + (jump ? '<i>查课表</i>' : '') + '</div><div class="exam-dv">' + esc(v) + '</div></div>';
   });
-  if (!shown) h += '<div class="exam-dfield wide"><div class="exam-dk">数据</div><div class="exam-dv">教务未返回这门考试的字段</div></div>';
-  h += '</div><div class="dt-hint">数据来自教务系统考试安排表，有调整以官网为准</div>';
+  if (!shown) h += '<div class="exam-dfield wide dt-field" data-v=""><div class="exam-dk">数据</div><div class="exam-dv">教务未返回这门考试的字段</div></div>';
+  h += '</div><div class="dt-hint">长按任意一项复制 · 点教师 / 考场查课表 · 点课程名看课程</div>';
   openDetailSheet('考试详情', h);
+  try { bindDetailFields(); } catch (e) {}
 }
 
 function renderExamPane(el, data) {
@@ -874,26 +1340,74 @@ function renderElectivesPane(el, data) {
     el.innerHTML = emptyStateHtml(errMsg, '这个学期没有选课结果。', 'list');
     return;
   }
-  // 先显示表格形式，确保能看到数据
-  var headers = Object.keys(data.electives[0]);
-  var h = '<div class="table-wrap"><table><thead><tr>';
-  const isCourseName = header => header === '课程名称' || header === '课程名';
-  headers.forEach(function(hd) {
-    h += '<th' + (isCourseName(hd) ? ' class="elective-course-name"' : '') + '>' + esc(hd) + '</th>';
+  /* 选课结果：与成绩查询、考试安排同一套玻璃卡片。
+     课名仍是进入课程页的入口（保留原来的课程页跳转），其余字段收进标签和元信息行。 */
+  var rows = data.electives;
+  var pick = function (row, keys) {
+    for (var i = 0; i < keys.length; i++) {
+      var v = row[keys[i]];
+      if (v !== undefined && v !== null && String(v).trim() !== '') return String(v).trim();
+    }
+    return '';
+  };
+  var used = {};
+  var markUsed = function (row, keys) { keys.forEach(function (k) { if (row[k] !== undefined) used[k] = 1; }); };
+  var K_NAME = ['课程名称', '课程名'], K_TEACHER = ['上课教师', '授课教师', '教师'], K_CREDIT = ['学分'], K_HOURS = ['总学时', '学时'], K_EXAM = ['考核方式'], K_CODE = ['课程编号', '课程代码'], K_ATTR = ['课程属性'], K_NATURE = ['课程性质'], K_SEQ = ['序号'];
+  var totalCredit = 0;
+  rows.forEach(function (row) {
+    totalCredit += parseFloat(pick(row, K_CREDIT)) || 0;
+    [K_NAME, K_TEACHER, K_CREDIT, K_HOURS, K_EXAM, K_CODE, K_ATTR, K_NATURE, K_SEQ].forEach(function (keys) { markUsed(row, keys); });
   });
-  h += '</tr></thead><tbody>';
-  data.electives.forEach(function(row, index) {
-    h += '<tr>';
-    headers.forEach(function(hd) {
-      const value = esc(row[hd]);
-      h += '<td>' + (isCourseName(hd) && value ?
-        '<button type="button" class="course-entry" onclick="openElectiveCourse('+index+')">'+value+'</button>' : value) + '</td>';
+  var fmtCredit = function (n) { return Math.abs(n - Math.round(n)) < 0.001 ? String(Math.round(n)) : n.toFixed(1); };
+  var h = '<div class="el-list">';
+  h += '<div class="el-summary"><b>' + rows.length + '</b> 门已选 <i>·</i> 共 <b>' + fmtCredit(totalCredit) + '</b> 学分</div>';
+  rows.forEach(function (row, index) {
+    var name = pick(row, K_NAME) || '未命名课程';
+    var teacher = pick(row, K_TEACHER).replace(/\s*[,，、]\s*/g, '、');
+    var credit = pick(row, K_CREDIT);
+    var hours = pick(row, K_HOURS);
+    var exam = pick(row, K_EXAM);
+    var code = pick(row, K_CODE);
+    var attr = pick(row, K_ATTR);
+    var nature = pick(row, K_NATURE);
+    var extra = [];
+    Object.keys(row).forEach(function (k) {
+      if (used[k]) return;
+      var v = row[k];
+      if (v !== undefined && v !== null && String(v).trim() !== '') extra.push(k + ' ' + String(v).trim());
     });
-    h += '</tr>';
+    var tags = '';
+    if (attr) tags += '<span class="el-tag attr">' + esc(attr) + '</span>';
+    if (nature) tags += '<span class="el-tag' + (courseNatureTagClass(nature) ? ' ' + courseNatureTagClass(nature) : '') + '">' + esc(nature) + '</span>';
+    if (exam) tags += '<span class="el-tag' + (/考试/.test(exam) ? ' exam' : '') + '">' + esc(exam) + '</span>';
+    var meta = [];
+    if (teacher) meta.push('教师 ' + teacher);
+    if (credit) meta.push(credit + ' 学分');
+    if (hours) meta.push(hours + ' 学时');
+    var sub = [];
+    if (code) sub.push('课程编号 ' + code);
+    if (extra.length) sub.push(extra.join(' · '));
+    h += '<div class="el-card" role="button" tabindex="0" onclick="openElectiveDetail(' + index + ')">'
+      + '<button type="button" class="el-name" onclick="event.stopPropagation();openElectiveCourse(' + index + ')"><span>' + esc(name) + '</span><i>课程页</i></button>';
+    if (tags) h += '<div class="el-tags">' + tags + '</div>';
+    if (meta.length) h += '<div class="el-meta">' + meta.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + '</div>';
+    if (sub.length) h += '<div class="el-sub">' + esc(sub.join(' · ')) + '</div>';
+    h += '</div>';
   });
-  el.innerHTML = h + '</tbody></table></div>';
+  S.electiveRows = rows;
+  el.innerHTML = h + '</div>';
 }
-
+/* 点选课结果卡片：弹出和课表里点课程格子同款的课程详情面板 */
+function openElectiveDetail(index) {
+  var row = (S.electiveRows || [])[index];
+  if (!row) return;
+  var course = electiveCourse(row);
+  course.courseNature = row['课程性质'] || '';
+  course.attr = row['课程属性'] || '';
+  course.classroom = '';
+  course.week = '';
+  showCourseDetail(course, {semester: (S.lastParams && S.lastParams.semester) || selectedSemester(), week: '', type: 'electives'});
+}
 function emptyStripHtml(data, activeIdx) {
   var h = '<div class="eb-strip" id="ebStrip"><span class="eb-ind" id="ebInd"></span>';
   data.buildings.forEach(function (b, i) {
@@ -996,6 +1510,7 @@ function renderResultImpl(type, data, {preserveFloats = false} = {}) {
   if (el && !el.firstChild) {
     el.innerHTML = emptyStateHtml('暂无数据', '点右上角的刷新再试一次。', 'doc');
   }
+  if (window.JwxtNav) JwxtNav.onRendered(type, data);
 }
 
 function renderCourseList(data) {
@@ -1314,6 +1829,7 @@ function showWeekPicker() {
   pop.innerHTML = h + '</div>';
   sheetOpen(pop, document.getElementById('weekPickerMask'), 'block');
   document.getElementById('weekPickerMask').onclick = closeWeekPicker;
+  if (window.JwxtNav) JwxtNav.pushOverlay('weekPicker', closeWeekPicker);
 }
 function pickWeek(w) {
   var t = (typeof S !== 'undefined' && (S.lastType || S.queryType)) || '';
@@ -1350,6 +1866,7 @@ function showEmptyWeekPicker() {
   pop.innerHTML = h + '</div>';
   sheetOpen(pop, document.getElementById('weekPickerMask'), 'block');
   document.getElementById('weekPickerMask').onclick = closeWeekPicker;
+  if (window.JwxtNav) JwxtNav.pushOverlay('weekPicker', closeWeekPicker);
 }
 
 /* ============ 学期面板 ============ */
@@ -1361,6 +1878,7 @@ function showSemesterPicker() {
     + '<div class="demo-sems" id="semList"><div style="grid-column:1/-1; text-align:center; padding:18px 0; color:#888; font-size:13px;">正在读取学期列表…</div></div>';
   sheetOpen(pop, mask, 'block');
   mask.onclick = closeSemesterPicker;
+  if (window.JwxtNav) JwxtNav.pushOverlay('semesterPicker', closeSemesterPicker);
   fetchSemesterList(function (list) {
     var box = document.getElementById('semList');
     if (!box) return;
@@ -1376,6 +1894,7 @@ function showSemesterPicker() {
   });
 }
 function closeSemesterPicker() {
+  if (window.JwxtNav) JwxtNav.removeOverlay('semesterPicker');
   sheetClose(document.getElementById('semesterPicker'), document.getElementById('semesterPickerMask'));
 }
 function applyQuerySemester(v) {
@@ -1551,7 +2070,7 @@ function showCourseDetail(c, context) {
   if (c.periodLabel) h += '<div class="mono" style="color:var(--pink-deep); margin-top:6px; font-size:12px; white-space:pre-line;">'+esc(c.periodLabel)+'</div>';
   h += '</div>';
   h += '<div class="detail-actions">';
-  if (study) h += '<button type="button" class="app-action primary" onclick="openCoursePage(S.detailCourse, S.detailContext)">查看课程</button>';
+  if (study) h += '<button type="button" class="app-action primary" onclick="openCoursePage(S.detailCourse, S.detailContext)"><span class="dt-link-text">查看课程</span></button>';
   h += '<button type="button" class="app-action" onclick="copyCourseInfo(true)">复制全部</button>';
   h += '</div>';
   h += '<div class="dt-grid">';

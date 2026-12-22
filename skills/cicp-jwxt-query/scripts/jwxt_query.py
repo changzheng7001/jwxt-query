@@ -25,7 +25,7 @@ from jwxt_config import CONFIG, SCHEDULE, WEEK_DAYS, WEEK_DATES, _CN_NUM
 from jwxt_utils import (encode_password, grade_to_point, is_pass,
                         get_current_week, get_current_weekday, get_current_period,
                         week_monday, is_course_in_week, find_duplicate_conflicts,
-                        load_credentials)
+                        load_credentials, require_credentials)
 import jwxt_parsers
 import jwxt_format
 
@@ -46,6 +46,11 @@ class JwxtSession:
         """登录教务系统"""
         self.account = account
         self.password = password
+        # 兜底：空值或疑似字段名直接拒绝，不要拿“account/password”去撞服务端
+        if not account or not password:
+            return False, "账号或密码为空"
+        if account in ('account', 'password') or password in ('account', 'password'):
+            return False, "凭据疑似读成字段名（account/password），检查 load_credentials() 用法"
         # 1. 获取加密密钥
         try:
             resp = self.session.post(
@@ -783,12 +788,12 @@ def main():
     args = parser.parse_args()
 
     # 账号密码：命令行优先，其次读取本地凭证配置
-    creds = load_credentials()
-    account = args.account or creds.get('account', '')
-    password = args.password or creds.get('password', '')
-    if not account or not password:
-        print("未提供账号密码，且本地凭证配置（scripts/credentials.json）不存在或为空", file=sys.stderr)
+    try:
+        creds = require_credentials(args.account, args.password)
+    except ValueError as e:
+        print(f"{e}（scripts/credentials.json）", file=sys.stderr)
         sys.exit(1)
+    account, password = creds.account, creds.password
 
     # 参数校验
     if args.type in ('teacher', 'classroom', 'class', 'course') and not args.name:

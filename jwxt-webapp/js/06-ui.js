@@ -1469,7 +1469,8 @@ bootStep('hoistTiles', function () {
     });
 });
 bootStep('update', function () { if (typeof initAppUpdate === 'function') initAppUpdate(); });
-bootStep('invite', function () { if (typeof initInvite === 'function') initInvite(); });
+/* V365：内测邀请码功能已整体移除；旧版本激活过的手机顺手清掉残留的本机键 */
+try { localStorage.removeItem('jwxt_invite_v1'); } catch (e) {}
 bootStep('settingsTile', function () {
   var tile = document.getElementById('settingsTile');
   if (!tile) return;

@@ -2287,16 +2287,6 @@ body.schedule-result .demo-scroll{ padding-bottom:calc(6px + env(safe-area-inset
 .upd-action:disabled{ opacity:.55; }
 html[data-theme="dark"] .upd-box{ background:rgba(255,255,255,.06); border-color:rgba(255,255,255,.16); }
 html[data-theme="dark"] .upd-bar{ background:rgba(255,255,255,.14); }
-
-/* ===== V363 内测资格（只标记身份，不拦人） ===== */
-.invite-badge{ position:absolute; right:16px; bottom:46px; z-index:1; display:flex; align-items:center; gap:5px; padding:3px 9px 3px 7px; border:1px solid rgba(255,255,255,.38); border-radius:999px; background:rgba(255,255,255,.20); font:650 10px var(--ap-font); letter-spacing:.04em; }
-.invite-badge::before{ content:''; width:5px; height:5px; border-radius:50%; background:#e9d8a6; box-shadow:0 0 0 2px rgba(233,216,166,.28); }
-.settings-panel .set-row.invite-row{ flex-direction:column; align-items:stretch; gap:9px; }
-.invite-input{ width:100%; max-width:none; font:600 14px var(--mono); letter-spacing:.12em; text-align:left; text-transform:uppercase; }
-.invite-input::placeholder{ color:var(--ink-light); letter-spacing:.04em; font-weight:500; }
-.invite-input:focus{ outline:none; border-color:var(--green); background:rgba(255,255,255,.62); }
-.settings-panel .set-hint.invite-hint-err{ color:#a8412a; border-color:rgba(168,65,42,.28); background:rgba(196,85,61,.07); }
-html[data-theme="dark"] .settings-panel .set-hint.invite-hint-err{ color:#e79b83; border-color:rgba(231,155,131,.28); background:rgba(196,85,61,.12); }
 </style>
 </head>
 <script>
@@ -2578,8 +2568,7 @@ window.__JSLOG_KEY = 'jwxt_jslog_v1';
     <div class="settings-kicker">JWXT · PERSONAL SPACE</div>
     <h2>设置与偏好</h2>
     <p>把课表和应用调整成你习惯的样子</p>
-    <span class="settings-version" id="appVNum">V364</span>
-    <span class="invite-badge hidden" id="inviteBadge">内测成员</span>
+    <span class="settings-version" id="appVNum">V365</span>
   </div>
 
   <section class="settings-group card" id="accountGroup">
@@ -2641,18 +2630,6 @@ window.__JSLOG_KEY = 'jwxt_jslog_v1';
     <div class="set-hint" id="updateHint">启动 App 时会静默检查一次，有新版本会在右侧「设置」磁贴上点一个小红点；下载完成后自动拉起系统安装器，覆盖安装即可保留全部数据和登录态。</div>
   </section>
 
-  <section class="settings-group card" id="inviteGroup">
-    <div class="settings-section-head"><span class="settings-icon">✦</span><div><h3>内测资格</h3><p>输入邀请码，标记内测成员身份</p></div></div>
-    <div id="inviteBodyIdle">
-      <div class="set-row invite-row"><div class="set-label">邀请码<small class="set-desc">5 位字母数字，一码一人；带 CICP- 前缀也行</small></div><input class="setting-input invite-input" id="inviteInput" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="如 7K3XM" oninput="onInviteInput()" onkeydown="if(event.key==='Enter')activateInvite()"></div>
-      <div class="set-row"><div class="set-label">核对并激活<small class="set-desc">当前未激活</small></div><button type="button" class="set-btn" id="inviteActBtn" onclick="activateInvite()">验证并激活</button></div>
-    </div>
-    <div id="inviteBodyActive" class="hidden">
-      <div class="set-row"><div class="set-label">当前身份<small class="set-desc" id="inviteMemberDesc">内测成员</small></div><button type="button" class="set-btn" onclick="clearInvite()">退出内测</button></div>
-    </div>
-    <div class="set-hint" id="inviteHint">邀请码由开发者发放，一码一人。激活时联网核对一次，成功后本机记住，之后打开 App 不再询问——不拦人、不改任何功能，只在设置页和主页显示「内测成员」标识。</div>
-  </section>
-
   <section class="settings-group card" id="logGroup">
     <div class="settings-section-head"><span class="settings-icon">⚠</span><div><h3>诊断与日志</h3><p>出问题时把日志发给开发者定位</p></div></div>
     <div class="set-row"><div class="set-label">运行日志<small class="set-desc" id="jslogSummary">暂无异常记录</small></div><div style="display:flex; gap:6px;"><button class="set-btn" onclick="viewErrorLog()">查看</button><button class="set-btn" onclick="copyErrorLog()">复制</button></div></div>
@@ -2683,7 +2660,7 @@ window.__JSLOG_KEY = 'jwxt_jslog_v1';
   </section>
 
   <section class="settings-group card about-card">
-    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.82 · V364</span></div>
+    <div class="about-brand"><span class="about-symbol">C</span><div><span class="settings-kicker">CAMPUS COMPANION</span><h3>CICP 教务查询</h3><p>课程与教务，随时查看。</p></div><span class="about-version">v0.10.83 · V365</span></div>
     <div class="about-features"><div><strong>离线可用</strong><span>查过的信息，随时查看</span></div><div><strong>账户隔离</strong><span>个人缓存分开保存</span></div></div>
     <p class="about-copy">独立学习项目，数据来自中央司法警官学院教务系统。应用查询结果以学校教务系统为准。</p>
     <div class="about-footer"><span>由豆包与 Codex 协作开发<br><small>开源许可 · MIT</small></span><button type="button" class="set-btn" onclick="openRepo()">查看源码 ↗</button></div>
@@ -2714,7 +2691,6 @@ window.__JSLOG_KEY = 'jwxt_jslog_v1';
 <script src="js/05-study.js"></script>
 <script src="js/08-back.js"></script>
 <script src="js/09-update.js"></script>
-<script src="js/10-invite.js"></script>
 <script src="js/06-ui.js"></script>
 <script src="js/07-motion.js"></script>
 </body>

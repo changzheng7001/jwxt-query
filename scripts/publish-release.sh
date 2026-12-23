@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # 发布到 GitHub Releases，并生成 App 内更新用的 update.json（V362 起）。
-# V363 起顺带把 invites.json（内测名单，只含哈希）挂到同一个 Release。
 # 用法：bash scripts/publish-release.sh <apk 路径> [Release 标题]
 # 前置：gh 已登录（本机 gh CLI）；仓库 changzheng7001/jwxt-query 必须公开——
 #       App 走 https://github.com/.../releases/latest/download/update.json 匿名拉清单，私有仓取不到。
@@ -80,13 +79,7 @@ if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
 else
   gh release create "$TAG" -R "$REPO" --title "$TITLE" --notes-file "$WORK/notes.md"
 fi
-# V363：内测名单与安装包同 Release，App 走 releases/latest/download/invites.json 取
-INVITES_ARGS=()
-if [ -f "$ROOT/invites.json" ]; then
-  INVITES_ARGS=("$ROOT/invites.json")
-fi
-gh release upload "$TAG" -R "$REPO" "$WORK/$APK_NAME" "$WORK/update.json" "${INVITES_ARGS[@]}" --clobber
+gh release upload "$TAG" -R "$REPO" "$WORK/$APK_NAME" "$WORK/update.json" --clobber
 
 echo "已发布：https://github.com/$REPO/releases/tag/$TAG"
 echo "更新清单：https://github.com/$REPO/releases/latest/download/update.json"
-echo "内测名单：https://github.com/$REPO/releases/latest/download/invites.json"

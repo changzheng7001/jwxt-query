@@ -38,7 +38,7 @@ function showTab(which, skipHistory) {
     layoutOpenFloats(true);
   }
   document.querySelectorAll('#bottomNav .nav-item').forEach(function(n){n.classList.toggle('active',n.dataset.tab===which);n.setAttribute('aria-current',n.dataset.tab===which?'page':'false');});
-  if (settings) { refreshCacheList(); if (typeof updateLogSummary === 'function') updateLogSummary(); if (typeof renderUpdateUI === 'function') renderUpdateUI(); if (typeof renderInviteUI === 'function') renderInviteUI(); }
+  if (settings) { refreshCacheList(); if (typeof updateLogSummary === 'function') updateLogSummary(); if (typeof renderUpdateUI === 'function') renderUpdateUI(); }
   else layoutOpenFloats();
 }
 /* 设置磁贴的唯一入口：在设置页里点它就是回首页 */

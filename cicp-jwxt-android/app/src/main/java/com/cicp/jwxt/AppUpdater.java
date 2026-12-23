@@ -412,8 +412,7 @@ public class AppUpdater {
         return sb.toString();
     }
 
-    /* V363：改 static 包内可见，InviteVerifier 复用同一套「跟随重定向 / 超时 / 错误文案」 */
-    static HttpURLConnection openFollowing(String urlStr, int maxHops) throws Exception {
+    private HttpURLConnection openFollowing(String urlStr, int maxHops) throws Exception {
         String cur = urlStr;
         for (int i = 0; i <= maxHops; i++) {
             URL url = new URL(cur);
@@ -445,7 +444,7 @@ public class AppUpdater {
         throw new IOException("重定向次数过多");
     }
 
-    static String fetchText(String urlStr) throws Exception {
+    private String fetchText(String urlStr) throws Exception {
         HttpURLConnection c = openFollowing(urlStr, 6);
         try {
             InputStream is = c.getInputStream();
@@ -455,7 +454,7 @@ public class AppUpdater {
             int total = 0;
             while ((n = is.read(buf)) > 0) {
                 total += n;
-                if (total > 256 * 1024) throw new IOException("清单过大");
+                if (total > 256 * 1024) throw new IOException("更新清单过大");
                 bos.write(buf, 0, n);
             }
             is.close();
